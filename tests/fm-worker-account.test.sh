@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Behavior tests for the opt-in per-home worker account pin
-# (config/claude-account, config/pi-account) and the declared account lists
-# (config/claude-accounts, config/codex-accounts; bin/fm-worker-account-lib.sh).
+# (config/claude-account, config/codex-account, config/pi-account) and the
+# declared account lists (config/claude-accounts, config/codex-accounts;
+# bin/fm-worker-account-lib.sh).
 #
 # Each case drives the real fm-spawn.sh through the shared fake tmux, which
 # records the launch command, then runs that command in a synthetic pane whose
-# ambient environment carries a different account. The fake claude and pi
-# answer the sign-in checks the way the real runners do - an environment
+# ambient environment carries a different account. The fake claude, codex, and
+# pi answer the sign-in checks the way the real runners do - an environment
 # credential counts as signed in, otherwise the selected root's stored login
 # decides - and record the account environment and arguments a launched worker
 # receives. tests/fm-worker-account-live-e2e.test.sh proves those answers
@@ -832,6 +833,139 @@ test_codex_account_list_leaves_secondmates_alone() {
   pass "a Codex list never chooses a secondmate's account and refuses --account for one"
 }
 
+test_codex_pin_selects_the_home() {
+  local out rc id=acct-codex
+  new_case codex-pin codex
+  signed_in_codex_home "$CASE/crew"
+  printf '%s\n' "$CASE/crew" > "$HOME_DIR/config/codex-account"
+  out=$(spawn_ship "$id"); rc=$?
+  expect_code 0 "$rc" "a Codex spawn pinned to a signed-in home should succeed: $out"
+  assert_contains "$out" "account=$CASE/crew" "the spawn should report the pinned account"
+  assert_grep "account=$CASE/crew" "$HOME_DIR/state/$id.meta" "the task record should carry the pinned account"
+  [ "$(cat "$CASE/codex-checks")" = "$CASE/crew" ] \
+    || fail "the sign-in check should ask about the pinned home only: $(cat "$CASE/codex-checks")"
+  run_pane
+  assert_grep "CODEX_HOME=$CASE/crew" "$CASE/codex-worker" "the worker should run under the pinned home, not the pane's"
+  assert_grep "CODEX_API_KEY=unset" "$CASE/codex-worker" "an ambient Codex API key must not outrank the pinned home"
+  assert_grep "CODEX_ACCESS_TOKEN=unset" "$CASE/codex-worker" "an ambient Codex access token must not outrank the pinned home"
+  assert_grep "OPENAI_API_KEY=ambient-pane-openai" "$CASE/codex-worker" "OPENAI_API_KEY is not a Codex login and stays"
+  pass "a Codex pin selects its home over the pane's ambient CODEX_HOME and sheds Codex credentials"
+}
+
+test_codex_pin_refuses_a_signed_out_home() {
+  local out rc id=acct-codex-out
+  new_case codex-signed-out codex
+  mkdir -p "$CASE/crew"
+  signed_in_codex_home "$HOME_DIR/user-home/.codex"
+  printf '%s\n' "$CASE/crew" > "$HOME_DIR/config/codex-account"
+  out=$(spawn_ship "$id"); rc=$?
+  expect_code 1 "$rc" "a Codex pin to a signed-out home must refuse"
+  assert_refused_before_launch "$id" "$out" "config/codex-account pins Codex workers to $CASE/crew, which is not signed in"
+  assert_contains "$out" "CODEX_HOME=$CASE/crew codex login" "the refusal should name the login command"
+  assert_absent "$CASE/codex-worker" "a refused spawn must never start Codex"
+  pass "a Codex pin refuses a signed-out home even when the default home is signed in"
+}
+
+test_codex_ordinary_pin_unsets_the_home() {
+  local out rc id=acct-codex-ordinary
+  new_case codex-ordinary codex
+  printf 'ordinary\n' > "$HOME_DIR/config/codex-account"
+  out=$(spawn_ship "$id"); rc=$?
+  expect_code 1 "$rc" "an ordinary Codex pin with no default login must refuse"
+  assert_refused_before_launch "$id" "$out" "pins Codex workers to the ordinary account, which is not signed in"
+  signed_in_codex_home "$HOME_DIR/user-home/.codex"
+  : > "$CASE/codex-checks"
+  out=$(spawn_ship "$id"); rc=$?
+  expect_code 0 "$rc" "an ordinary Codex pin with a default login should succeed: $out"
+  assert_contains "$out" "account=ordinary" "the spawn should report the ordinary account"
+  [ "$(cat "$CASE/codex-checks")" = unset ] \
+    || fail "the ordinary check must run with CODEX_HOME unset: $(cat "$CASE/codex-checks")"
+  run_pane
+  assert_grep "CODEX_HOME=unset" "$CASE/codex-worker" "the ordinary account must drop the pane's CODEX_HOME"
+  pass "an ordinary Codex pin selects the default home and drops an ambient one"
+}
+
+test_raw_codex_home_override_refuses_under_a_pin() {
+  local out rc id=acct-codex-raw
+  new_case codex-raw codex
+  signed_in_codex_home "$CASE/crew"
+  signed_in_codex_home "$CASE/other"
+  printf '%s\n' "$CASE/crew" > "$HOME_DIR/config/codex-account"
+  out=$(spawn_ship "$id-ok" --harness "codex exec raw"); rc=$?
+  expect_code 0 "$rc" "a raw Codex spawn under a signed-in pin should succeed: $out"
+  run_pane
+  assert_grep "CODEX_HOME=$CASE/crew" "$CASE/codex-worker" "a raw Codex worker should run under the pinned home"
+  out=$(spawn_ship "$id" --harness "FOO=1 CODEX_HOME=$CASE/other codex exec raw"); rc=$?
+  expect_code 1 "$rc" "a raw Codex command setting CODEX_HOME must refuse under a pin"
+  assert_refused_before_launch "$id" "$out" "the raw launch command sets CODEX_HOME"
+  assert_contains "$out" "remove CODEX_HOME from the raw command, or change or remove config/codex-account" \
+    "the refusal should say how to proceed"
+  out=$(spawn_ship "$id-key" --harness "CODEX_API_KEY=raw-key codex exec raw"); rc=$?
+  expect_code 1 "$rc" "a raw Codex command setting a shed credential must refuse under a pin"
+  assert_refused_before_launch "$id-key" "$out" "the raw launch command sets CODEX_API_KEY"
+  pass "a raw Codex command receives the pin, and one that overrides CODEX_HOME or a shed credential refuses"
+}
+
+test_codex_pin_outranks_the_registry_default() {
+  local out rc id=acct-codex-registry
+  new_case codex-registry codex
+  signed_in_codex_home "$CASE/crew"
+  printf '%s\n' "$CASE/crew" > "$HOME_DIR/config/codex-account"
+  printf '{"codex":{"default":"team","accounts":{"team":{}}}}\n' > "$HOME_DIR/config/accounts.json"
+  out=$(spawn_ship "$id"); rc=$?
+  expect_code 0 "$rc" "a Codex pin must stand in for the registry default: $out"
+  assert_contains "$out" "account=$CASE/crew" "the spawn should report the pin, not the registry account"
+  assert_no_grep "account_source=registry" "$HOME_DIR/state/$id.meta" "the registry must stand down under a pin"
+  run_pane
+  assert_grep "CODEX_HOME=$CASE/crew" "$CASE/codex-worker" "the worker should run under the pinned home"
+  pass "a Codex pin outranks the named-account registry's Codex default"
+}
+
+
+test_codex_pin_and_list_together_refuse() {
+  local out rc id=acct-codex-both
+  new_case codex-both codex
+  signed_in_codex_home "$CASE/crew"
+  printf '%s\n' "$CASE/crew" > "$HOME_DIR/config/codex-account"
+  declare_codex_accounts "$CASE/crew"
+  out=$(spawn_ship "$id" --account "$CASE/crew"); rc=$?
+  expect_code 1 "$rc" "a home holding both the Codex pin and the Codex list must refuse"
+  assert_refused_before_launch "$id" "$out" "config/codex-accounts and config/codex-account are both present"
+  assert_absent "$CASE/codex-worker" "a refused spawn must never start Codex"
+  pass "the Codex pin and the Codex list refuse together rather than picking one"
+}
+
+test_codex_secondmate_pins() {
+  local out rc id=acct-codex-sm
+  new_case codex-secondmate codex
+  signed_in_codex_home "$CASE/primary"
+  signed_in_codex_home "$CASE/mate"
+  printf '%s\n' "$CASE/primary" > "$HOME_DIR/config/codex-account"
+  out=$(spawn_account_secondmate "$id"); rc=$?
+  expect_code 0 "$rc" "a Codex secondmate should launch on the home's Codex pin: $out"
+  assert_contains "$out" "account=$CASE/primary" "a Codex secondmate without its own pin uses the home pin"
+  run_pane
+  assert_grep "CODEX_HOME=$CASE/primary" "$CASE/codex-worker" "the secondmate agent should run under the home's pinned Codex home"
+  mkdir -p "$HOME_DIR/config/secondmate-accounts/$id-own"
+  printf '%s\n' "$CASE/mate" > "$HOME_DIR/config/secondmate-accounts/$id-own/codex-account"
+  out=$(spawn_account_secondmate "$id-own"); rc=$?
+  expect_code 0 "$rc" "a Codex secondmate with its own pin should launch: $out"
+  assert_contains "$out" "account=$CASE/mate" "the per-mate Codex pin must override the home pin"
+  run_pane
+  assert_grep "CODEX_HOME=$CASE/mate" "$CASE/codex-worker" "the secondmate agent should run under its own Codex home"
+  rm "$HOME_DIR/config/codex-account"
+  declare_codex_accounts "$CASE/primary"
+  out=$(spawn_account_secondmate "$id-list"); rc=$?
+  expect_code 0 "$rc" "a Codex secondmate without its own pin should launch unchanged under a list: $out"
+  assert_not_contains "$out" "account=" "a Codex secondmate without its own pin never launches on a list entry"
+  mkdir -p "$HOME_DIR/config/secondmate-accounts/$id-listown"
+  printf '%s\n' "$CASE/mate" > "$HOME_DIR/config/secondmate-accounts/$id-listown/codex-account"
+  out=$(spawn_account_secondmate "$id-listown"); rc=$?
+  expect_code 0 "$rc" "a Codex secondmate with its own pin should launch under a list: $out"
+  assert_contains "$out" "account=$CASE/mate" "a Codex secondmate under a list launches on its own pin"
+  pass "Codex secondmates use the home pin or their own pin, and stay unchanged under a list without one"
+}
+
 test_secondmate_account_override
 test_secondmate_account_refusals
 test_secondmate_account_default
@@ -859,5 +993,12 @@ test_no_codex_account_list_keeps_today
 test_codex_account_list_launches_the_named_entry
 test_codex_account_list_refusals
 test_codex_account_list_leaves_secondmates_alone
+test_codex_pin_selects_the_home
+test_codex_pin_refuses_a_signed_out_home
+test_codex_ordinary_pin_unsets_the_home
+test_raw_codex_home_override_refuses_under_a_pin
+test_codex_pin_outranks_the_registry_default
+test_codex_pin_and_list_together_refuse
+test_codex_secondmate_pins
 
 echo "# all fm-worker-account tests passed"
