@@ -59,7 +59,9 @@ claude
 ```
 
 `gh auth login` asks four questions with the answers you want already selected, so press Enter at each: **GitHub.com**, **Login with a web browser**, **HTTPS**, then **Yes** to authenticate Git.
-`claude` opens a browser login; complete it, then type `/exit`, or press Enter if it asks whether to trust your home folder, which just closes it.
+`claude` first asks two questions with the answer you want already selected, so press Enter at each: a text style, then a login method, where you keep **Claude account with subscription**.
+The other login methods bill separately for every use, so never pick one of them here.
+It then opens a browser login; complete it, then type `/exit`, or press Enter if it asks whether to trust your home folder, which just closes it.
 
 You should see: `gh auth status` says you are logged in to github.com.
 
@@ -94,7 +96,8 @@ You should see: a Terminal window with your first mate's pane, the bridge strip 
 Click **Settings** in its header, then under **Colours** try the ready-made schemes, Sea, Green, Warm, Slate and Paper, each one click on its swatch, and watch the whole page change.
 Want something only you have? Choose **Custom** and drag the Accent, Background and Text pickers; the page follows as you pick and keeps every word readable, even if you go wild.
 Flip **Light or dark** to see your scheme both ways, try **Style** Lively for stronger colours, and **Back to default** is always one click away ([docs/web.md](docs/web.md#settings)).
-Each browser keeps its own choice, so your phone and your Mac can look different.
+Each browser keeps its own choice, so two browsers on this Mac can look different.
+The page opens on this Mac only, not on a phone.
 
 Coming from [ONBOARDING-windows.md](ONBOARDING-windows.md)? Its setup script already did the first part, and its step 8 opened Herdr; start at **Start your first mate**, in Herdr's shell.
 Coming from [ONBOARDING-linux-server.md](ONBOARDING-linux-server.md)? A server runs in tmux instead; start at **Start your first mate**, inside your tmux session.
@@ -191,6 +194,7 @@ You should see: it names your new private repository, and says every push from y
 Right after the fourth answer, your first mate adds your first project.
 A repository is added through no-mistakes: every change goes through the full no-mistakes checks and comes to you as a pull request, and nothing merges until you say so.
 A folder of your own work becomes a project that stays on your Mac: the report reads the folder where it is, changes nothing in it, and publishes nothing.
+If that folder is in Documents, Desktop or Downloads, macOS may ask once whether Terminal may access it; choose **Allow**, because the report cannot read the folder without it.
 It also tells you one or two true things about what it found.
 Then it proposes the first job from what you said about your work: a report on the part closest to it, with no changes.
 Say **go**, or name a different part you know well.
@@ -289,5 +293,6 @@ It explains the whole system in plain words, how to connect your mail, calendar 
 | Claude says you reached your usage limit, or workers stop until a reset time | On Claude Pro, your first mate and every Opus worker share one usage window. Wait for the reset time Claude names, then ask the first mate to run fewer workers at a time, or lower its thinking level with `echo low > config/primary-effort` and start it again. |
 | `skipped: dirty working tree` after "update starship" | `git -C ~/starship status --short` lists the cause. Move a `??` file out of `~/starship`; for an `M` file, save a copy elsewhere if you want it, then `git -C ~/starship restore <path>`. Then update again. |
 | It cannot add your first project | Your GitHub account cannot see that repository yet; ask its owner to invite you, or give it a folder of your own work instead. |
+| The first report cannot read your folder, or you chose **Don't Allow** when macOS asked about Terminal | Open **System Settings**, then **Privacy & Security**, then **Files and Folders**, and switch the folder on under **Terminal**. Then ask your first mate to run the report again. |
 | It never notices a worker finished | The trust prompt was declined; quit, launch again, and choose **Yes, I trust this folder**. |
 | Nothing happens for minutes | Normal - work runs in the background. Ask "what are you doing?" |

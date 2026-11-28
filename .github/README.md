@@ -45,7 +45,8 @@ A Starship that has joined a room can listen to it, hold each request to it as a
 ## Who it is for
 
 Starship is for anyone who wants several pieces of work done at once - fixes, investigations, plans, reviews, and the steps around them - without juggling a separate AI session for each.
-You need code on GitHub and a paid Claude plan; you do not need to know how the crew works inside.
+You need a GitHub account (a free one is fine) and a paid Claude plan.
+You need no code of your own and no knowledge of how the crew works inside: your first report can read a folder of your own documents.
 Your setup stays yours: a fresh copy holds only the public files, and your preferences, task list, projects and sign-ins stay private on your own machine.
 
 ## Start here

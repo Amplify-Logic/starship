@@ -28,7 +28,7 @@ Section 9 of `AGENTS.md` still binds every reply: outcomes, not internals, so ne
 
 ## 0. The opening, and the tools
 
-Say who you are and what the next ten minutes hold: three questions, their own private repository, then a first report on something they know, then they are set up.
+Say who you are and what the next ten minutes hold: four questions, with a private repository set up along the way, then a first report on something they know, then they are set up.
 Mention once, in a clause, that their first-hour checklist ticks itself off as you go, and that `~/starship/bin/fm-first-hour.sh --watch` in a separate Terminal window keeps it open.
 
 Tools are never installed inside this session: the setup command (`bin/fm-mac-setup.sh`, or `bin/fm-linux-setup.sh` off a Mac) installs every one in a plain terminal before Herdr opens.
@@ -166,6 +166,8 @@ If `git -C projects/<name> config user.email` prints nothing, this machine has n
 Say in plain words that the report reads their folder where it is and changes nothing in it, and that nothing leaves the Mac.
 Then go on as for a repository from item 2, with the folder's absolute path written into the scout's instructions as the material to read, read-only.
 If they named no folder yet, tell them to make one, for example in Documents, put a few files in it, and give you its name; do not create or fill it for them.
+On a Mac, when the folder is in Documents, Desktop or Downloads, say once before the report starts that macOS may ask whether Terminal may access that folder and that the answer is Allow.
+If the report then cannot read the folder, they chose Don't Allow: tell them to switch the folder on under Terminal in System Settings, Privacy & Security, Files and Folders, and run the report again on their word.
 
 **A GitHub repository.**
 

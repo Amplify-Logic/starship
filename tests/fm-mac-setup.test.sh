@@ -318,6 +318,10 @@ test_closing_steps_are_safe_to_send_through_chat() {
   closing=${out#*Setup finished.}
   assert_contains "$closing" "gh auth login" "the GitHub sign-in is spelled out"
   assert_contains "$closing" "  2. claude" "the Claude sign-in is spelled out"
+  assert_contains "$closing" "Press Enter at its first two questions: the text style, then the login" \
+    "the Claude sign-in names the two screens that come before the browser"
+  assert_contains "$closing" "Claude account with subscription is already selected" \
+    "the Claude sign-in says which login method to keep"
   assert_contains "$closing" "onboard-starship" "the closing steps say how to start the first mate"
   assert_contains "$closing" "fm-first-hour.sh --watch" "the closing steps say how to keep the checklist open"
   local q

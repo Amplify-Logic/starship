@@ -325,9 +325,11 @@ one still has the old settings. In the new window:
      browser, HTTPS, and Yes. Then press Enter again to open the browser.
 
   2. claude
-     Sign in in the browser it opens. When it then asks whether you trust
-     your home folder, press Enter on No, exit: that just closes it, and you
-     stay signed in.
+     Press Enter at its first two questions: the text style, then the login
+     method, where Claude account with subscription is already selected and
+     is the one to keep. Then sign in in the browser it opens. When it then
+     asks whether you trust your home folder, press Enter on No, exit: that
+     just closes it, and you stay signed in.
 EOF
   start_step=3
   if [ "$ADDON_PENDING" = 1 ]; then
