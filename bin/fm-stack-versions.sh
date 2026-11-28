@@ -5,26 +5,36 @@
 # Usage:
 #   fm-stack-versions.sh report
 #   fm-stack-versions.sh notice
+#   fm-stack-versions.sh small-updates
 #   fm-stack-versions.sh --help
 #
 # `report` prints one Markdown section to stdout and always exits 0 once its
 # arguments are valid, so a caller can append it to a larger report.
 # `notice` prints at most one line, for every home's session start (the
 # deferred network phase of bin/fm-bootstrap.sh) and /updatefirstmate's final
-# report, and always exits 0:
+# report, and always exits 0. It names only the upgrades that need a quiet
+# window with no workers running, Herdr and treehouse, because those are the
+# ones an owner has to book:
 #   STACK_TOOLS: behind: <tool> installed <version>, latest|pinned <version>
-#     (small update|quiet-window upgrade); ...[ - could not check: <tool>, ...]
+#     (quiet-window upgrade); ...[ - could not check: <tool>, ...]
 #   STACK_TOOLS: could not check: <tool>, ...
 # Herdr is judged against Starship's exact pin, named as "pinned": it is behind
 # only when older than the pin, and a newer upstream release is never reported.
-# Every other tool is judged against its latest release, named as "latest".
-# A tool whose installed version or target cannot be read is unknown, never
-# counted as current, and is named under "could not check" only on the run
-# that refreshed the day's lookups, so a home sees it at most once a day.
-# It is otherwise silent when no installed tool is known to be behind. A tool
-# that is not installed is left to bootstrap's MISSING lines and not named.
-# Both commands only report: they never install, upgrade, downgrade, or pin
-# anything, and never change PATH or any package manager's state.
+# treehouse is judged against its latest release, named as "latest".
+# One of the two whose installed version or target cannot be read is unknown,
+# never counted as current, and is named under "could not check" only on the
+# run that refreshed the day's lookups, so a home sees it at most once a day.
+# It is otherwise silent when neither is known to be behind. A tool that is
+# not installed is left to bootstrap's MISSING lines and not named.
+# `small-updates` prints one `<command> TAB <installed> TAB <latest>` line per
+# installed tool whose update is small, meaning every tool but Herdr and
+# treehouse, that is behind its latest release, and always exits 0. Such an
+# update needs no window and no question of its own: it comes along with
+# "update starship", whose `bin/fm-bootstrap.sh update-tools` reads this list.
+# It always looks up afresh, leaves the cache alone, and skips a tool whose
+# version or release cannot be read.
+# All three commands only report: they never install, upgrade, downgrade, or
+# pin anything, and never change PATH or any package manager's state.
 #
 # The tools are the stack beneath Starship that runs unmodified: Herdr,
 # treehouse, no-mistakes, and the AXI tools (gh-axi, lavish-axi,
@@ -47,12 +57,13 @@
 # Herdr and treehouse upgrades are flagged as needing a quiet window with no
 # workers running: every worker window, including firstmate's, runs inside
 # Herdr, and every worker's isolated copy comes from treehouse.
-# Any other update is reported as small, to be installed only after a yes.
+# Any other update is small: `report` names it, and "update starship" brings it
+# along.
 #
 # FM_STACK_VERSIONS_TIMEOUT bounds each version probe and each release lookup
 # (default 8 seconds, valid 1..60).
 #
-# `notice` probes and looks up every tool concurrently, and caches the whole
+# `notice` probes and looks up its tools concurrently, and caches the whole
 # lookup result, failed lookups included, in this home's
 # state/.stack-versions.latest (FM_STATE_OVERRIDE, else FM_HOME/state): the
 # epoch of the refresh on the first line, then one `<source> TAB <version>`
@@ -60,10 +71,10 @@
 # lookups run again only once that result is a day old, or lacks a record for
 # an installed tool. Installed versions are probed on every run, so an upgrade
 # shows at once.
-# `report` always looks up afresh and leaves the cache alone.
-# Under the test suite (FM_TEST_SEAM=1) `notice` stays silent unless
-# FM_TEST_STACK_VERSIONS_NOTICE=1, so a fixture's fake tools never reach the
-# real release servers.
+# `report` and `small-updates` always look up afresh and leave the cache alone.
+# Under the test suite (FM_TEST_SEAM=1) `notice` and `small-updates` stay
+# silent unless FM_TEST_STACK_VERSIONS_NOTICE=1, so a fixture's fake tools
+# never reach the real release servers.
 set -u
 export LC_ALL=C
 
@@ -253,7 +264,7 @@ report() {
       if [ -n "$reason" ]; then
         line="$line Upgrade only in a quiet window with no workers running, because $reason."
       else
-        line="$line A small update: install it only after a yes."
+        line="$line A small update: it comes along with the next \"update starship\"."
       fi
     fi
     lines+=("$line")
@@ -297,7 +308,7 @@ cached_latest() {
 
 # One `|`-separated row for a tool (a non-blank separator, so an empty field
 # survives `read`):
-#   display|installed|target|latest or pinned|quiet|source
+#   display|installed|target|latest or pinned|quiet|source|command
 notice_row() {
   local display=$1 command_name=$2 source=$3 pin_kind=$4 pin_file=$5 pin_var=$6 quiet=$7 refresh=$8
   local installed target label=latest
@@ -310,7 +321,41 @@ notice_row() {
   else
     target=$(cached_latest "$source")
   fi
-  printf '%s|%s|%s|%s|%s|%s\n' "$display" "$installed" "$target" "$label" "$quiet" "$source"
+  printf '%s|%s|%s|%s|%s|%s|%s\n' "$display" "$installed" "$target" "$label" "$quiet" "$source" "$command_name"
+}
+
+# installed_rows <scope>: the TOOLS rows of the installed tools in <scope>.
+# `quiet` is the tools whose upgrade needs a quiet window; `small` is the rest.
+installed_rows() {
+  local scope=$1 display command_name source pin_kind pin_file pin_var quiet
+  while IFS='|' read -r display command_name source pin_kind pin_file pin_var quiet; do
+    [ -n "$display" ] || continue
+    case "$scope" in
+      quiet) [ -n "$quiet" ] || continue ;;
+      small) [ -z "$quiet" ] || continue ;;
+    esac
+    command -v "$command_name" >/dev/null 2>&1 || continue
+    printf '%s|%s|%s|%s|%s|%s|%s\n' "$display" "$command_name" "$source" "$pin_kind" "$pin_file" "$pin_var" "$quiet"
+  done <<< "$TOOLS"
+}
+
+# probe_rows <refresh>: one notice_row line, in order, for each TOOLS row on
+# standard input, probing versions and looking up releases concurrently.
+probe_rows() {
+  local refresh=$1 dir i=0 display command_name source pin_kind pin_file pin_var quiet
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/fm-stack-versions.XXXXXX" 2>/dev/null) || return 0
+  while IFS='|' read -r display command_name source pin_kind pin_file pin_var quiet; do
+    [ -n "$display" ] || continue
+    i=$((i + 1))
+    notice_row "$display" "$command_name" "$source" "$pin_kind" "$pin_file" "$pin_var" "$quiet" "$refresh" >"$dir/$i" 2>/dev/null &
+  done
+  wait
+  i=1
+  while [ -f "$dir/$i" ]; do
+    cat "$dir/$i"
+    i=$((i + 1))
+  done
+  rm -rf "$dir"
 }
 
 # cache_write <records>: replace the cache with a refresh stamped now and the
@@ -328,29 +373,17 @@ cache_write() {
 
 notice() {
   local display command_name source pin_kind pin_file pin_var quiet
-  local dir i item installed target label refresh records line
-  local -a rows=() sources=() behind=() unknown=()
+  local rows item installed target label refresh records line
+  local -a sources=() behind=() unknown=()
+  rows=$(installed_rows quiet)
   while IFS='|' read -r display command_name source pin_kind pin_file pin_var quiet; do
     [ -n "$display" ] || continue
-    command -v "$command_name" >/dev/null 2>&1 || continue
-    rows+=("$display|$command_name|$source|$pin_kind|$pin_file|$pin_var|$quiet")
     [ "$pin_kind" = exact ] || sources+=("$source")
-  done <<< "$TOOLS"
+  done <<< "$rows"
   refresh=1
   ! cache_fresh "${sources[@]+"${sources[@]}"}" || refresh=0
-  dir=$(mktemp -d "${TMPDIR:-/tmp}/fm-stack-versions.XXXXXX" 2>/dev/null) || return 0
-  i=0
-  for item in "${rows[@]+"${rows[@]}"}"; do
-    IFS='|' read -r display command_name source pin_kind pin_file pin_var quiet <<< "$item"
-    i=$((i + 1))
-    notice_row "$display" "$command_name" "$source" "$pin_kind" "$pin_file" "$pin_var" "$quiet" "$refresh" >"$dir/$i" 2>/dev/null &
-  done
-  wait
   records=
-  i=1
-  while [ -f "$dir/$i" ]; do
-    IFS='|' read -r display installed target label quiet source <"$dir/$i" || true
-    i=$((i + 1))
+  while IFS='|' read -r display installed target label quiet source command_name; do
     [ -n "$display" ] || continue
     [ "$label" = pinned ] || records="$records$source"$'\t'"$target"$'\n'
     if [ -z "$installed" ] || [ -z "$target" ]; then
@@ -358,13 +391,8 @@ notice() {
       continue
     fi
     [ "$(version_cmp "$installed" "$target")" = older ] || continue
-    if [ -n "$quiet" ]; then
-      behind+=("$display installed $installed, $label $target (quiet-window upgrade)")
-    else
-      behind+=("$display installed $installed, $label $target (small update)")
-    fi
-  done
-  rm -rf "$dir"
+    behind+=("$display installed $installed, $label $target (quiet-window upgrade)")
+  done <<< "$(printf '%s\n' "$rows" | probe_rows "$refresh")"
   if [ "$refresh" = 1 ]; then
     cache_write "$records"
   else
@@ -383,17 +411,26 @@ notice() {
   [ -z "$line" ] || printf 'STACK_TOOLS: %s\n' "$line"
 }
 
+small_updates() {
+  local display installed target label quiet source command_name
+  while IFS='|' read -r display installed target label quiet source command_name; do
+    [ -n "$installed" ] && [ -n "$target" ] || continue
+    [ "$(version_cmp "$installed" "$target")" = older ] || continue
+    printf '%s\t%s\t%s\n' "$command_name" "$installed" "$target"
+  done <<< "$(installed_rows small | probe_rows 1)"
+}
+
 case "${1:-}" in
   report)
     [ "$#" -eq 1 ] || die 'report takes no arguments'
     report
     ;;
-  notice)
-    [ "$#" -eq 1 ] || die 'notice takes no arguments'
+  notice|small-updates)
+    [ "$#" -eq 1 ] || die "$1 takes no arguments"
     if [ "${FM_TEST_SEAM:-}" = 1 ] && [ "${FM_TEST_STACK_VERSIONS_NOTICE:-}" != 1 ]; then
       exit 0
     fi
-    notice
+    if [ "$1" = notice ]; then notice; else small_updates; fi
     ;;
   -h|--help)
     usage

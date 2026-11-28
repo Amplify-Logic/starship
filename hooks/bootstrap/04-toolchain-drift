@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bootstrap hook (bin/fm-addon.sh): the read-only runtime drift check.
-# Prints:
+# Prints, in a maintainer's home only:
 #   "TOOLCHAIN_DRIFT: <runtime> installed <version>, certified
 #    <version> (<evidence>) - <why>"
 #
@@ -12,9 +12,21 @@
 # self-updating binary is a scheduled outage. It is silent for a
 # matching runtime, an absent binary (MISSING already owns that), and
 # an unparseable --version; see bin/fm-toolchain-lib.sh.
+#
+# It is silent in every home whose role is not maintainer
+# (bin/fm-role-lib.sh). Re-certifying a runtime or pinning one is a
+# maintainer's call on the shared repository, so in any other home the
+# line could only ask its owner a question they have no way to act on,
+# on every session start, because a new install always carries a newer
+# runtime than the certified one.
 set -u
 root=${FM_HOOK_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+[ -r "$root/bin/fm-toolchain-lib.sh" ] && [ -r "$root/bin/fm-role-lib.sh" ] || exit 0
+home=${FM_HOME:-${FM_ROOT_OVERRIDE:-$root}}
+# shellcheck source=bin/fm-role-lib.sh disable=SC1091
+. "$root/bin/fm-role-lib.sh"
+fm_role_resolve "$home" "${FM_CONFIG_OVERRIDE:-$home/config}"
+[ "$FM_ROLE" = maintainer ] || exit 0
 # shellcheck source=bin/fm-toolchain-lib.sh disable=SC1091
-[ -r "$root/bin/fm-toolchain-lib.sh" ] || exit 0
 . "$root/bin/fm-toolchain-lib.sh"
 fm_toolchain_check "${FM_ROOT_OVERRIDE:-$root}"

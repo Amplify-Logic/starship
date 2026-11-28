@@ -9,6 +9,9 @@ A release's notes are exactly its own section here, and a home on the [release c
 
 ## Unreleased
 
+- **Your first mate no longer asks about tool versions at session start.** The notice that Claude Code is newer than the version Starship was checked with now shows only in a maintainer's home, and small updates of the helper tools (no-mistakes and the AXI tools) come along when you say "update starship", with no separate yes for each ([configuration](docs/fork-configuration.md#standing-upstream-watch-configupstream-watch)).
+  A Herdr or treehouse upgrade is still raised and booked with you, because it needs a moment with no workers running.
+  Nothing to do: the next "update starship" brings the helper tools up to date.
 - **A teammate can join the team's shared add-on on a Mac.** The Mac setup line now takes the same `--addon <owner>/<repo>` ending the Linux one has, and before the first project the first mate asks whether your team gave you a team repository and fetches it when you name it ([Working with Starship as a team](docs/teams-and-add-ons.md#joining-your-teams-add-on)).
   Nothing changes for a home already set up: it keeps the add-on it has, because a home runs one.
 - **The first-hour checklist now also guides joining a teammate's tailnet and setting up voice.** Below the counted steps, `~/starship/bin/fm-first-hour.sh` shows optional lines for Tailscale (signed in, on the inviter's tailnet), Remote Login (SSH), a Deepgram key, and the spoken voice, each with what to do next ([ONBOARDING.md](ONBOARDING.md#joining-a-teammates-starship-tailscale-and-remote-login)).

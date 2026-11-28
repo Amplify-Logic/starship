@@ -43,6 +43,9 @@ Give that command, like every command you give them, alone in a code block and w
 When they say done, check with `bin/fm-bootstrap.sh install-missing --check`; silence means every tool is in, so say so in one line and go on.
 A digest with nothing missing skips this and puts question 1 in the opening message.
 
+Raise no tool or version notice in this conversation.
+A `STACK_TOOLS:` or `TOOLCHAIN_DRIFT:` line the digest printed waits until the first report has landed, whatever `bootstrap-diagnostics` would otherwise ask; it blocks nothing, and a new owner has no way to weigh it yet.
+
 A session that could not take the fleet lock talks but changes nothing; say that the home is busy elsewhere and stop here.
 
 ## 1. Their name, and how to talk

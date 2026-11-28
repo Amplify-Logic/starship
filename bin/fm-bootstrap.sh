@@ -191,6 +191,19 @@
 #          installer failed or that need a manual install. With --check it
 #          installs nothing: one "needs: <tool> (<install|upgrade|manual>)"
 #          line per pending tool and exit 1, or silence and exit 0.
+#        fm-bootstrap.sh update-tools
+#          Bring every installed tool with a small update waiting to its
+#          latest release, each through its own upgrade command, for "update
+#          starship" (/updatefirstmate), where the owner's update request is
+#          the consent. bin/fm-stack-versions.sh small-updates owns the list,
+#          which never holds Herdr or treehouse: their upgrades need a quiet
+#          window. An updater's own output is kept back; each tool gets one
+#          line, "updated: <tool> <old> -> <new>" or "not updated: <tool>
+#          stays on <old>, latest <new>: <the updater's last line>", and
+#          nothing is printed when no update was waiting. Nothing is ever
+#          forced: a tool whose updater declines, as no-mistakes does while
+#          pipeline runs are active, is left for the next update. Exit 1 when
+#          any tool was not updated, 0 otherwise.
 #        fm-bootstrap.sh lavish-compatible
 #          Exit 0 when lavish-axi meets LAVISH_AXI_BOARD_MIN, 1 otherwise,
 #          printing nothing; bin/fm-brief.sh uses it to gate scout Lavish hosting.
@@ -1645,6 +1658,37 @@ EOF
   fi
   bootstrap_install_report
   exit
+fi
+
+if [ "${1:-}" = "update-tools" ]; then
+  [ $# -eq 1 ] || { echo "usage: fm-bootstrap.sh update-tools" >&2; exit 1; }
+  update_tools_pending=$(FM_HOME="$FM_HOME" FM_ROOT_OVERRIDE="$FM_ROOT" FM_STATE_OVERRIDE="$STATE" \
+    "$SCRIPT_DIR/fm-stack-versions.sh" small-updates 2>/dev/null) || update_tools_pending=
+  update_tools_left=0
+  # The list arrives on fd 3, and every updater reads /dev/null, so none can
+  # swallow the tools after it or wait on a question.
+  while IFS=$'\t' read -r t update_tools_was update_tools_latest <&3; do
+    [ -n "$t" ] || continue
+    cmd=$(upgrade_cmd "$t") || continue
+    cmd=${cmd%%  #*}
+    update_tools_status=0
+    update_tools_before=$(tool_version "$t")
+    # pipefail inside the subshell, as for bootstrap_install_one.
+    update_tools_out=$( (set -o pipefail; eval "$cmd") 2>&1 </dev/null) || update_tools_status=$?
+    update_tools_now=$(tool_version "$t")
+    if [ "$update_tools_status" -eq 0 ] && [ "$update_tools_now" != unparseable ] \
+      && [ "$update_tools_now" != "$update_tools_before" ]; then
+      echo "updated: $t $update_tools_was -> $update_tools_now"
+      continue
+    fi
+    update_tools_why=$(printf '%s\n' "$update_tools_out" | awk 'NF { last = $0 } END { print last }')
+    [ -n "$update_tools_why" ] || update_tools_why="its updater changed nothing (exit $update_tools_status)"
+    echo "not updated: $t stays on $update_tools_was, latest $update_tools_latest: $update_tools_why"
+    update_tools_left=1
+  done 3<<EOF
+$update_tools_pending
+EOF
+  exit "$update_tools_left"
 fi
 
 # This is the first mutating sweep at a locked session boundary. Detect-only

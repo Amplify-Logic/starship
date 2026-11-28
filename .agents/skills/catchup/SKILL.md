@@ -63,5 +63,5 @@ After it lands, acknowledge the report with `bin/fm-upstream-watch.sh acknowledg
 
 Every report ends with each stack tool's installed version against its latest release.
 Relay what is behind in plain words, and install nothing on your own.
-A small update waits for the captain's yes.
+A small update needs no question of its own: it comes along with the captain's next "update starship", as `/updatefirstmate` sets out.
 A Herdr or treehouse upgrade needs a quiet window with no workers running, because every worker window, including firstmate's, runs inside Herdr and every worker's isolated copy comes from treehouse: book it with the captain as a held item and run it only in that window, taking Herdr to the version Starship pins in `bin/fm-install-herdr.sh` rather than a newer unverified release.

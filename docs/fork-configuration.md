@@ -766,14 +766,20 @@ Set `interval_seconds = N` in private `config/upstream-watch`, or export `FM_UPS
 The generator and delivery scripts never port, merge, rebase, or publish anything.
 
 Every report ends with a tool-version section from `bin/fm-stack-versions.sh`: Herdr, treehouse, no-mistakes, and the AXI tools, each installed version against its latest release and the version Starship's own pins expect.
-It only reports and never installs or upgrades anything; it flags Herdr and treehouse upgrades as needing a quiet window with no workers running.
+It only reports and never installs or upgrades anything; it flags Herdr and treehouse upgrades as needing a quiet window with no workers running, and every other update as small.
 The scheduled job runs with the PATH it was installed from, so reinstall the schedule after moving one of those tools.
 
-Every home, whether or not it runs the weekly watch, also learns at session start which stack tools are behind.
-The deferred network checks print one `STACK_TOOLS:` line naming each installed tool behind its target, with installed and target versions and whether it is a small update or a quiet-window upgrade, and otherwise print nothing, apart from the once-a-day could-not-check note below.
-The target is the latest release, except for Herdr, which is judged against the version Starship pins in `bin/fm-install-herdr.sh`, so a newer unverified Herdr release is never reported.
+Small updates, of no-mistakes and the AXI tools, need no question of their own: "update starship" brings them along, because the owner's update request is the yes.
+`bin/fm-bootstrap.sh update-tools` runs each tool's own updater and never forces one that declines, such as no-mistakes while a validation run is in flight; that tool comes along with the next update.
+
+Every home, whether or not it runs the weekly watch, also learns at session start when Herdr or treehouse is behind, the two upgrades that need a quiet window with no workers running and so have to be booked.
+The deferred network checks print one `STACK_TOOLS:` line naming each of the two that is behind its target, with installed and target versions, and otherwise print nothing, apart from the once-a-day could-not-check note below.
+The target is treehouse's latest release, and for Herdr the version Starship pins in `bin/fm-install-herdr.sh`, so a newer unverified Herdr release is never reported.
 `bin/fm-stack-versions.sh notice` owns that line and caches the whole lookup result, failed lookups included, in this home's `state/` for one day, so `/updatefirstmate`'s final report repeats the same result without looking again.
-A tool whose version or release could not be read is named as not checked, never as current, at most once a day, and nothing is ever installed without the captain's yes.
+One of the two whose version or release could not be read is named as not checked, never as current, at most once a day, and neither is ever upgraded without the captain's yes.
+
+A third notice, `TOOLCHAIN_DRIFT:`, says an agent runtime such as Claude Code is not the build Starship carries certification evidence for.
+Only a home with the [maintainer role](configuration.md#firstmate-role-configfirstmate-role) prints it, because re-certifying a runtime or pinning one is a maintainer's call; every other home starts without it.
 
 ### Catching up with the upstream
 

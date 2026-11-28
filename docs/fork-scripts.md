@@ -122,8 +122,8 @@ Each row is one purpose clause only: the script's own header comment is the auth
 | `fm-visible-title.sh`    | Build the human WORKER tab title from a resolved outcome and state label, the single owner of that format |
 | `fm-visible-status.sh`   | Project authoritative worker details onto Herdr presentation metadata                |
 | `fm-upstream-lib.sh`     | Read-only fork upstream-drift detection, ledger-subtracted so the count falls as batches land (`UPSTREAM:`) |
-| `fm-stack-versions.sh`   | Report-only check of each stack tool's installed version (Herdr, treehouse, no-mistakes, the AXI tools) against its latest release and Starship's pins, flagging Herdr and treehouse upgrades for a quiet window; its `notice` line tells every home at session start which tools are behind, from a once-a-day release cache |
-| `fm-toolchain-lib.sh`    | Read-only runtime version-drift detection against `docs/toolchain-manifest.tsv`, fail-open (`TOOLCHAIN_DRIFT:`) |
+| `fm-stack-versions.sh`   | Report-only check of each stack tool's installed version (Herdr, treehouse, no-mistakes, the AXI tools) against its latest release and Starship's pins, flagging Herdr and treehouse upgrades for a quiet window; its `notice` line tells every home at session start when one of those two is behind, from a once-a-day release cache, and its `small-updates` list is what "update starship" brings along |
+| `fm-toolchain-lib.sh`    | Read-only runtime version-drift detection against `docs/toolchain-manifest.tsv`, fail-open (`TOOLCHAIN_DRIFT:`), printed at session start in a maintainer's home only |
 | `fm-secondmate-registry-lib.sh` | Shared `data/secondmates.md` record parser and strict/scoped binding validator |
 | `fm-durable-path-lib.sh` | Shared normalization of relative durable directory inputs to absolute paths          |
 | `fm-startup-memory-budget-lib.sh` | Safe startup-memory budget parsing, publication, and estimation primitives    |

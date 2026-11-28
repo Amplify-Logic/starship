@@ -160,9 +160,6 @@ Your first mate introduces itself and leads the rest of your setup.
 Every tool is already installed by step 2, so it installs nothing here.
 If it says a few tools did not finish installing, open a new plain Terminal window (not a Herdr pane), run the line it gives you, and tell it when it is done.
 
-It may also mention that your Claude Code version is newer than the one Starship was checked with, and ask whether to re-certify or pin it.
-You can ignore that: nothing is blocked, keeping that check current is the maintainers' job, and you can answer "leave it as it is".
-
 Then it asks you four questions, one at a time, each with its reason:
 
 1. Your name, and, if you like, how you like to be talked to.
@@ -267,7 +264,7 @@ That needs a Deepgram key, the same one the desk floater uses, in your home's pr
 
 ## Next
 
-To get the latest Starship at any time, tell your first mate "update starship": it pulls the shared Starship and restarts any second mates on it.
+To get the latest Starship at any time, tell your first mate "update starship": it pulls the shared Starship, restarts any second mates on it, and brings its small helper tools up to date without asking about each.
 A client or teammate who does not write code can choose a calm, named monthly version instead of the newest changes: `echo release > ~/starship/config/update-channel` ([configuration](docs/fork-configuration.md#update-channel-configupdate-channel)).
 If you set up Starship before, [CHANGELOG.md](CHANGELOG.md) lists what changed for an existing home and what to do.
 
@@ -290,7 +287,6 @@ It explains the whole system in plain words, how to connect your mail, calendar 
 | `command not found: herdr` | Open a new Terminal window; if it is still not found, run `bin/fm-herdr-setup.sh` again from `~/starship`. |
 | It doesn't call you captain, or the name you gave it | You are not in the Starship folder; `cd ~/starship` and launch again. |
 | Claude says you reached your usage limit, or workers stop until a reset time | On Claude Pro, your first mate and every Opus worker share one usage window. Wait for the reset time Claude names, then ask the first mate to run fewer workers at a time, or lower its thinking level with `echo low > config/primary-effort` and start it again. |
-| It asks whether to re-certify or pin Claude Code | Ignore it; say "leave it as it is". Nothing is blocked, and that check is the maintainers' job. |
 | `skipped: dirty working tree` after "update starship" | `git -C ~/starship status --short` lists the cause. Move a `??` file out of `~/starship`; for an `M` file, save a copy elsewhere if you want it, then `git -C ~/starship restore <path>`. Then update again. |
 | It cannot add your first project | Your GitHub account cannot see that repository yet; ask its owner to invite you, or give it a folder of your own work instead. |
 | It never notices a worker finished | The trust prompt was declined; quit, launch again, and choose **Yes, I trust this folder**. |
