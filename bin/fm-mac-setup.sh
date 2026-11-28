@@ -25,6 +25,14 @@
 # It then checks every tool, prints the first-hour checklist
 # (bin/fm-first-hour.sh), and spells out the two sign-ins and how to start.
 #
+# With --addon, it also names the add-on this home runs, such as a team's
+# shared one, in ~/starship/config/addon (bin/fm-addon.sh): the add-on's GitHub
+# repository as its origin, checked out at projects/<repository name>. It then
+# tries the clone once; a private add-on usually needs the GitHub sign-in first,
+# so when the clone fails the closing steps name the command that finishes it,
+# before the first mate starts. A config/addon that already names something
+# else is left as it is.
+#
 # Every command a person types is free of quotes, so it survives being sent
 # through a chat app that curls straight quotes:
 #   curl -fsSL https://raw.githubusercontent.com/Amplify-Logic/starship/main/bin/fm-mac-setup.sh | bash
@@ -39,8 +47,11 @@
 # Mac user is not an administrator.
 #
 # Usage:
-#   fm-mac-setup.sh [--ci]
-#   --ci   skip the closing sign-in instructions, for a run with no person
+#   fm-mac-setup.sh [--ci] [--addon OWNER/REPO]
+#   curl ... | bash -s -- --addon OWNER/REPO
+#   --ci     skip the closing sign-in instructions, for a run with no person
+#   --addon  name the add-on this home runs by its GitHub repository,
+#            OWNER/REPO, and clone it when the sign-in already allows it
 # Environment: HOMEBREW_PREFIX names where Homebrew lives or goes (default:
 #   the brew already on PATH, else /opt/homebrew on Apple silicon and
 #   /usr/local on Intel).
@@ -54,11 +65,13 @@ BREW_PACKAGES="git node gh tmux jq"
 
 usage() {
   cat <<'EOF'
-usage: fm-mac-setup.sh [--ci]
+usage: fm-mac-setup.sh [--ci] [--addon OWNER/REPO]
   Takes a Mac to the point where a first mate can start: Homebrew, Node and
   jq first, then Claude Code, Starship in ~/starship, Herdr and every tool
   the first mate needs, all in this Terminal window.
-  --ci   skip the closing sign-in instructions
+  --ci     skip the closing sign-in instructions
+  --addon  name the add-on this home runs, such as your team's, by its GitHub
+           repository, OWNER/REPO
 EOF
 }
 
@@ -110,11 +123,52 @@ is_admin() {
   return 1
 }
 
+# addon_origin <OWNER/REPO>: the GitHub clone URL for an add-on argument.
+addon_origin() {
+  [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]*[A-Za-z0-9_-]$ ]] || return 1
+  printf 'https://github.com/%s\n' "$1"
+}
+
+# setup_addon <target> <OWNER/REPO>: write config/addon unless it already
+# names something else, then try the clone once. Sets ADDON_PENDING=1 when the
+# clone is still to be done after the sign-ins.
+setup_addon() {
+  local target=$1 origin name config want
+  origin=$(addon_origin "$2")
+  name=${2#*/}
+  config="$target/config/addon"
+  want=$(printf 'path = projects/%s\norigin = %s\n' "$name" "$origin")
+  mkdir -p "$target/config"
+  if [ ! -e "$config" ]; then
+    say "Naming your add-on in $config"
+    printf '%s\n' "$want" > "$config"
+  elif [ "$(cat "$config")" != "$want" ]; then
+    warn "$config already names an add-on; left as it is"
+  fi
+  if FM_HOME="$target" GIT_TERMINAL_PROMPT=0 "$target/bin/fm-addon.sh" install </dev/null; then
+    ADDON_PENDING=0
+  else
+    ADDON_PENDING=1
+    warn "the add-on is not cloned yet; run ~/starship/bin/fm-addon.sh install after the GitHub sign-in"
+  fi
+}
+
 main() {
   CI_MODE=0
+  ADDON=
+  ADDON_PENDING=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --ci) CI_MODE=1 ;;
+      --addon)
+        if [ "$#" -lt 2 ] || ! addon_origin "$2" >/dev/null; then
+          printf "fm-mac-setup.sh: --addon needs OWNER/REPO, the add-on's GitHub repository\n" >&2
+          usage >&2
+          exit 2
+        fi
+        ADDON=$2
+        shift
+        ;;
       -h|--help) usage; exit 0 ;;
       *) printf 'fm-mac-setup.sh: unknown argument: %s\n' "$1" >&2; usage >&2; exit 2 ;;
     esac
@@ -214,6 +268,7 @@ main() {
     say "Cloning Starship into $TARGET"
     git clone "$REPO_URL" "$TARGET" </dev/null || die "git clone failed"
   fi
+  [ -z "$ADDON" ] || setup_addon "$TARGET" "$ADDON"
 
   # --- 4. Herdr, and 5. the first mate's tools -----------------------------------
 
@@ -273,8 +328,18 @@ one still has the old settings. In the new window:
      Sign in in the browser it opens. When it then asks whether you trust
      your home folder, press Enter on No, exit: that just closes it, and you
      stay signed in.
+EOF
+  start_step=3
+  if [ "$ADDON_PENDING" = 1 ]; then
+    cat <<'EOF'
 
-  3. onboard-starship
+  3. ~/starship/bin/fm-addon.sh install
+     Gets the add-on you named, now that GitHub knows who you are.
+EOF
+    start_step=4
+  fi
+  printf '\n  %s. onboard-starship\n' "$start_step"
+  cat <<'EOF'
      Opens everything at once: your first mate in Herdr with the bridge
      strip and the Factory pane, your Starship web page, and a Terminal
      window in front. Answer the two questions Claude Code asks there

@@ -12,7 +12,8 @@
 # watcher hooks are sourced into bin/fm-watch.sh rather than run, an unusable config/addon is named with its repair, and
 # install clones a missing checkout from the configured origin. create gives a
 # home with no add-on its own private repository from the starter, through a
-# stand-in for the GitHub CLI, guards confirms a new home cannot publish
+# stand-in for the GitHub CLI, join makes a team's shared add-on this home's
+# without leaving a wrong name behind, guards confirms a new home cannot publish
 # anything personal by mistake, and first-project holds a home's first project
 # back until that private repository exists.
 #
@@ -497,6 +498,71 @@ new_code_repo() {
   printf '%s\n' "$code"
 }
 
+# A teammate joins the team's shared add-on instead of getting a personal one.
+# The clone comes before config/addon, so a wrong name or an account the team
+# has not invited leaves the home free to try again.
+test_join_makes_a_team_addon_this_homes() {
+  local dir="$TMP_ROOT/join" home out code checkout
+  home=$(new_home join)
+  fake_gh "$dir" >/dev/null
+  printf 'teammate\n' > "$dir/gh/login"
+  gh_remote "$dir" example-org/starship-team PRIVATE
+
+  out=$(addon_gh "$dir" "$home" join example-org/starship-team 2>&1); code=$?
+  expect_code 4 "$code" "join with GitHub not signed in"
+  assert_contains "$out" "sign in to GitHub first: run gh auth login" "join must name the sign-in steps"
+  assert_absent "$home/config/addon" "join must not write config/addon before the sign-in"
+
+  : > "$dir/gh/signed-in"
+  out=$(addon_gh "$dir" "$home" join example-org/starship-teem 2>&1); code=$?
+  expect_code 1 "$code" "join of a repository this account cannot see"
+  assert_contains "$out" "github.com/example-org/starship-teem could not be fetched: check the name with your team" \
+    "a repository that cannot be fetched must be named with what to check"
+  assert_absent "$home/config/addon" "a failed join must not write config/addon"
+  assert_absent "$home/projects/starship-teem" "a failed join must leave no checkout behind"
+
+  for out in https://github.com/example-org/starship-team git@github.com:example-org/starship-team.git starship-team example-org/..; do
+    addon_gh "$dir" "$home" join "$out" 2>/dev/null; code=$?
+    expect_code 2 "$code" "join $out"
+  done
+  addon_gh "$dir" "$home" join 2>/dev/null; code=$?
+  expect_code 2 "$code" "join with no repository"
+  assert_absent "$home/config/addon" "a misused join must write nothing"
+
+  out=$(addon_gh "$dir" "$home" join example-org/starship-team 2>&1); code=$?
+  expect_code 0 "$code" "join of a team add-on the account can see"
+  checkout="$home/projects/starship-team"
+  assert_equals "$(printf 'path = projects/starship-team\norigin = https://github.com/example-org/starship-team')" \
+    "$(cat "$home/config/addon")" "join must name the team's checkout and repository in config/addon"
+  assert_contains "$out" "add-on: ready at $(cd "$checkout" && pwd -P), from the team repository github.com/example-org/starship-team" \
+    "join must report the ready add-on"
+  assert_equals "# existing" "$(cat "$checkout/README.md")" "join must fetch the team's repository"
+  assert_equals "$(cd "$checkout" && pwd -P)" "$(addon "$home" root)" "the team's add-on must load"
+  assert_not_contains "$(cat "$dir/gh/calls")" "repo create" "join must never make a repository"
+
+  out=$(addon_gh "$dir" "$home" join Example-Org/Starship-Team 2>&1); code=$?
+  expect_code 0 "$code" "join of the add-on this home is already on"
+  assert_contains "$out" "add-on: present at" "a second join must leave the add-on as it is"
+
+  gh_remote "$dir" other/tools PRIVATE
+  out=$(addon_gh "$dir" "$home" join other/tools 2>&1); code=$?
+  expect_code 1 "$code" "join of a second add-on"
+  assert_contains "$out" "this home already runs the add-on at" "a home on one add-on must refuse another"
+  assert_contains "$(cat "$home/config/addon")" "origin = https://github.com/example-org/starship-team" \
+    "a refused join must leave config/addon as it was"
+
+  # The setup line named the team's add-on before the GitHub sign-in: join
+  # fetches what config/addon already names.
+  home=$(new_home join-named)
+  printf 'path = projects/starship-team\norigin = %s\n' "file://$dir/gh/remotes/example-org/starship-team.git" > "$home/config/addon"
+  out=$(addon_gh "$dir" "$home" join example-org/starship-team 2>&1); code=$?
+  expect_code 0 "$code" "join of the add-on config/addon already names"
+  assert_contains "$out" "add-on: cloned" "join must fetch the checkout config/addon names"
+  out=$(addon_gh "$dir" "$home" join other/tools 2>&1); code=$?
+  expect_code 1 "$code" "join of another add-on than the one config/addon names"
+  pass "join fetches a team's add-on, names it only once it is there, and never replaces another add-on"
+}
+
 test_guards_confirm_a_new_home_cannot_publish_by_mistake() {
   local code home addon out rc
   code=$(new_code_repo guards)
@@ -586,6 +652,7 @@ test_create_without_github_sign_in_stops_with_the_sign_in_steps
 test_create_makes_a_private_repository_from_the_starter
 test_create_reuses_only_a_private_repository_of_that_name
 test_create_checks_a_present_checkout_before_pushing_it
+test_join_makes_a_team_addon_this_homes
 test_guards_confirm_a_new_home_cannot_publish_by_mistake
 test_first_project_waits_for_the_private_repository
 

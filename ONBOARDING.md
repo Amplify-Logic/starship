@@ -177,7 +177,9 @@ The conversation itself lives in [the first-voyage skill](.agents/skills/first-v
 
 You should see: it tells you your answers are written in your preferences file, `data/captain.md`, and that every worker now carries your first rule as you left it.
 
-Before the fourth question, it asks your yes to make you your own private repository on your GitHub account, your add-on.
+Before the fourth question, it asks whether your team gave you a team repository for Starship.
+If so, give it the name and it fetches that one; [Working with Starship as a team](docs/teams-and-add-ons.md#joining-your-teams-add-on) has the setup line that names it from the start.
+If not, which is the usual answer, it asks your yes to make you your own private repository on your GitHub account, your add-on.
 This step is not optional: if you say no, the first project waits until you agree.
 Every change you want to how your first mate works goes there, never into public Starship, so nothing of yours can reach the public repository by mistake.
 It also checks that every push from your home is screened, so nothing private reaches the public repository.

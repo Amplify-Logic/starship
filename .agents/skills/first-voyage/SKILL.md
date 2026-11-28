@@ -100,8 +100,28 @@ Showing them this is the first small proof that saying something once is enough.
 
 ## 4. Their own repository
 
-Before any project, the owner gets their own private repository for their own changes to how you work, so nothing of theirs can reach public Starship by mistake.
+Before any project, the home gets one private repository for changes to how you work, so nothing of theirs can reach public Starship by mistake: their team's shared one when they are joining a team, otherwise one of their own.
 This step is required: never skip it, and never move on to step 5 without it.
+
+First find out which of the two it is, by running `bin/fm-addon.sh root`:
+
+- Exit 0: the setup line already named their team's repository and fetched it, so keep it, ask nothing, and go on to the guards below.
+- Exit 3: the setup line named their team's repository, and it is not fetched yet, usually because GitHub was not signed in then.
+  Run `bin/fm-addon.sh install`, which makes nothing on their account and so needs no yes; if it fails, give the owner the reason it printed in plain words, and stop here until they say it is settled.
+- Exit 1: nothing is named yet, so ask whether they are joining a team, before anything is made:
+
+> One thing before your first job: did your team give you a team repository for Starship?
+> If so, tell me its name, like `your-team/starship-team`; if not, just say no, which is the usual answer.
+
+If they name one, run `bin/fm-addon.sh join <owner>/<repo>`, passing only the owner and repository name read out of whatever they gave you, such as a pasted link; its help owns what it does:
+
+- Exit 4 means GitHub is not signed in yet: handle it as the same exit from create, below.
+- Exit 1 names what stood in the way, usually a name that is slightly off or an invitation their team has not sent yet; say it in plain words, ask them to check with their team, and try again on their word.
+  Never make them a repository of their own instead, unless they say they are not joining that team after all.
+
+Then go on to the guards below; a home runs one repository of this kind, so a teammate on the team's gets none of their own.
+
+If they say no, or do not know what a team repository is, they are not joining a team, so they get one of their own.
 Making it creates a repository on their own GitHub account, so ask first, in one line that wants only a yes: may you make them a private repository there, where their own changes will live while the Starship they cloned stays the public version?
 That yes is their approval for `bin/fm-addon.sh create` and the checkout it sets up under `projects/`.
 If they decline, do not go on to step 5: say in one line that the first project waits until they agree, and that they can say so any time.
@@ -115,11 +135,13 @@ On their yes, run `bin/fm-addon.sh create`, whose help owns what it makes:
 - Exit 1 names what stood in the way; say it in plain words and settle it with the owner, for example a public repository of the same name, which they make private or replace with another name passed as `--name`.
 - A home that already names an add-on, such as a team's, keeps it, and create says so.
 
-Then run `bin/fm-addon.sh guards`, which puts the push checks and the private word list in place and confirms that this home can never publish to public Starship on its own.
+Then, for either kind, run `bin/fm-addon.sh guards`, which puts the push checks and the private word list in place and confirms that this home can never publish to public Starship on its own.
 Repair every `guard problem:` line before step 5; a role that may publish can only come from a file the owner wrote, so ask whether they maintain Starship and remove it only on their word.
 Tell the owner in one line where their private repository is, that changes of their own go there, and that every push from their home is now checked so nothing personal reaches public Starship.
+For a team's repository, say instead that their team's shared tools and rules now load from it, with the same line about the checks.
 Do not bring up the private word list here: the push checks already cover it, and the owner adds words only if they ask how.
 Once the repository exists, you may load `project-management` and register the add-on as a project, with the flat `no-mistakes` posture and `+yolo` off, so a change they ask for to how you work lands there from the first day, as a pull request that merges only on their word.
+Leave a team's repository unregistered until they ask for a change to it: that change is the team's to approve, as [`docs/teams-and-add-ons.md`](../../../docs/teams-and-add-ons.md) sets out.
 
 ## 5. The first job
 

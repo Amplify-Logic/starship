@@ -97,6 +97,19 @@
 #                                    ready, 1 when it cannot be made, and 4 when
 #                                    GitHub is not signed in, printing the sign-in
 #                                    steps instead of skipping
+#   fm-addon.sh join <owner>/<repo>  make a team's shared add-on this home's: the
+#                                    GitHub repository <owner>/<repo>, cloned
+#                                    through the GitHub sign-in to
+#                                    projects/<repo>, with config/addon naming it
+#                                    once the clone is there, so a wrong name
+#                                    leaves nothing behind. A home already on
+#                                    that add-on is left as it is. Exits 0 with
+#                                    the add-on ready, 1 when it cannot be made
+#                                    this home's, such as a repository this
+#                                    GitHub account cannot see yet or a home that
+#                                    already runs another add-on, and 4 when
+#                                    GitHub is not signed in, printing the
+#                                    sign-in steps
 #   fm-addon.sh guards               make sure this home cannot publish anything
 #                                    personal by mistake, one line per guard: the
 #                                    role is user (no publishing to the Starship
@@ -350,10 +363,10 @@ To change Starship for yourself, ask your first mate: the change lands here, nev
 EOF
 }
 
-# signed_in: whether gh is installed and signed in to github.com; otherwise
-# names the sign-in steps.
+# signed_in <why>: whether gh is installed and signed in to github.com;
+# otherwise names the sign-in steps, ending with <why> the sign-in is needed.
 signed_in() {
-  local steps="run gh auth login, press Enter at each question, then gh auth setup-git, and ask again; your own private repository is made on your own GitHub account"
+  local steps="run gh auth login, press Enter at each question, then gh auth setup-git, and ask again; $1"
   if ! command -v gh >/dev/null 2>&1; then
     note "install the GitHub CLI (gh) and sign in to GitHub first: $steps"
     return 1
@@ -364,17 +377,25 @@ signed_in() {
   fi
 }
 
+# names_repo <url> <owner/repo>: whether the URL is that repository, whatever
+# the case of its letters, since GitHub ignores it.
+names_repo() {
+  local url want
+  url=$(printf '%s' "${1%/}" | tr '[:upper:]' '[:lower:]')
+  want=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+  url=${url%.git}
+  case "$url" in
+    */"$want" | *:"$want") return 0 ;;
+  esac
+  return 1
+}
+
 # origin_is <checkout> <owner/repo>: whether the checkout's origin is that
 # repository.
 origin_is() {
   local url
   url=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
-  url=${url%/}
-  url=${url%.git}
-  case "$url" in
-    */"$2" | *:"$2") return 0 ;;
-  esac
-  return 1
+  names_repo "$url" "$2"
 }
 
 # start_checkout <path> <login>: the starter, committed in a new repository.
@@ -409,7 +430,7 @@ create_addon() {
       return 1
       ;;
   esac
-  signed_in || return 4
+  signed_in "your own private repository is made on your own GitHub account" || return 4
   if ! login=$(gh api user --jq .login 2>/dev/null) || [ -z "$login" ]; then
     note "gh is signed in but cannot read the account name (gh api user); check gh auth status"
     return 1
@@ -467,6 +488,56 @@ create_addon() {
   fi
   resolve_addon || { note "$ADDON_PROBLEM"; return 1; }
   printf 'add-on: ready at %s, from the private repository github.com/%s\n' "$ADDON_ROOT" "$slug"
+}
+
+# join_addon <owner/repo>: make a team's shared add-on this home's. The clone
+# comes before config/addon is written, so a wrong name or an account the team
+# has not invited leaves the home as it was, free to try again.
+join_addon() {
+  local slug=$1 status=0 name rel path
+  name=${slug#*/}
+  rel="projects/$name"
+  path="$FM_HOME/$rel"
+  resolve_addon || status=$?
+  case "$status" in
+    0)
+      if origin_is "$ADDON_ROOT" "$slug"; then
+        printf 'add-on: present at %s\n' "$ADDON_ROOT"
+        return 0
+      fi
+      note "this home already runs the add-on at $ADDON_ROOT, and a home runs one add-on (docs/teams-and-add-ons.md)"
+      return 1
+      ;;
+    3)
+      if [ -n "$ADDON_PATH" ] && [ ! -e "$ADDON_PATH" ] && [ ! -L "$ADDON_PATH" ] \
+        && names_repo "$(config_value origin)" "$slug"; then
+        install_addon
+        return
+      fi
+      note "$ADDON_PROBLEM"
+      return 1
+      ;;
+  esac
+  signed_in "your team's add-on is fetched with your own GitHub account" || return 4
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    if ! origin_is "$path" "$slug"; then
+      note "$path is in the way: it is not a checkout of github.com/$slug; move it aside, then join again"
+      return 1
+    fi
+  else
+    mkdir -p "$(dirname "$path")" || { note "cannot create $(dirname "$path")"; return 1; }
+    if ! gh repo clone "$slug" "$path" </dev/null >/dev/null 2>&1; then
+      note "github.com/$slug could not be fetched: check the name with your team, and that the team has invited this GitHub account to it"
+      return 1
+    fi
+  fi
+  mkdir -p "$CONFIG" || { note "cannot create $CONFIG"; return 1; }
+  if ! printf 'path = %s\norigin = https://github.com/%s\n' "$rel" "$slug" > "$ADDON_CONFIG"; then
+    note "cannot write $ADDON_CONFIG"
+    return 1
+  fi
+  resolve_addon || { note "$ADDON_PROBLEM"; return 1; }
+  printf 'add-on: ready at %s, from the team repository github.com/%s\n' "$ADDON_ROOT" "$slug"
 }
 
 # push_check <checkout> <kind>: install the pre-push leak check, then confirm it.
@@ -577,6 +648,14 @@ case "${1:-}" in
       esac
     done
     create_addon "$create_name"
+    ;;
+  join)
+    [ "$#" -eq 2 ] || usage
+    if ! [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]*[A-Za-z0-9_-]$ ]]; then
+      note "join needs <owner>/<repo>, the team add-on's GitHub repository, not $2"
+      exit 2
+    fi
+    join_addon "$2"
     ;;
   guards)
     [ "$#" -eq 1 ] || usage

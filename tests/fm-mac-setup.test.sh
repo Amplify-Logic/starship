@@ -64,14 +64,31 @@ esac
 SH
   # A clone of Starship carries stub setup steps that record their calls: the
   # Herdr setup installs a herdr, the tool install records how it was asked,
-  # and the checklist prints a marker line.
+  # and the checklist prints a marker line. It also carries the real add-on
+  # owner, so --addon runs the same install a real clone would; a clone of an
+  # add-on whose URL matches FAKE_ADDON_CLONE_FAILS fails the way a private
+  # repository does before the GitHub sign-in.
   cat > "$fakebin/git" <<'SH'
 #!/usr/bin/env bash
 case "${1:-}" in
   --version) echo "git version 2.39.5"; exit 0 ;;
   clone)
-    printf 'git clone %s %s\n' "$2" "$3" >> "$FAKE_WORLD/calls.log"
+    shift
+    while [ "$#" -gt 2 ]; do shift; done
+    printf 'git clone %s %s\n' "$1" "$2" >> "$FAKE_WORLD/calls.log"
+    case "$1" in
+      */starship) ;;
+      *)
+        if [ -n "${FAKE_ADDON_CLONE_FAILS:-}" ] && [ -z "${1##*"$FAKE_ADDON_CLONE_FAILS"*}" ]; then
+          echo "fatal: could not read Username for 'https://github.com': terminal prompts disabled" >&2
+          exit 128
+        fi
+        mkdir -p "$2/.git"
+        exit 0 ;;
+    esac
+    set -- clone "$1" "$2"
     mkdir -p "$3/bin" "$3/.git" && touch "$3/bin/fm-primary.sh"
+    cp "$FAKE_FM_BIN/fm-addon.sh" "$FAKE_FM_BIN/fm-timeout-lib.sh" "$3/bin/"
     cat > "$3/bin/fm-herdr-setup.sh" <<'HS'
 #!/usr/bin/env bash
 printf 'herdr-setup %s FM_HOME=%s\n' "$*" "${FM_HOME:-}" >> "$FAKE_WORLD/calls.log"
@@ -139,7 +156,7 @@ run_setup() {
   (
     cd "$dir/home" || exit 1
     PATH="$dir/fakebin:$dir/sysbin" HOME="${FAKE_HOME:-$dir/home}" FAKE_WORLD="$dir" \
-      HOMEBREW_PREFIX="$dir/homebrew" bash "$SETUP" "$@" 2>&1
+      FAKE_FM_BIN="$ROOT/bin" HOMEBREW_PREFIX="$dir/homebrew" bash "$SETUP" "$@" 2>&1
   )
 }
 
@@ -151,7 +168,7 @@ run_setup_piped() {
   (
     cd "$dir/home" || exit 1
     cat "$SETUP" | PATH="$dir/fakebin:$dir/sysbin" HOME="$dir/home" FAKE_WORLD="$dir" \
-      HOMEBREW_PREFIX="$dir/homebrew" bash -s -- "$@" 2>&1
+      FAKE_FM_BIN="$ROOT/bin" HOMEBREW_PREFIX="$dir/homebrew" bash -s -- "$@" 2>&1
   )
 }
 
@@ -380,6 +397,65 @@ test_piped_install_runs_to_the_end() {
   pass "the setup runs to the end under curl | bash even when an installer reads standard input"
 }
 
+# A teammate's setup line names the team's shared add-on, as the Linux setup
+# does, so the home runs it from its first start. The line arrives through a
+# pipe, as the team guide gives it. A private add-on cannot be cloned before
+# the GitHub sign-in, so the closing steps then name the one command that
+# finishes it, before the first mate starts.
+test_addon_is_named_and_cloned_once_signed_in() {
+  local w out status config arg closing q
+  w=$(make_world addon)
+  config="$w/home/starship/config/addon"
+  out=$(FAKE_ADDON_CLONE_FAILS=starship-team run_setup_piped "$w" --addon example-org/starship-team)
+  status=$?
+  [ "$status" -eq 0 ] || fail "a setup whose add-on cannot be cloned yet should still finish, got $status: $out"
+  assert_equals "$(printf 'path = projects/starship-team\norigin = https://github.com/example-org/starship-team')" \
+    "$(cat "$config")" "--addon must name the add-on's origin and its checkout under projects/"
+  assert_contains "$out" "the add-on is not cloned yet" "a clone that needs the sign-in must be reported"
+  closing=${out#*Setup finished.}
+  assert_contains "$closing" "  3. ~/starship/bin/fm-addon.sh install" \
+    "the closing steps must name the command that finishes the add-on, after the sign-ins"
+  assert_contains "$closing" "  4. onboard-starship" "the first mate must start only after the add-on is in place"
+  for q in '"' "'" $'\xe2\x80\x9c' $'\xe2\x80\x9d' $'\xe2\x80\x98' $'\xe2\x80\x99'; do
+    case "$closing" in
+      *"$q"*) fail "the closing steps a person types must carry no quotes: $closing" ;;
+    esac
+  done
+  out=$(FAKE_ADDON_CLONE_FAILS=starship-team run_setup "$w" --ci --addon example-org/starship-team)
+  assert_not_contains "$out" "  3. ~/starship/bin/fm-addon.sh install" "--ci prints no closing steps"
+
+  : > "$w/calls.log"
+  out=$(run_setup "$w" --addon example-org/starship-team)
+  status=$?
+  [ "$status" -eq 0 ] || fail "a re-run after the sign-in should succeed, got $status: $out"
+  assert_contains "$(calls "$w")" "git clone https://github.com/example-org/starship-team $w/home/starship/projects/starship-team" \
+    "the add-on must be cloned into its configured checkout"
+  assert_contains "$out" "add-on: cloned" "the clone must be reported"
+  closing=${out#*Setup finished.}
+  assert_not_contains "$closing" "fm-addon.sh install" "a cloned add-on needs no closing step"
+  assert_contains "$closing" "  3. onboard-starship" "with the add-on in place the first mate starts at step 3"
+
+  printf 'path = elsewhere\n' > "$config"
+  out=$(run_setup "$w" --ci --addon other/repo)
+  assert_contains "$out" "already names an add-on; left as it is" "a different add-on must not be overwritten"
+  assert_equals "path = elsewhere" "$(cat "$config")" "an existing config/addon must be left as it is"
+
+  w=$(make_world addon-usage)
+  for arg in starship-team https://github.com/example-org/starship-team \
+    git@github.com:example-org/starship-team.git /srv/addon.git example-org/..; do
+    out=$(run_setup "$w" --addon "$arg" 2>&1)
+    status=$?
+    [ "$status" -eq 2 ] || fail "--addon $arg should be a usage error, got $status: $out"
+    assert_contains "$out" "--addon needs OWNER/REPO, the add-on's GitHub repository" "--addon $arg must be refused by naming the OWNER/REPO form"
+  done
+  out=$(run_setup "$w" --addon 2>&1)
+  status=$?
+  [ "$status" -eq 2 ] || fail "--addon with no repository should be a usage error, got $status: $out"
+  [ ! -s "$w/calls.log" ] || fail "an add-on usage error must change nothing: $(calls "$w")"
+  [ ! -e "$w/home/starship/config/addon" ] || fail "an add-on usage error must write no config/addon"
+  pass "--addon names the add-on by OWNER/REPO only, clones it once the sign-in allows, and never overwrites another one"
+}
+
 test_help_and_usage_errors
 test_refusals_change_nothing
 test_prerequisites_come_first_and_tools_finish_before_herdr_opens
@@ -390,3 +466,4 @@ test_broken_node_stops_before_any_npm_install
 test_failed_tool_install_stops_the_setup
 test_piped_install_runs_to_the_end
 test_node_too_old_for_the_tools_is_replaced_or_stops
+test_addon_is_named_and_cloned_once_signed_in

@@ -9,6 +9,8 @@ A release's notes are exactly its own section here, and a home on the [release c
 
 ## Unreleased
 
+- **A teammate can join the team's shared add-on on a Mac.** The Mac setup line now takes the same `--addon <owner>/<repo>` ending the Linux one has, and before the first project the first mate asks whether your team gave you a team repository and fetches it when you name it ([Working with Starship as a team](docs/teams-and-add-ons.md#joining-your-teams-add-on)).
+  Nothing changes for a home already set up: it keeps the add-on it has, because a home runs one.
 - **The first-hour checklist now also guides joining a teammate's tailnet and setting up voice.** Below the counted steps, `~/starship/bin/fm-first-hour.sh` shows optional lines for Tailscale (signed in, on the inviter's tailnet), Remote Login (SSH), a Deepgram key, and the spoken voice, each with what to do next ([ONBOARDING.md](ONBOARDING.md#joining-a-teammates-starship-tailscale-and-remote-login)).
   When spoken replies stay silent, `~/starship/bin/fm-speak.sh --check` names the missing piece, such as no `shaper` line in `config/speak` or a shaper whose dry run fails, and speaks nothing.
   Nothing changes for a home already set up.
