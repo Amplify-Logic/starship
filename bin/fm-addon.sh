@@ -106,8 +106,10 @@
 #                                    that add-on is left as it is. Exits 0 with
 #                                    the add-on ready, 1 when it cannot be made
 #                                    this home's, such as a repository this
-#                                    GitHub account cannot see yet or a home that
-#                                    already runs another add-on, and 4 when
+#                                    GitHub account cannot see yet, a home that
+#                                    already runs another add-on, or a
+#                                    config/addon that root exits 3 on (install
+#                                    fetches a named missing checkout), and 4 when
 #                                    GitHub is not signed in, printing the
 #                                    sign-in steps
 #   fm-addon.sh guards               make sure this home cannot publish anything
@@ -509,11 +511,6 @@ join_addon() {
       return 1
       ;;
     3)
-      if [ -n "$ADDON_PATH" ] && [ ! -e "$ADDON_PATH" ] && [ ! -L "$ADDON_PATH" ] \
-        && names_repo "$(config_value origin)" "$slug"; then
-        install_addon
-        return
-      fi
       note "$ADDON_PROBLEM"
       return 1
       ;;

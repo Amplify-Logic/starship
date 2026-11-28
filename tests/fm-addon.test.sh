@@ -552,12 +552,17 @@ test_join_makes_a_team_addon_this_homes() {
     "a refused join must leave config/addon as it was"
 
   # The setup line named the team's add-on before the GitHub sign-in: join
-  # fetches what config/addon already names.
+  # leaves the missing checkout to install, which fetches it.
   home=$(new_home join-named)
   printf 'path = projects/starship-team\norigin = %s\n' "file://$dir/gh/remotes/example-org/starship-team.git" > "$home/config/addon"
   out=$(addon_gh "$dir" "$home" join example-org/starship-team 2>&1); code=$?
-  expect_code 0 "$code" "join of the add-on config/addon already names"
-  assert_contains "$out" "add-on: cloned" "join must fetch the checkout config/addon names"
+  expect_code 1 "$code" "join while config/addon names a missing checkout"
+  assert_contains "$out" "is missing; run bin/fm-addon.sh install" "join must send a named missing checkout to install"
+  assert_absent "$home/projects/starship-team" "join must not fetch the checkout config/addon names"
+  assert_contains "$(cat "$home/config/addon")" "path = projects/starship-team" "join must leave config/addon as it was"
+  out=$(addon_gh "$dir" "$home" install 2>&1); code=$?
+  expect_code 0 "$code" "install of the checkout config/addon names"
+  assert_contains "$out" "add-on: cloned" "install must fetch the checkout config/addon names"
   out=$(addon_gh "$dir" "$home" join other/tools 2>&1); code=$?
   expect_code 1 "$code" "join of another add-on than the one config/addon names"
   pass "join fetches a team's add-on, names it only once it is there, and never replaces another add-on"

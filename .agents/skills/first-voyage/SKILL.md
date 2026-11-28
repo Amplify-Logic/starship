@@ -109,7 +109,8 @@ This step is required: never skip it, and never move on to step 5 without it.
 
 First find out which of the two it is, by running `bin/fm-addon.sh root`:
 
-- Exit 0: the setup line already named their team's repository and fetched it, so keep it, ask nothing, and go on to the guards below.
+- Exit 0: this home already has its repository, either their team's that the setup line named or one made earlier in this conversation, so keep it, ask nothing, and go on to the guards below.
+  It is a team's repository when its owner on GitHub is not the signed-in account, and their own otherwise.
 - Exit 3: the setup line named their team's repository, and it is not fetched yet, usually because GitHub was not signed in then.
   Run `bin/fm-addon.sh install`, which makes nothing on their account and so needs no yes; if it fails, give the owner the reason it printed in plain words, and stop here until they say it is settled.
 - Exit 1: nothing is named yet, so ask whether they are joining a team, before anything is made:
