@@ -128,6 +128,19 @@ case "${1:-}" in
     for tool in gh tmux jq; do
       printf '#!/usr/bin/env bash\necho %s-version-1\n' "$tool" > "$bin/$tool"
     done
+    # The stand-in gh answers the add-on's visibility: private, unless the
+    # add-on matches FAKE_ADDON_CLONE_FAILS, which GitHub cannot answer for
+    # before the sign-in.
+    cat > "$bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+  "repo view")
+    if [ -n "${FAKE_ADDON_CLONE_FAILS:-}" ] && [ -z "${3##*"$FAKE_ADDON_CLONE_FAILS"*}" ]; then exit 4; fi
+    echo PRIVATE ;;
+  *) echo gh-version-1 ;;
+esac
+GH
+    chmod +x "$bin/gh"
     if [ "${FAKE_NODE_BROKEN:-}" = 1 ]; then
       printf '#!/usr/bin/env bash\nexit 1\n' > "$bin/node"
     else

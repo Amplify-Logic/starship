@@ -325,6 +325,7 @@ case "$1 $2" in
   "auth status") [ -e "$state/signed-in" ] ;;
   "api user") [ -e "$state/signed-in" ] && printf '%s\n' "$login" ;;
   "repo view")
+    [ -e "$state/signed-in" ] || { echo "To get started with GitHub CLI, please run: gh auth login" >&2; exit 4; }
     [ -d "$state/remotes/$3.git" ] || { echo "Could not resolve to a Repository" >&2; exit 1; }
     cat "$state/remotes/$3.visibility"
     ;;
@@ -502,7 +503,7 @@ new_code_repo() {
 # The clone comes before config/addon, so a wrong name or an account the team
 # has not invited leaves the home free to try again.
 test_join_makes_a_team_addon_this_homes() {
-  local dir="$TMP_ROOT/join" home out code checkout
+  local dir="$TMP_ROOT/join" home public out code checkout
   home=$(new_home join)
   fake_gh "$dir" >/dev/null
   printf 'teammate\n' > "$dir/gh/login"
@@ -544,6 +545,15 @@ test_join_makes_a_team_addon_this_homes() {
   expect_code 0 "$code" "join of the add-on this home is already on"
   assert_contains "$out" "add-on: present at" "a second join must leave the add-on as it is"
 
+  gh_remote "$dir" example-org/starship-open PUBLIC
+  public=$(new_home join-public)
+  out=$(addon_gh "$dir" "$public" join example-org/starship-open 2>&1); code=$?
+  expect_code 1 "$code" "join of a public repository"
+  assert_contains "$out" "github.com/example-org/starship-open is not private, so it cannot be this home's add-on" \
+    "a public team repository must be refused with the reason"
+  assert_absent "$public/config/addon" "a refused public repository must not be named in config/addon"
+  assert_absent "$public/projects/starship-open" "a refused public repository must not be fetched"
+
   gh_remote "$dir" other/tools PRIVATE
   out=$(addon_gh "$dir" "$home" join other/tools 2>&1); code=$?
   expect_code 1 "$code" "join of a second add-on"
@@ -565,7 +575,44 @@ test_join_makes_a_team_addon_this_homes() {
   assert_contains "$out" "add-on: cloned" "install must fetch the checkout config/addon names"
   out=$(addon_gh "$dir" "$home" join other/tools 2>&1); code=$?
   expect_code 1 "$code" "join of another add-on than the one config/addon names"
-  pass "join fetches a team's add-on, names it only once it is there, and never replaces another add-on"
+  pass "join fetches a team's add-on, names it only once it is there, refuses a public one, and never replaces another add-on"
+}
+
+# install fetches a github.com origin only once GitHub says it is private, the
+# promise the first conversation makes about the add-on; an origin elsewhere is
+# cloned as it is (test_install_clones_a_missing_checkout).
+test_install_refuses_a_github_origin_that_is_not_private() {
+  local dir="$TMP_ROOT/install-github" home out code
+  home=$(new_home install-github)
+  fake_gh "$dir" >/dev/null
+  gh_remote "$dir" example-org/starship-team PRIVATE
+  gh_remote "$dir" example-org/starship-open PUBLIC
+  github() {  # <args...>: addon_gh with github.com served by the stand-in remotes
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$dir/gh/remotes/.insteadOf" \
+      GIT_CONFIG_VALUE_0=https://github.com/ addon_gh "$dir" "$home" "$@"
+  }
+
+  printf 'path = projects/starship-team\norigin = https://github.com/example-org/starship-team\n' > "$home/config/addon"
+  out=$(github install 2>&1); code=$?
+  expect_code 1 "$code" "install before the GitHub sign-in"
+  assert_contains "$out" "a private add-on needs a GitHub sign-in" "install must name the sign-in when GitHub cannot answer"
+  assert_absent "$home/projects/starship-team" "install must fetch nothing while GitHub cannot say it is private"
+
+  : > "$dir/gh/signed-in"
+  printf 'path = projects/starship-open\norigin = git@github.com:Example-Org/Starship-Open.git\n' > "$home/config/addon"
+  out=$(github install 2>&1); code=$?
+  expect_code 1 "$code" "install of a public repository"
+  assert_contains "$out" "github.com/example-org/starship-open is not private, so it cannot be this home's add-on" \
+    "install must refuse a public repository with the reason"
+  assert_absent "$home/projects/starship-open" "install must not fetch a public repository"
+  assert_contains "$(cat "$home/config/addon")" "origin = git@github.com:Example-Org/Starship-Open.git" \
+    "a refused install must leave config/addon as it was"
+
+  printf 'path = projects/starship-team\norigin = https://github.com/example-org/starship-team\n' > "$home/config/addon"
+  out=$(github install 2>&1); code=$?
+  expect_code 0 "$code" "install of a private repository once signed in"
+  assert_equals "# existing" "$(cat "$home/projects/starship-team/README.md")" "install must fetch the private repository"
+  pass "install fetches a github.com add-on only once GitHub says it is private"
 }
 
 test_guards_confirm_a_new_home_cannot_publish_by_mistake() {
@@ -658,6 +705,7 @@ test_create_makes_a_private_repository_from_the_starter
 test_create_reuses_only_a_private_repository_of_that_name
 test_create_checks_a_present_checkout_before_pushing_it
 test_join_makes_a_team_addon_this_homes
+test_install_refuses_a_github_origin_that_is_not_private
 test_guards_confirm_a_new_home_cannot_publish_by_mistake
 test_first_project_waits_for_the_private_repository
 

@@ -35,6 +35,7 @@ A private add-on cannot be fetched before the GitHub sign-in, so the setup's clo
 A teammate who ran the plain setup line loses nothing.
 Before the first project, the first mate asks whether their team gave them a team repository, and fetches it when they give its name.
 Either way the teammate gets no personal add-on, because [a home runs one](#one-add-on-per-home).
+On both paths the team's repository must be private: one that is not is refused and nothing is fetched, so the team lead makes it private first.
 
 ## What a team add-on must never hold
 

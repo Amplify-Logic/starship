@@ -86,7 +86,9 @@
 #   fm-addon.sh hooks <point>        print <hook root><TAB><hook path> per hook
 #   fm-addon.sh run <point> [args]   run every hook of an executable point
 #   fm-addon.sh install              clone origin into path when the checkout is
-#                                    missing; a present checkout is left as it is
+#                                    missing; a present checkout is left as it is.
+#                                    An origin on github.com is cloned only once
+#                                    GitHub says the repository is private.
 #   fm-addon.sh create [--name <repo>]
 #                                    give a home with no add-on its own: a private
 #                                    repository on the signed-in GitHub account
@@ -111,7 +113,8 @@
 #                                    config/addon that root exits 3 on (install
 #                                    fetches a named missing checkout), and 4 when
 #                                    GitHub is not signed in, printing the
-#                                    sign-in steps
+#                                    sign-in steps. A repository that is not
+#                                    private is refused and nothing is fetched.
 #   fm-addon.sh guards               make sure this home cannot publish anything
 #                                    personal by mistake, one line per guard: the
 #                                    role is user (no publishing to the Starship
@@ -314,7 +317,7 @@ EOF
 }
 
 install_addon() {
-  local status=0 origin out
+  local status=0 origin out slug visibility
   resolve_addon || status=$?
   case "$status" in
     0)
@@ -334,6 +337,16 @@ install_addon() {
   if [ -z "$origin" ]; then
     note "$ADDON_CONFIG has no origin = line, so there is nothing to clone into $ADDON_PATH"
     return 1
+  fi
+  if slug=$(github_slug "$origin"); then
+    if ! visibility=$(repo_visibility "$slug"); then
+      note "github.com/$slug is not cloned yet, because GitHub cannot say it is private without a sign-in; a private add-on needs a GitHub sign-in (gh auth login, then gh auth setup-git)"
+      return 1
+    fi
+    if [ "$visibility" != PRIVATE ]; then
+      note "github.com/$slug is not private, so it cannot be this home's add-on; make it private, then run install again"
+      return 1
+    fi
   fi
   mkdir -p "$(dirname "$ADDON_PATH")" || { note "cannot create the parent of $ADDON_PATH"; return 1; }
   if ! out=$(GIT_TERMINAL_PROMPT=0 git clone --quiet -- "$origin" "$ADDON_PATH" 2>&1 </dev/null); then
@@ -377,6 +390,27 @@ signed_in() {
     note "sign in to GitHub first: $steps"
     return 1
   fi
+}
+
+# github_slug <url>: the owner/repo a github.com URL names; fails for any other URL.
+github_slug() {
+  local url
+  url=$(printf '%s' "${1%/}" | tr '[:upper:]' '[:lower:]')
+  url=${url%.git}
+  case "$url" in
+    https://github.com/*) url=${url#https://github.com/} ;;
+    ssh://git@github.com/*) url=${url#ssh://git@github.com/} ;;
+    git@github.com:*) url=${url#git@github.com:} ;;
+    *) return 1 ;;
+  esac
+  [[ $url =~ ^[a-z0-9._-]+/[a-z0-9._-]+$ ]] || return 1
+  printf '%s\n' "$url"
+}
+
+# repo_visibility <owner/repo>: GitHub's visibility of the repository, such as
+# PRIVATE; fails when gh cannot read it.
+repo_visibility() {
+  gh repo view "$1" --json visibility --jq .visibility </dev/null 2>/dev/null
 }
 
 # names_repo <url> <owner/repo>: whether the URL is that repository, whatever
@@ -443,7 +477,7 @@ create_addon() {
   rel="projects/$name"
   path="$FM_HOME/$rel"
 
-  if visibility=$(gh repo view "$slug" --json visibility --jq .visibility 2>/dev/null); then
+  if visibility=$(repo_visibility "$slug"); then
     if [ "$visibility" != PRIVATE ]; then
       note "github.com/$slug already exists and is not private, so it cannot be this home's add-on; make it private or pick another name with --name"
       return 1
@@ -496,7 +530,7 @@ create_addon() {
 # comes before config/addon is written, so a wrong name or an account the team
 # has not invited leaves the home as it was, free to try again.
 join_addon() {
-  local slug=$1 status=0 name rel path
+  local slug=$1 status=0 name rel path visibility
   name=${slug#*/}
   rel="projects/$name"
   path="$FM_HOME/$rel"
@@ -516,6 +550,14 @@ join_addon() {
       ;;
   esac
   signed_in "your team's add-on is fetched with your own GitHub account" || return 4
+  if ! visibility=$(repo_visibility "$slug"); then
+    note "github.com/$slug could not be fetched: check the name with your team, and that the team has invited this GitHub account to it"
+    return 1
+  fi
+  if [ "$visibility" != PRIVATE ]; then
+    note "github.com/$slug is not private, so it cannot be this home's add-on; ask your team to make it private, then join again"
+    return 1
+  fi
   if [ -e "$path" ] || [ -L "$path" ]; then
     if ! origin_is "$path" "$slug"; then
       note "$path is in the way: it is not a checkout of github.com/$slug; move it aside, then join again"
