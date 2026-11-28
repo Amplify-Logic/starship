@@ -340,7 +340,11 @@ install_addon() {
   fi
   if slug=$(github_slug "$origin"); then
     if ! visibility=$(repo_visibility "$slug"); then
-      note "github.com/$slug is not cloned yet, because GitHub cannot say it is private without a sign-in; a private add-on needs a GitHub sign-in (gh auth login, then gh auth setup-git)"
+      if signed_in "" 2>/dev/null; then
+        note "github.com/$slug could not be fetched: check the name with your team, and that the team has invited this GitHub account to it"
+      else
+        note "github.com/$slug is not cloned yet, because GitHub cannot say it is private without a sign-in; a private add-on needs a GitHub sign-in (gh auth login, then gh auth setup-git)"
+      fi
       return 1
     fi
     if [ "$visibility" != PRIVATE ]; then

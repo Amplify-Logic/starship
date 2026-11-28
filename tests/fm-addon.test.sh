@@ -599,6 +599,14 @@ test_install_refuses_a_github_origin_that_is_not_private() {
   assert_absent "$home/projects/starship-team" "install must fetch nothing while GitHub cannot say it is private"
 
   : > "$dir/gh/signed-in"
+  printf 'path = projects/starship-teem\norigin = https://github.com/example-org/starship-teem\n' > "$home/config/addon"
+  out=$(github install 2>&1); code=$?
+  expect_code 1 "$code" "install of a repository this signed-in account cannot see"
+  assert_contains "$out" "github.com/example-org/starship-teem could not be fetched: check the name with your team" \
+    "a signed-in install that cannot read the repository must name what to check"
+  assert_not_contains "$out" "needs a GitHub sign-in" "a signed-in install must not ask for the sign-in again"
+  assert_absent "$home/projects/starship-teem" "install must fetch nothing it cannot read"
+
   printf 'path = projects/starship-open\norigin = git@github.com:Example-Org/Starship-Open.git\n' > "$home/config/addon"
   out=$(github install 2>&1); code=$?
   expect_code 1 "$code" "install of a public repository"
