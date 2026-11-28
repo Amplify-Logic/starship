@@ -191,9 +191,10 @@ A message queued with `alt+m` (the opposite of the setting, so `Queue`) reached 
 A background command's completion notice landed in `undelivered/` too (`"sender":"<conversationId>/task-<n>"`) and was held the same way; it is not the owner's message, so the park now keeps waiting beside one.
 With `bin/fm-turnend-guard-agy.sh` parked on a long-running arm in a scratch first mate home, each of a Send Immediately message, a Queue message typed during the park, and a Queue message typed before the turn ended ended the park with `{}` within about three seconds; agy answered each one, and the following turn end parked again.
 In real conversations the transcript step's `content` wraps the prompt's text in a `<USER_REQUEST>` block, the launch prompt has no history line, and the original trial's two queued prompts were delivered as one merged prompt with its own history line, so the hook pairs history prompts with delivered inputs by text, then by time for a text agy rewrote, and treats a prompt older than a delivered one as settled.
-The Queue-mode runs above predate the hook's current answer to a history-only signal: it now ends the park with a brief `[owner-input]` `{"decision":"continue"}` instead of `{}`, so that a prompt withdrawn unsent cannot leave an idle first mate with no park. Whether agy delivers a queued prompt into a turn that a Stop hook's continue starts is not yet checked live; the live guard below exercises it under `queue`.
+The Queue-mode runs above predate the hook's current answer to a history-only signal: it now ends the park with a brief `[owner-input]` `{"decision":"continue"}` instead of `{}`, so that a prompt withdrawn unsent cannot leave an idle first mate with no park. Whether agy delivers a queued prompt into a turn that a Stop hook's continue starts is not yet checked live.
 
-`tests/fm-agy-primary.test.sh` pins the yield against agy-shaped fixtures, and the live guard drives both settings through the real hook on a real watcher:
+`tests/fm-agy-primary.test.sh` pins the yield against agy-shaped fixtures, and the live guard drives both settings through the real hook on a real watcher.
+The output below came from the earlier hook, which answered a Queue-mode signal with `{}`; it does not cover the current `[owner-input]` continue under `queue`, and running `tests/fm-agy-park-input-live-e2e.test.sh` again under `queue` would settle that:
 
 ```
 FM_AGY_PARK_INPUT_LIVE=1 FM_AGY_LIVE_MODEL=gemini-3.8-flash-low bin/fm-test-run.sh tests/fm-agy-park-input-live-e2e.test.sh

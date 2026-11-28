@@ -298,7 +298,8 @@ run_agy_stop() {
     printf "%s\n" "$$" > "$FM_HOME/state/.lock"
     "$FM_HOME/bin/fm-turnend-guard-agy.sh"
   '
-  printf '%s' "$payload" | run_under_agy FM_HOME="$dir" FM_AGY_PARK_POLL=1 2>/dev/null
+  printf '%s' "$payload" | run_under_agy FM_HOME="$dir" FM_AGY_PARK_POLL=1 \
+    FM_AGY_HISTORY_FILE="${FM_AGY_HISTORY_FILE:-$dir/no-agy-history.jsonl}" 2>/dev/null
 }
 
 test_turnend_guard_agy_actionable_wake_followup() {
@@ -791,8 +792,7 @@ test_turnend_guard_agy_ignores_background_notice() {
   : > "$dir/state/arm-release"
   wait "$park_pid" 2>/dev/null || true
   out=$(cat "$dir/state/park-out")
-  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
-    "the park must deliver its wake beside a background notice"
+  assert_wake_continue "$out" "the park must deliver its wake beside a background notice"
   pass "fm-turnend-guard-agy: agy's own background notice does not end the park"
 }
 
