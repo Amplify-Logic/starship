@@ -49,6 +49,22 @@
 #     loud ceiling notice; past the ceiling, pass through with {}.
 #   - Record a unique claim in state/.agy-park-owner before parking and yield
 #     cleanly with {} if a newer Stop hook superseded this park while waiting.
+#   - Owner input yields: agy holds every message that arrives while a Stop
+#     hook runs until the hook returns, under either Queued Messages setting
+#     (Queue or Send Immediately), so the park ends with {} as soon as one is
+#     waiting, and agy then delivers it and the next turn end parks again.
+#     Two independent signals each carry that verdict: an entry in the
+#     conversation's <artifactDirectoryPath>/.system_generated/messages/
+#     undelivered/ directory (a Send Immediately message, or agy's own
+#     background-task or timer notice), and an owner prompt in agy's prompt
+#     history (FM_AGY_HISTORY_FILE, default
+#     ~/.gemini/antigravity-cli/history.jsonl) for this conversationId that is
+#     newer than the conversation's last delivered owner input in
+#     .system_generated/logs/transcript.jsonl (a Queue-mode message, which
+#     reaches nothing else on disk). Slash commands are not prompts. When no
+#     delivered input can be read, only prompts newer than the park count.
+#     A queued prompt pulled back out of the queue unsent still counts until
+#     the next delivered input, so supervision then waits for that message.
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -120,6 +136,7 @@ error_end_pace() {
     remaining=$(( m + ERROR_REWAKE_COOLDOWN - $(date +%s) ))
     while [ "$remaining" -gt 0 ]; do
       if [ -n "$PARK_OWNER" ] && ! park_still_ours; then allow_stop; fi
+      if [ -n "$PARK_OWNER" ] && agy_input_waiting; then allow_stop; fi
       fm_session_lock_owned_by_self "$STATE" || allow_stop
       [ -e "$STATE/.afk" ] && allow_stop
       fm_supervision_needed "$STATE" "$GRACE" || allow_stop
@@ -167,6 +184,34 @@ park_still_ours() {
   [ "$(cat "$PARK_OWNER_FILE" 2>/dev/null || true)" = "$PARK_OWNER" ]
 }
 
+# Owner input waiting behind the park (header "Owner input yields").
+AGY_HISTORY=${FM_AGY_HISTORY_FILE:-${HOME:-}/.gemini/antigravity-cli/history.jsonl}
+AGY_CONV_ID=$(printf '%s' "$PAYLOAD" | jq -r '.conversationId // empty | strings' 2>/dev/null || true)
+AGY_ARTIFACT_DIR=$(printf '%s' "$PAYLOAD" | jq -r '.artifactDirectoryPath // empty | strings' 2>/dev/null || true)
+AGY_UNDELIVERED=
+[ -z "$AGY_ARTIFACT_DIR" ] || AGY_UNDELIVERED="$AGY_ARTIFACT_DIR/.system_generated/messages/undelivered"
+# A transcript's created_at has whole-second resolution while the history
+# stamp has milliseconds, so a delivered input counts through the end of its
+# second.
+AGY_INPUT_SINCE_MS=
+if [ -n "$AGY_ARTIFACT_DIR" ]; then
+  AGY_INPUT_SINCE_MS=$(grep -F USER_EXPLICIT "$AGY_ARTIFACT_DIR/.system_generated/logs/transcript.jsonl" 2>/dev/null \
+    | jq -r 'select(.source == "USER_EXPLICIT" and .type == "USER_INPUT") | .created_at | fromdateiso8601 * 1000 + 999 | floor' 2>/dev/null \
+    | tail -1)
+fi
+case "$AGY_INPUT_SINCE_MS" in ''|*[!0-9]*) AGY_INPUT_SINCE_MS=$(( $(date +%s) * 1000 )) ;; esac
+
+agy_input_waiting() {
+  if [ -n "$AGY_UNDELIVERED" ] && [ -n "$(ls -A "$AGY_UNDELIVERED" 2>/dev/null)" ]; then
+    return 0
+  fi
+  [ -n "$AGY_CONV_ID" ] && [ -s "$AGY_HISTORY" ] || return 1
+  grep -F -- "$AGY_CONV_ID" "$AGY_HISTORY" 2>/dev/null \
+    | jq -en --arg c "$AGY_CONV_ID" --argjson since "$AGY_INPUT_SINCE_MS" \
+        'any(inputs; .conversationId == $c and .type == null and (.timestamp | type) == "number" and .timestamp > $since)' \
+        >/dev/null 2>&1
+}
+
 ARM_OUT=
 ARM_PID=
 ACTIONABLE=0
@@ -180,6 +225,8 @@ fi
 
 # Never leave a park child or its capture file behind, on any exit path.
 trap '[ -n "$ARM_PID" ] && kill "$ARM_PID" 2>/dev/null; [ -n "$ARM_OUT" ] && rm -f "$ARM_OUT" 2>/dev/null; :' EXIT
+
+agy_input_waiting && allow_stop
 
 waited=0
 attempt=0
@@ -195,8 +242,9 @@ while [ "$attempt" -lt "$ARM_ATTEMPTS" ]; do
   ARM_PID=$!
   while kill -0 "$ARM_PID" 2>/dev/null; do
     # Stand down when a newer Stop claimed the baton, the session lock moved,
-    # or away mode started and its daemon now owns the watcher.
-    if ! park_still_ours || ! fm_session_lock_owned_by_self "$STATE" || [ -e "$STATE/.afk" ]; then
+    # away mode started and its daemon now owns the watcher, or owner input is
+    # waiting behind the park.
+    if ! park_still_ours || ! fm_session_lock_owned_by_self "$STATE" || [ -e "$STATE/.afk" ] || agy_input_waiting; then
       allow_stop
     fi
     if [ "$PARK_TIMEOUT" -gt 0 ] && [ "$waited" -ge "$PARK_TIMEOUT" ]; then

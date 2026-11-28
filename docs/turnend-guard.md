@@ -567,6 +567,7 @@ It polls the child every `FM_AGY_PARK_POLL` seconds (default 2) and waits on it 
 - An actionable close (a watcher reason line, or a `supervision-host:` line in host mode) resets `state/.turnend-blocks` and returns `{"decision":"continue","reason":"<wake>"}` on stdout, immediately starting a follow-up supervision turn.
 - When an `FM_AGY_PARK_TIMEOUT` bound is set and passes with the child still running, the hook stops the child and returns `{"decision":"continue","reason":"[supervision-park] ..."}` so the next turn boundary parks again.
 - A non-actionable close beside a verified healthy watcher, a host that stood down, or a fleet that no longer needs supervision resets `state/.turnend-blocks`, emits `{}`, and lets the turn end cleanly.
+- Owner input waiting behind the park (agy holds it until the hook returns, whatever its `Queued Messages` setting) stops the child and emits `{}`, so agy delivers it and the next turn end parks again; the script header's "Owner input yields" owns the signals.
 - A park that cannot establish a cycle after two bounded attempts delegates to `bin/fm-turnend-guard.sh --agy` for a bounded 3-block repair nag before failing open.
 
 Before parking, the hook stands down with `{}` in crewmate or scout linked worktrees, passes through termination reasons other than a normal end, a `/compact` end, or an error end (the agy supervision protocol owns which park), and verifies session-lock ownership so a foreign session never steals supervision.
