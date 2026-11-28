@@ -277,7 +277,7 @@ path = projects/starship-addon
 origin = https://github.com/<owner>/starship-addon
 ```
 
-`path` is the add-on's checkout, absolute, under `~/`, or relative to the home; `origin` is what `bin/fm-addon.sh install` clones when that checkout is missing.
+`path` is the add-on's checkout, absolute, under `~/`, or relative to the home; `origin` is what `bin/fm-addon.sh install` clones when that checkout is missing, and a github.com origin is cloned only once GitHub says the repository is private.
 With no `config/addon` a home behaves exactly as it does without add-ons.
 The first conversation with a new owner ([`first-voyage`](../.agents/skills/first-voyage/SKILL.md)) gives every home one: `bin/fm-addon.sh create` makes the owner a private repository on their own GitHub account from a minimal starter and writes `config/addon`, and `bin/fm-addon.sh guards` confirms the home cannot publish anything personal by mistake.
 A home that already names an add-on, such as a team's, keeps it, and a teammate's home comes to name the team's through the setup line's `--addon <owner>/<repo>` or, in that first conversation, `bin/fm-addon.sh join <owner>/<repo>` ([Joining your team's add-on](teams-and-add-ons.md#joining-your-teams-add-on)).
