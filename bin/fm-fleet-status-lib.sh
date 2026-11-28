@@ -301,6 +301,7 @@ _fm_fleet_bucket() {  # <canonical line> [<meta>]
 # this one reading.
 fm_fleet_task_bucket() {  # <state-dir> <id> [reader]
   local line
+  _fm_fleet_classify_ready || return 1
   line=$(_fm_fleet_task_line "$@") || return 1
   _fm_fleet_bucket "$line" "$1/$2.meta"
 }
@@ -309,7 +310,6 @@ fm_fleet_task_bucket() {  # <state-dir> <id> [reader]
 # fm_fleet_task_bucket folds; the fold also reads its state word for <failed>.
 _fm_fleet_task_line() {  # <state-dir> <id> [reader]
   local id=$2 reader=${3:-${FM_FLEET_STATE_READER:-$_FM_FLEET_LIB_DIR/fm-crew-state.sh}} line
-  _fm_fleet_classify_ready || return 1
   line=$("$reader" "$id" </dev/null 2>/dev/null) || return 1
   [ -n "$line" ] || return 1
   printf '%s\n' "$line"
