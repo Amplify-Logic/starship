@@ -298,6 +298,43 @@ test_a_suggestion_is_read_whole() {
   pass "a suggestion is read whole: a full stop inside a number does not end it, and neither does a word inside its own sentence"
 }
 
+# On 2026-11-28 export died with "FM_GATE_HUMAN_DECISION: unbound variable"
+# while a worker was parked at an ask-user review gate. That gate is firstmate's
+# to answer, never one of the owner's calls, and a green ship done reported by
+# its worker is still his merge to make.
+test_export_reads_a_worker_parked_at_an_ask_user_gate() {
+  new_home askgate
+  tasks add gated "Gated fix" --kind ship --repo sample >/dev/null
+  tasks add ship-pr "Ship the fix" --kind ship --repo sample >/dev/null
+  fm_write_meta "$HOME_DIR/state/gated.meta" "kind=ship" "mode=no-mistakes"
+  fm_write_meta "$HOME_DIR/state/ship-pr.meta" "kind=ship" "mode=no-mistakes" "pr=https://github.com/o/sample/pull/7"
+  cat > "$FAKEBIN/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "pr view") echo '{"state":"OPEN","isDraft":false,"title":"Fix","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":{"login":"me"}}' ;;
+  "api --hostname") case "$*" in *" user "*) echo me ;; *) printf 'src/x.js\n' ;; esac ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$FAKEBIN/gh"
+  cat > "$FAKEBIN/reader" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  gated) echo "state: parked · source: run-step · parked at review: 1 finding(s) · ask-user: authority decision · run: r1" ;;
+  ship-pr) echo "state: done · source: status-log · PR https://github.com/o/sample/pull/7 checks green" ;;
+esac
+EOF
+  chmod +x "$FAKEBIN/reader"
+  : > "$HOME_DIR/config/tap-desk-merges"
+  local out
+  out=$(home_env FM_FLEET_STATE_READER="$FAKEBIN/reader" "$DESK" export 2>&1) \
+    || fail "export failed with a worker parked at an ask-user gate: $out"
+  assert_not_contains "$out" "unbound variable" "export read an unset variable"
+  assert_contains "$out" "decisions: 0" "an ask-user gate became one of the owner's decisions"
+  assert_contains "$out" "merges: 1" "a green ship done was not the owner's merge"
+  pass "export reads a worker parked at an ask-user gate as firstmate's, and a green ship done as the owner's merge"
+}
+
 # On 2026-11-14 the bridge strip, the Factory pane and the tap page showed 0 to
 # 2, 17 to 36 and 112 calls for the owner at the same moment. All three now
 # show the one count of his calls, and the pane shows each question with the
@@ -637,6 +674,7 @@ test_defaults_apply_only_marked_easy_old_safe_decisions() {
 
 fm_test_run \
   test_export_lists_decisions_and_ready_merges \
+  test_export_reads_a_worker_parked_at_an_ask_user_gate \
   test_mark_records_explicit_fields_and_refuses_unsafe_marks \
   test_shapes_reads_each_question_as_its_card_does \
   test_a_suggestion_is_read_whole \
