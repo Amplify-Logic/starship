@@ -598,6 +598,21 @@ agy_stop_payload() {  # <artifact-dir>
   jq -cn --arg a "$1" '{conversationId:"c-1",artifactDirectoryPath:$a,executionNum:1,terminationReason:"NO_TOOL_CALL"}'
 }
 
+# A history-only signal may be a withdrawn prompt, so it ends the park with a
+# brief [owner-input] continue that carries no watcher wake, never with {}.
+assert_owner_input_continue() {  # <hook-output> <message>
+  assert_equals "continue" "$(printf '%s' "$1" | jq -r '.decision // empty' 2>/dev/null)" "$2"
+  assert_contains "$(printf '%s' "$1" | jq -r '.reason // empty')" "[owner-input]" "$2"
+  case "$(printf '%s' "$1" | jq -r '.reason // empty')" in
+    *signal:*) fail "$2: the owner-input continue must not carry a watcher wake" ;;
+  esac
+}
+
+assert_wake_continue() {  # <hook-output> <message>
+  assert_equals "continue" "$(printf '%s' "$1" | jq -r '.decision // empty' 2>/dev/null)" "$2"
+  assert_contains "$(printf '%s' "$1" | jq -r '.reason // empty')" "signal: state/task1.status" "$2"
+}
+
 test_turnend_guard_agy_yields_to_waiting_owner_input() {
   local dir art hist payload out park_pid delivered_ms
   # 2026-11-28T05:27:43Z, when the fixture's "hello" was delivered.
@@ -642,7 +657,7 @@ test_turnend_guard_agy_yields_to_waiting_owner_input() {
   agy_history_line c-1 "$(( $(date +%s) * 1000 ))" "owner words" >> "$hist"
   wait "$park_pid" 2>/dev/null || true
   out=$(cat "$dir/state/park-out")
-  assert_equals "{}" "$out" "a Queue-mode prompt submitted during the park must end it with {}"
+  assert_owner_input_continue "$out" "a Queue-mode prompt submitted during the park must end it"
   ! kill -0 "$(cat "$dir/state/arm-ran")" 2>/dev/null || fail "a park that yields to owner input must stop its arm child"
 
   # Queue: a prompt submitted during the turn, after the last delivered input,
@@ -657,7 +672,7 @@ test_turnend_guard_agy_yields_to_waiting_owner_input() {
     agy_history_line c-1 "$((delivered_ms + 840000))" "owner words"
   } > "$hist"
   out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
-  assert_equals "{}" "$out" "a prompt queued before the turn ended must keep the park from starting"
+  assert_owner_input_continue "$out" "a prompt queued before the turn ended must keep the park from starting"
   [ ! -e "$dir/state/arm-ran" ] || fail "the park started although owner input was already waiting"
 
   # Nothing waiting: the park still delivers the watcher's wake.
@@ -669,8 +684,7 @@ test_turnend_guard_agy_yields_to_waiting_owner_input() {
   agy_history_line c-1 "$((delivered_ms - 500))" hello > "$hist"
   : > "$dir/state/arm-release"
   out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
-  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
-    "with no owner input waiting the park must still deliver the wake"
+  assert_wake_continue "$out" "with no owner input waiting the park must still deliver the wake"
   pass "fm-turnend-guard-agy: the park yields to owner input waiting behind it, under either Queued Messages setting"
 }
 
@@ -691,24 +705,23 @@ test_turnend_guard_agy_yields_to_each_queued_prompt() {
     agy_history_line c-1 "$((delivered_ms + 70000))" "second queued"
   } > "$hist"
   out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
-  assert_equals "{}" "$out" "two queued prompts must end the park"
+  assert_owner_input_continue "$out" "two queued prompts must end the park"
   agy_delivered_step "$art" "first queued" 2026-11-28T05:30:00Z
   out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
-  assert_equals "{}" "$out" "the second queued prompt must still end the park after the first is delivered"
+  assert_owner_input_continue "$out" "the second queued prompt must still end the park after the first is delivered"
   [ ! -e "$dir/state/arm-ran" ] || fail "the park started although the second queued prompt was still waiting"
   agy_delivered_step "$art" "second queued" 2026-11-28T05:31:00Z
   : > "$dir/state/arm-release"
   out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
-  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
-    "once every queued prompt is delivered the park must deliver the wake"
+  assert_wake_continue "$out" "once every queued prompt is delivered the park must deliver the wake"
   pass "fm-turnend-guard-agy: the park yields until every queued prompt is delivered"
 }
 
-# A queued prompt pulled back out of the queue unsent is never delivered. It
-# may end one park, but supervision must not stay down for it: the next turn
-# end parks and delivers its wake, and so does a turn end after the owner's
-# next message.
-test_turnend_guard_agy_withdrawn_prompt_yields_once() {
+# A queued prompt pulled back out of the queue unsent is never delivered, and
+# an idle first mate gets no later Stop call of its own. So the hook answers it
+# with a short continue turn rather than {}, and that turn's own Stop parks and
+# delivers the wake; so does a turn end after the owner's next message.
+test_turnend_guard_agy_withdrawn_prompt_keeps_supervising() {
   local dir art hist out delivered_ms
   delivered_ms=1795843663000
   dir=$(make_primary_dir "$TMP_ROOT/stop-input-withdrawn")
@@ -721,21 +734,39 @@ test_turnend_guard_agy_withdrawn_prompt_yields_once() {
     agy_history_line c-1 "$((delivered_ms + 60000))" "withdrawn words"
   } > "$hist"
   out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
-  assert_equals "{}" "$out" "a prompt that looks queued must end the first park"
+  assert_owner_input_continue "$out" "a prompt that may be withdrawn must not end the turn with {}"
+  [ ! -e "$dir/state/arm-ran" ] || fail "the park started although a queued prompt looked to be waiting"
   : > "$dir/state/arm-release"
   out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
-  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
-    "a prompt the yield did not deliver must not end the next park"
-  [ -e "$dir/state/arm-ran" ] || fail "the turn end after a withdrawn prompt never parked"
+  assert_wake_continue "$out" "the short turn's Stop must park and deliver the wake when the prompt was not delivered"
   out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
-  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
-    "every later turn end must park despite the withdrawn prompt"
+  assert_wake_continue "$out" "every later turn end must park despite the withdrawn prompt"
   agy_history_line c-1 "$((delivered_ms + 900000))" "next words" >> "$hist"
   agy_delivered_step "$art" "next words" 2026-11-28T05:42:43Z
   out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
-  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
-    "after the owner's next delivered message the withdrawn prompt must still not end the park"
-  pass "fm-turnend-guard-agy: a withdrawn queued prompt ends at most one park"
+  assert_wake_continue "$out" "after the owner's next delivered message the withdrawn prompt must still not end the park"
+  pass "fm-turnend-guard-agy: a withdrawn queued prompt never leaves an idle first mate unsupervised"
+}
+
+# agy can rewrite a prompt's text on delivery (an @file mention, pasted text),
+# so a delivered step whose text differs from its history line still settles
+# it by time: the park must hold for its wake.
+test_turnend_guard_agy_rewritten_prompt_counts_as_delivered() {
+  local dir art hist out
+  dir=$(make_primary_dir "$TMP_ROOT/stop-input-rewritten")
+  : > "$dir/state/task1.meta"
+  write_arm_fixture "$dir" slow
+  art=$(agy_conversation_fixture "$dir")
+  hist="$dir/history.jsonl"
+  {
+    agy_history_line c-1 1795843662500 hello
+    agy_history_line c-1 1795843799400 "look at @notes.md"
+  } > "$hist"
+  agy_delivered_step "$art" "look at /w/notes.md" 2026-11-28T05:29:59Z
+  : > "$dir/state/arm-release"
+  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
+  assert_wake_continue "$out" "a delivered prompt agy rewrote must not end the park"
+  pass "fm-turnend-guard-agy: a prompt agy rewrote on delivery still counts as delivered"
 }
 
 # agy's own background-task and timer notices land in undelivered/ too, under
@@ -938,7 +969,8 @@ fm_test_run \
   test_turnend_guard_agy_supersession \
   test_turnend_guard_agy_yields_to_waiting_owner_input \
   test_turnend_guard_agy_yields_to_each_queued_prompt \
-  test_turnend_guard_agy_withdrawn_prompt_yields_once \
+  test_turnend_guard_agy_withdrawn_prompt_keeps_supervising \
+  test_turnend_guard_agy_rewritten_prompt_counts_as_delivered \
   test_turnend_guard_agy_ignores_background_notice \
   test_turnend_guard_agy_bounded_repair_nag \
   test_arm_pretool_check_agy \

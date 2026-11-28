@@ -51,30 +51,37 @@
 #     cleanly with {} if a newer Stop hook superseded this park while waiting.
 #   - Owner input yields: agy holds every message that arrives while a Stop
 #     hook runs until the hook returns, under either Queued Messages setting
-#     (Queue or Send Immediately), so the park ends with {} as soon as one is
-#     waiting, and agy then delivers it and the next turn end parks again.
-#     Two independent signals each carry that verdict:
+#     (Queue or Send Immediately), so the park stands down as soon as one is
+#     waiting, agy then delivers it, and the next turn end parks again. Two
+#     independent signals each carry that verdict:
 #       - An entry in the conversation's <artifactDirectoryPath>/
 #         .system_generated/messages/undelivered/ directory whose
-#         messages/<id>.json has "sender":"user" (a Send Immediately message).
-#         agy's own background-task and timer notices land there too, under
-#         another sender, and never end the park.
+#         messages/<id>.json has "sender":"user" (a Send Immediately message)
+#         ends the park with {}. agy's own background-task and timer notices
+#         land there too, under another sender, and never end the park.
 #       - An owner prompt in agy's prompt history (FM_AGY_HISTORY_FILE,
 #         default ~/.gemini/antigravity-cli/history.jsonl) for this
 #         conversationId that is still waiting (a Queue-mode message, which
 #         reaches nothing else on disk). Slash commands are not prompts. Each
-#         prompt pairs by its text with a delivered owner input, the
-#         <USER_REQUEST> block of a USER_EXPLICIT USER_INPUT step in
-#         .system_generated/logs/transcript.jsonl, so several queued prompts
-#         keep the park yielding until every one is delivered. agy delivers in
-#         order, so a prompt older than a delivered one is settled too (it was
-#         withdrawn, or agy merged it into a later one). When the transcript
-#         cannot be read, only prompts newer than this hook count.
-#     A prompt pulled back out of the queue unsent is never delivered, so the
-#     park yields to each waiting prompt once: state/.agy-history-yield records
-#     the prompts it yielded to and the delivered-input count at that moment,
-#     and while no new owner input has been delivered since, those prompts no
-#     longer end a park. Supervision is then down only until the next turn end.
+#         prompt pairs with a delivered owner input, a USER_EXPLICIT
+#         USER_INPUT step in .system_generated/logs/transcript.jsonl: first by
+#         its text against the step's <USER_REQUEST> block, then, for a text
+#         agy rewrote, with a leftover step stamped at or after it (the step's
+#         created_at has whole seconds, so through the end of its second). So
+#         several queued prompts keep the park yielding until every one is
+#         delivered. agy delivers in order, so a prompt older than a delivered
+#         one is settled too (it was withdrawn, or agy merged it into a later
+#         one). When the transcript cannot be read, only prompts newer than
+#         this hook count.
+#     A history prompt may also have been pulled back out of the queue unsent,
+#     and then {} would leave an idle first mate with no turn and no park. So
+#     a history-only signal ends the park with a brief
+#     {"decision":"continue","reason":"[owner-input] ..."} instead: agy can
+#     deliver a queued prompt into that turn, and after a withdrawn one the
+#     short turn ends and its own Stop parks. The continue is bounded:
+#     state/.agy-history-yield records the prompts it yielded to and the
+#     delivered-input count at that moment, and while no new owner input has
+#     been delivered since, those prompts no longer end a park.
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -146,7 +153,7 @@ error_end_pace() {
     remaining=$(( m + ERROR_REWAKE_COOLDOWN - $(date +%s) ))
     while [ "$remaining" -gt 0 ]; do
       if [ -n "$PARK_OWNER" ] && ! park_still_ours; then allow_stop; fi
-      if [ -n "$PARK_OWNER" ] && agy_input_waiting; then allow_stop; fi
+      [ -z "$PARK_OWNER" ] || agy_yield_to_input
       fm_session_lock_owned_by_self "$STATE" || allow_stop
       [ -e "$STATE/.afk" ] && allow_stop
       fm_supervision_needed "$STATE" "$GRACE" || allow_stop
@@ -203,13 +210,15 @@ AGY_MESSAGES=
 AGY_YIELD_FILE="$STATE/.agy-history-yield"
 AGY_SINCE_MS=$(( $(date +%s) * 1000 ))
 # agy holds every input while this hook runs, so the delivered inputs are read
-# once: a JSON array of their normalized request texts, or null when unreadable.
+# once: a JSON array of {t: normalized request text, at: last ms of the step's
+# second}, or null when unreadable.
 AGY_DELIVERED=
 if [ -n "$AGY_ARTIFACT_DIR" ] && [ -r "$AGY_ARTIFACT_DIR/.system_generated/logs/transcript.jsonl" ]; then
   AGY_DELIVERED=$( { grep -F USER_EXPLICIT "$AGY_ARTIFACT_DIR/.system_generated/logs/transcript.jsonl" 2>/dev/null || true; } \
-    | jq -cn '[inputs | select(.source == "USER_EXPLICIT" and .type == "USER_INPUT") | .content | strings
-        | (capture("<USER_REQUEST>\n(?<r>[\\s\\S]*?)\n</USER_REQUEST>").r // .)
-        | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")]' 2>/dev/null)
+    | jq -cn '[inputs | select(.source == "USER_EXPLICIT" and .type == "USER_INPUT" and (.content | type) == "string")
+        | {t: (.content | (capture("<USER_REQUEST>\n(?<r>[\\s\\S]*?)\n</USER_REQUEST>").r // .)
+                | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")),
+           at: (((.created_at | fromdateiso8601?) // 0) * 1000 + 999 | floor)}]' 2>/dev/null)
 fi
 [ -n "$AGY_DELIVERED" ] || AGY_DELIVERED=null
 AGY_STALE='[]'
@@ -220,6 +229,8 @@ if [ "$AGY_DELIVERED" != null ] && [ -n "$AGY_CONV_ID" ]; then
   [ -n "$AGY_STALE" ] || AGY_STALE='[]'
 fi
 
+# 0: an owner message is held in undelivered/; 2: only a history prompt is
+# waiting; 1: nothing is waiting.
 agy_input_waiting() {
   local f pending
   if [ -n "$AGY_MESSAGES" ]; then
@@ -236,18 +247,34 @@ agy_input_waiting() {
         | sort_by(.timestamp) as $p
         | if $delivered == null then [$p[] | select(.timestamp > $since) | .timestamp]
           else
-            (reduce range(0; $p | length) as $i ({left: $delivered, last: -1};
+            (reduce range(0; $p | length) as $i ({left: $delivered, hit: []};
               ($p[$i].display | norm) as $t
-              | (.left | index([$t])) as $k
-              | if $k == null then . else .left = (.left[:$k] + .left[$k + 1:]) | .last = $i end)) as $m
-            | [$p[$m.last + 1:][] | .timestamp | select(. as $t | $stale | index([$t]) | not)]
+              | ([.left | to_entries[] | select(.value.t == $t) | .key] | first) as $k
+              | if $k == null then . else .left |= del(.[$k]) | .hit += [$i] end)) as $a
+            | (reduce range(0; $p | length) as $i ($a;
+              if (.hit | index([$i])) != null then . else
+                $p[$i].timestamp as $ts
+                | ([.left | to_entries[] | select(.value.at >= $ts) | .key] | first) as $k
+                | if $k == null then . else .left |= del(.[$k]) | .hit += [$i] end
+              end)) as $m
+            | [$p[(($m.hit | max) // -1) + 1:][] | .timestamp | select(. as $t | $stale | index([$t]) | not)]
           end' 2>/dev/null)
   [ -n "$pending" ] && [ "$pending" != "[]" ] || return 1
   if [ "$AGY_DELIVERED" != null ]; then
     jq -cn --arg c "$AGY_CONV_ID" --argjson d "$AGY_DELIVERED" --argjson s "$AGY_STALE" --argjson p "$pending" \
       '{conversationId: $c, delivered: ($d | length), prompts: ($s + $p)}' > "$AGY_YIELD_FILE" 2>/dev/null || true
   fi
-  return 0
+  return 2
+}
+
+# Stand down for owner input waiting behind the park; return when none is.
+agy_yield_to_input() {
+  local rc=0
+  agy_input_waiting || rc=$?
+  case "$rc" in
+    0) allow_stop ;;
+    2) continue_turn "[owner-input] The captain may have a message queued behind this turn end. Do nothing else in this turn: if a message from the captain arrives, answer it; otherwise end your turn at once without a reply." ;;
+  esac
 }
 
 ARM_OUT=
@@ -264,7 +291,7 @@ fi
 # Never leave a park child or its capture file behind, on any exit path.
 trap '[ -n "$ARM_PID" ] && kill "$ARM_PID" 2>/dev/null; [ -n "$ARM_OUT" ] && rm -f "$ARM_OUT" 2>/dev/null; :' EXIT
 
-agy_input_waiting && allow_stop
+agy_yield_to_input
 
 waited=0
 attempt=0
@@ -282,9 +309,10 @@ while [ "$attempt" -lt "$ARM_ATTEMPTS" ]; do
     # Stand down when a newer Stop claimed the baton, the session lock moved,
     # away mode started and its daemon now owns the watcher, or owner input is
     # waiting behind the park.
-    if ! park_still_ours || ! fm_session_lock_owned_by_self "$STATE" || [ -e "$STATE/.afk" ] || agy_input_waiting; then
+    if ! park_still_ours || ! fm_session_lock_owned_by_self "$STATE" || [ -e "$STATE/.afk" ]; then
       allow_stop
     fi
+    agy_yield_to_input
     if [ "$PARK_TIMEOUT" -gt 0 ] && [ "$waited" -ge "$PARK_TIMEOUT" ]; then
       kill "$ARM_PID" 2>/dev/null
       ARM_PID=
