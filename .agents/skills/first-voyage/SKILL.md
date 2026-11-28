@@ -78,12 +78,13 @@ Offer the defaults and ask for the one rule that is theirs, in one message:
 
 > Three rules I keep unless you change them:
 > 1. I never send, post or reply to anyone outside on your behalf without showing you the draft first.
-> 2. Nothing merges without your word.
+> 2. No change becomes part of your project until you say yes: I show you each one first.
 > 3. Nothing destructive or irreversible without you saying so.
 >
 > Keep them, or change any in a sentence.
 > And one that's yours: what would make you lose trust in me? That becomes rule four.
 
+Rule 2 is merge authority in plain words: a worker's change waits as a proposal, and it is merged, or landed in a project that stays on their machine, only on the owner's yes.
 Record the result under `## Standing rules` in `data/captain.md`: the three defaults as they stand after any change, in the owner's words where they changed one, and rule four in the owner's words.
 A change the owner makes is theirs to make, including loosening rule 2 for a project they name later; apply it where it belongs (merge authority is recorded on the project at step 5) and say so in a line.
 Rules 2 and 3 are also hard rules of `AGENTS.md`, so loosening them in `data/captain.md` never loosens them for a project that has not been given that authority.
@@ -125,7 +126,13 @@ If they name one, run `bin/fm-addon.sh join <owner>/<repo>`, passing only the ow
 Then go on to the guards below; a home runs one repository of this kind, so a teammate on the team's gets none of their own.
 
 If they say no, or do not know what a team repository is, they are not joining a team, so they get one of their own.
-Making it creates a repository on their own GitHub account, so ask first, in one line that wants only a yes: may you make them a private repository there, where their own changes will live while the Starship they cloned stays the public version?
+Making it creates a repository on their own GitHub account, so ask first, in a message that wants only a yes and suits someone who has never used GitHub:
+
+> Then I'd like to make you a private space on your GitHub account; GitHub calls it a repository.
+> Only you can see it, and it is where I keep any change you ask me to make to how I work for you, so nothing of yours can end up in the Starship everyone shares.
+> May I make it?
+> A yes is all I need.
+
 That yes is their approval for `bin/fm-addon.sh create` and the checkout it sets up under `projects/`.
 If they decline, do not go on to step 5: say in one line that the first project waits until they agree, and that they can say so any time.
 Asking to skip this step, to do it later, or to go straight to a project is a decline too, even when they name the project in the same message.
@@ -140,7 +147,7 @@ On their yes, run `bin/fm-addon.sh create`, whose help owns what it makes:
 
 Then, for either kind, run `bin/fm-addon.sh guards`, which puts the push checks and the private word list in place and confirms that this home can never publish to public Starship on its own.
 Repair every `guard problem:` line before step 5; a role that may publish can only come from a file the owner wrote, so ask whether they maintain Starship and remove it only on their word.
-Tell the owner in one line where their private repository is, that changes of their own go there, and that every push from their home is now checked so nothing personal reaches public Starship.
+Tell the owner in one line what their private space is called on GitHub, that any change they ask for to how you work is kept there, and that everything this computer sends to GitHub is now checked first, so nothing personal can reach the Starship everyone shares.
 For a team's repository, say instead that their team's shared tools and rules now load from it, with the same line about the checks.
 Do not bring up the private word list here: the push checks already cover it, and the owner adds words only if they ask how.
 Once the repository exists, you may load `project-management` and register the add-on as a project, with the flat `no-mistakes` posture and `+yolo` off, so a change they ask for to how you work lands there from the first day, as a pull request that merges only on their word.
@@ -209,7 +216,7 @@ An owner with no repository they can see on GitHub takes the folder path above; 
 
 ## Standing rules
 - Never send, post or reply to anyone outside on my behalf without showing me the draft first.
-- Nothing merges without my word.
+- No change becomes part of my project until I say yes.
 - Nothing destructive or irreversible without my say-so.
 - Never guess a number in anything a customer will read.
 ```

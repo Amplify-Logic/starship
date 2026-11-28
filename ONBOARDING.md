@@ -171,7 +171,7 @@ Then it asks you four questions, one at a time, each with its reason:
 4. What the first report should be on: a GitHub repository you know well or, if you have none, a folder on your Mac with some of your own work in it.
 
 Answer in your own words; "keep the defaults" is a fine answer to the third, and to how you like to be talked to, while your name is always yours to give.
-The three rules it offers are the ones that keep it safe: it never sends, posts or replies to anyone outside on your behalf without showing you the draft first, nothing merges without your word, and nothing destructive or irreversible happens without you saying so.
+The three rules it offers are the ones that keep it safe: it never sends, posts or replies to anyone outside on your behalf without showing you the draft first, no change becomes part of your project until you say yes, and nothing destructive or irreversible happens without you saying so.
 It writes your answers into your private preferences file (`data/captain.md`) and gives every worker your first rule as you left it, or no such rule if you dropped it.
 The conversation itself lives in [the first-voyage skill](.agents/skills/first-voyage/SKILL.md), which is what your first mate follows.
 
@@ -179,13 +179,14 @@ You should see: it tells you your answers are written in your preferences file, 
 
 Before the fourth question, it asks whether your team gave you a team repository for Starship.
 If so, give it the name and it fetches that one; [Working with Starship as a team](docs/teams-and-add-ons.md#joining-your-teams-add-on) has the setup line that names it from the start.
-If not, which is the usual answer, it asks your yes to make you your own private repository on your GitHub account, your add-on.
+If not, which is the usual answer, it asks your yes to make you a private space on your GitHub account, which GitHub calls a repository and Starship calls your add-on.
+Only you can see it.
 This step is not optional: if you say no, the first project waits until you agree.
-Every change you want to how your first mate works goes there, never into public Starship, so nothing of yours can reach the public repository by mistake.
-It also checks that every push from your home is screened, so nothing private reaches the public repository.
+Every change you ask for to how your first mate works is kept there, never in the public Starship everyone shares, so nothing of yours can reach it by mistake.
+It also makes sure everything your computer sends to GitHub is checked first, so nothing private leaves by accident.
 If GitHub is not signed in yet, it stops and tells you how to sign in; run `gh auth login` again if so, then tell it you're done.
 
-You should see: it names your new private repository, and says every push from your home is now checked.
+You should see: it names your new private repository, and says everything your computer sends to GitHub is now checked.
 
 ---
 
