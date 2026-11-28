@@ -53,18 +53,28 @@
 #     hook runs until the hook returns, under either Queued Messages setting
 #     (Queue or Send Immediately), so the park ends with {} as soon as one is
 #     waiting, and agy then delivers it and the next turn end parks again.
-#     Two independent signals each carry that verdict: an entry in the
-#     conversation's <artifactDirectoryPath>/.system_generated/messages/
-#     undelivered/ directory (a Send Immediately message, or agy's own
-#     background-task or timer notice), and an owner prompt in agy's prompt
-#     history (FM_AGY_HISTORY_FILE, default
-#     ~/.gemini/antigravity-cli/history.jsonl) for this conversationId that is
-#     newer than the conversation's last delivered owner input in
-#     .system_generated/logs/transcript.jsonl (a Queue-mode message, which
-#     reaches nothing else on disk). Slash commands are not prompts. When no
-#     delivered input can be read, only prompts newer than the park count.
-#     A queued prompt pulled back out of the queue unsent still counts until
-#     the next delivered input, so supervision then waits for that message.
+#     Two independent signals each carry that verdict:
+#       - An entry in the conversation's <artifactDirectoryPath>/
+#         .system_generated/messages/undelivered/ directory whose
+#         messages/<id>.json has "sender":"user" (a Send Immediately message).
+#         agy's own background-task and timer notices land there too, under
+#         another sender, and never end the park.
+#       - An owner prompt in agy's prompt history (FM_AGY_HISTORY_FILE,
+#         default ~/.gemini/antigravity-cli/history.jsonl) for this
+#         conversationId that is still waiting (a Queue-mode message, which
+#         reaches nothing else on disk). Slash commands are not prompts. Each
+#         prompt pairs by its text with a delivered owner input, the
+#         <USER_REQUEST> block of a USER_EXPLICIT USER_INPUT step in
+#         .system_generated/logs/transcript.jsonl, so several queued prompts
+#         keep the park yielding until every one is delivered. agy delivers in
+#         order, so a prompt older than a delivered one is settled too (it was
+#         withdrawn, or agy merged it into a later one). When the transcript
+#         cannot be read, only prompts newer than this hook count.
+#     A prompt pulled back out of the queue unsent is never delivered, so the
+#     park yields to each waiting prompt once: state/.agy-history-yield records
+#     the prompts it yielded to and the delivered-input count at that moment,
+#     and while no new owner input has been delivered since, those prompts no
+#     longer end a park. Supervision is then down only until the next turn end.
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -188,28 +198,56 @@ park_still_ours() {
 AGY_HISTORY=${FM_AGY_HISTORY_FILE:-${HOME:-}/.gemini/antigravity-cli/history.jsonl}
 AGY_CONV_ID=$(printf '%s' "$PAYLOAD" | jq -r '.conversationId // empty | strings' 2>/dev/null || true)
 AGY_ARTIFACT_DIR=$(printf '%s' "$PAYLOAD" | jq -r '.artifactDirectoryPath // empty | strings' 2>/dev/null || true)
-AGY_UNDELIVERED=
-[ -z "$AGY_ARTIFACT_DIR" ] || AGY_UNDELIVERED="$AGY_ARTIFACT_DIR/.system_generated/messages/undelivered"
-# A transcript's created_at has whole-second resolution while the history
-# stamp has milliseconds, so a delivered input counts through the end of its
-# second.
-AGY_INPUT_SINCE_MS=
-if [ -n "$AGY_ARTIFACT_DIR" ]; then
-  AGY_INPUT_SINCE_MS=$(grep -F USER_EXPLICIT "$AGY_ARTIFACT_DIR/.system_generated/logs/transcript.jsonl" 2>/dev/null \
-    | jq -r 'select(.source == "USER_EXPLICIT" and .type == "USER_INPUT") | .created_at | fromdateiso8601 * 1000 + 999 | floor' 2>/dev/null \
-    | tail -1)
+AGY_MESSAGES=
+[ -z "$AGY_ARTIFACT_DIR" ] || AGY_MESSAGES="$AGY_ARTIFACT_DIR/.system_generated/messages"
+AGY_YIELD_FILE="$STATE/.agy-history-yield"
+AGY_SINCE_MS=$(( $(date +%s) * 1000 ))
+# agy holds every input while this hook runs, so the delivered inputs are read
+# once: a JSON array of their normalized request texts, or null when unreadable.
+AGY_DELIVERED=
+if [ -n "$AGY_ARTIFACT_DIR" ] && [ -r "$AGY_ARTIFACT_DIR/.system_generated/logs/transcript.jsonl" ]; then
+  AGY_DELIVERED=$( { grep -F USER_EXPLICIT "$AGY_ARTIFACT_DIR/.system_generated/logs/transcript.jsonl" 2>/dev/null || true; } \
+    | jq -cn '[inputs | select(.source == "USER_EXPLICIT" and .type == "USER_INPUT") | .content | strings
+        | (capture("<USER_REQUEST>\n(?<r>[\\s\\S]*?)\n</USER_REQUEST>").r // .)
+        | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")]' 2>/dev/null)
 fi
-case "$AGY_INPUT_SINCE_MS" in ''|*[!0-9]*) AGY_INPUT_SINCE_MS=$(( $(date +%s) * 1000 )) ;; esac
+[ -n "$AGY_DELIVERED" ] || AGY_DELIVERED=null
+AGY_STALE='[]'
+if [ "$AGY_DELIVERED" != null ] && [ -n "$AGY_CONV_ID" ]; then
+  AGY_STALE=$(jq -c --arg c "$AGY_CONV_ID" --argjson d "$AGY_DELIVERED" \
+    'if .conversationId == $c and .delivered == ($d | length) then [.prompts[]? | numbers] else [] end' \
+    "$AGY_YIELD_FILE" 2>/dev/null)
+  [ -n "$AGY_STALE" ] || AGY_STALE='[]'
+fi
 
 agy_input_waiting() {
-  if [ -n "$AGY_UNDELIVERED" ] && [ -n "$(ls -A "$AGY_UNDELIVERED" 2>/dev/null)" ]; then
-    return 0
+  local f pending
+  if [ -n "$AGY_MESSAGES" ]; then
+    for f in "$AGY_MESSAGES"/undelivered/*; do
+      [ -e "$f" ] || continue
+      jq -e '.sender == "user"' "$AGY_MESSAGES/${f##*/}.json" >/dev/null 2>&1 && return 0
+    done
   fi
   [ -n "$AGY_CONV_ID" ] && [ -s "$AGY_HISTORY" ] || return 1
-  grep -F -- "$AGY_CONV_ID" "$AGY_HISTORY" 2>/dev/null \
-    | jq -en --arg c "$AGY_CONV_ID" --argjson since "$AGY_INPUT_SINCE_MS" \
-        'any(inputs; .conversationId == $c and .type == null and (.timestamp | type) == "number" and .timestamp > $since)' \
-        >/dev/null 2>&1
+  pending=$( { grep -F -- "$AGY_CONV_ID" "$AGY_HISTORY" 2>/dev/null || true; } \
+    | jq -cn --arg c "$AGY_CONV_ID" --argjson delivered "$AGY_DELIVERED" --argjson stale "$AGY_STALE" --argjson since "$AGY_SINCE_MS" '
+        def norm: gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ");
+        [inputs | select(.conversationId == $c and .type == null and (.timestamp | type) == "number" and (.display | type) == "string")]
+        | sort_by(.timestamp) as $p
+        | if $delivered == null then [$p[] | select(.timestamp > $since) | .timestamp]
+          else
+            (reduce range(0; $p | length) as $i ({left: $delivered, last: -1};
+              ($p[$i].display | norm) as $t
+              | (.left | index([$t])) as $k
+              | if $k == null then . else .left = (.left[:$k] + .left[$k + 1:]) | .last = $i end)) as $m
+            | [$p[$m.last + 1:][] | .timestamp | select(. as $t | $stale | index([$t]) | not)]
+          end' 2>/dev/null)
+  [ -n "$pending" ] && [ "$pending" != "[]" ] || return 1
+  if [ "$AGY_DELIVERED" != null ]; then
+    jq -cn --arg c "$AGY_CONV_ID" --argjson d "$AGY_DELIVERED" --argjson s "$AGY_STALE" --argjson p "$pending" \
+      '{conversationId: $c, delivered: ($d | length), prompts: ($s + $p)}' > "$AGY_YIELD_FILE" 2>/dev/null || true
+  fi
+  return 0
 }
 
 ARM_OUT=

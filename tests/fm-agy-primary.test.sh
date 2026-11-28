@@ -548,25 +548,41 @@ test_turnend_guard_agy_supersession() {
 # agy holds every message that arrives while a Stop hook runs until the hook
 # returns, so the park must yield to owner input waiting behind it (bin/
 # fm-turnend-guard-agy.sh header "Owner input yields"). The fixtures mirror
-# agy 1.5.19's on-disk shapes: an empty undelivered/<id> entry per Send
-# Immediately message, and a prompt-history line per submitted prompt.
-agy_conversation_fixture() {  # <dir> -> artifact dir with one delivered input at 2026-11-28T05:27:43Z
+# agy 1.5.19's on-disk shapes, read from real conversations: an empty
+# undelivered/<id> entry beside messages/<id>.json per held message, a
+# prompt-history line per submitted prompt (the launch prompt has none), and a
+# USER_EXPLICIT USER_INPUT transcript step per delivered input that wraps the
+# prompt's text in a <USER_REQUEST> block.
+agy_conversation_fixture() {  # <dir> -> artifact dir; "start" and "hello" delivered, "hello" at 2026-11-28T05:27:43Z
   local art="$1/brain/conv-1"
   mkdir -p "$art/.system_generated/messages/undelivered" "$art/.system_generated/logs"
+  : > "$art/.system_generated/logs/transcript.jsonl"
+  agy_delivered_step "$art" start 2026-11-28T05:20:00Z
+  agy_delivered_step "$art" hello 2026-11-28T05:27:43Z
   printf '%s\n' \
-    '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-28T05:27:43Z","content":"hello"}' \
-    '{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T05:27:50Z","content":"hi"}' \
-    '{"step_index":2,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-11-28T05:40:00Z","content":"wake"}' \
-    > "$art/.system_generated/logs/transcript.jsonl"
+    '{"step_index":9,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T05:27:50Z","content":"hi"}' \
+    '{"step_index":10,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-11-28T05:40:00Z","content":"wake"}' \
+    >> "$art/.system_generated/logs/transcript.jsonl"
   printf '%s\n' "$art"
 }
 
-agy_history_line() {  # <conversationId> <epoch-ms> [type]
-  if [ -n "${3:-}" ]; then
-    jq -cn --arg c "$1" --argjson t "$2" --arg y "$3" '{display:"/settings",timestamp:$t,workspace:"/w",conversationId:$c,type:$y}'
+agy_delivered_step() {  # <artifact-dir> <text> <created_at>
+  jq -cn --arg t "$2" --arg at "$3" \
+    '{source:"USER_EXPLICIT",type:"USER_INPUT",status:"DONE",created_at:$at,content:("<USER_REQUEST>\n" + $t + "\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: " + $at + ".\n</ADDITIONAL_METADATA>")}' \
+    >> "$1/.system_generated/logs/transcript.jsonl"
+}
+
+agy_history_line() {  # <conversationId> <epoch-ms> <display> [type]
+  if [ -n "${4:-}" ]; then
+    jq -cn --arg c "$1" --argjson t "$2" --arg d "$3" --arg y "$4" '{display:$d,timestamp:$t,workspace:"/w",conversationId:$c,type:$y}'
   else
-    jq -cn --arg c "$1" --argjson t "$2" '{display:"owner words",timestamp:$t,workspace:"/w",conversationId:$c}'
+    jq -cn --arg c "$1" --argjson t "$2" --arg d "$3" '{display:$d,timestamp:$t,workspace:"/w",conversationId:$c}'
   fi
+}
+
+agy_held_message() {  # <artifact-dir> <id> <sender>
+  jq -cn --arg s "$3" '{sender:$s,content:"held"}' > "$1/.system_generated/messages/$2.json"
+  : > "$1/.system_generated/messages/undelivered/$2"
 }
 
 wait_for_arm() {  # <dir>
@@ -578,23 +594,27 @@ wait_for_arm() {  # <dir>
   done
 }
 
+agy_stop_payload() {  # <artifact-dir>
+  jq -cn --arg a "$1" '{conversationId:"c-1",artifactDirectoryPath:$a,executionNum:1,terminationReason:"NO_TOOL_CALL"}'
+}
+
 test_turnend_guard_agy_yields_to_waiting_owner_input() {
   local dir art hist payload out park_pid delivered_ms
-  # 2026-11-28T05:27:43Z, the fixture's last delivered owner input.
+  # 2026-11-28T05:27:43Z, when the fixture's "hello" was delivered.
   delivered_ms=1795843663000
 
-  # Send Immediately: a message lands in undelivered/ while the park waits.
+  # Send Immediately: an owner message lands in undelivered/ while the park waits.
   dir=$(make_primary_dir "$TMP_ROOT/stop-input-undelivered")
   : > "$dir/state/task1.meta"
   write_arm_fixture "$dir" slow
   art=$(agy_conversation_fixture "$dir")
   hist="$dir/history.jsonl"
-  agy_history_line c-1 "$((delivered_ms + 500))" > "$hist"
-  payload=$(jq -cn --arg a "$art" '{conversationId:"c-1",artifactDirectoryPath:$a,executionNum:1,terminationReason:"NO_TOOL_CALL"}')
+  agy_history_line c-1 "$((delivered_ms - 500))" hello > "$hist"
+  payload=$(agy_stop_payload "$art")
   ( FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$payload" > "$dir/state/park-out" ) &
   park_pid=$!
   wait_for_arm "$dir"
-  : > "$art/.system_generated/messages/undelivered/msg-1"
+  agy_held_message "$art" msg-1 user
   wait "$park_pid" 2>/dev/null || true
   out=$(cat "$dir/state/park-out")
   assert_equals "{}" "$out" "a Send Immediately message waiting behind the park must end it with {}"
@@ -608,18 +628,18 @@ test_turnend_guard_agy_yields_to_waiting_owner_input() {
   art=$(agy_conversation_fixture "$dir")
   hist="$dir/history.jsonl"
   {
-    agy_history_line c-1 "$((delivered_ms + 999))"
-    agy_history_line c-1 "$((delivered_ms + 60000))" slash_command
-    agy_history_line c-2 "$((delivered_ms + 60000))"
+    agy_history_line c-1 "$((delivered_ms - 500))" " hello "
+    agy_history_line c-1 "$((delivered_ms + 60000))" /settings slash_command
+    agy_history_line c-2 "$((delivered_ms + 60000))" "other words"
   } > "$hist"
-  payload=$(jq -cn --arg a "$art" '{conversationId:"c-1",artifactDirectoryPath:$a,executionNum:1,terminationReason:"NO_TOOL_CALL"}')
+  payload=$(agy_stop_payload "$art")
   ( FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$payload" > "$dir/state/park-out" ) &
   park_pid=$!
   wait_for_arm "$dir"
   sleep 1.2
   kill -0 "$park_pid" 2>/dev/null \
-    || fail "the delivered input's own second, a slash command, and another conversation must not end the park: $(cat "$dir/state/park-out")"
-  agy_history_line c-1 "$(( $(date +%s) * 1000 ))" >> "$hist"
+    || fail "a delivered prompt, a slash command, and another conversation must not end the park: $(cat "$dir/state/park-out")"
+  agy_history_line c-1 "$(( $(date +%s) * 1000 ))" "owner words" >> "$hist"
   wait "$park_pid" 2>/dev/null || true
   out=$(cat "$dir/state/park-out")
   assert_equals "{}" "$out" "a Queue-mode prompt submitted during the park must end it with {}"
@@ -632,9 +652,11 @@ test_turnend_guard_agy_yields_to_waiting_owner_input() {
   write_arm_fixture "$dir" slow
   art=$(agy_conversation_fixture "$dir")
   hist="$dir/history.jsonl"
-  agy_history_line c-1 "$((delivered_ms + 840000))" > "$hist"
-  payload=$(jq -cn --arg a "$art" '{conversationId:"c-1",artifactDirectoryPath:$a,executionNum:1,terminationReason:"NO_TOOL_CALL"}')
-  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$payload")
+  {
+    agy_history_line c-1 "$((delivered_ms - 500))" hello
+    agy_history_line c-1 "$((delivered_ms + 840000))" "owner words"
+  } > "$hist"
+  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
   assert_equals "{}" "$out" "a prompt queued before the turn ended must keep the park from starting"
   [ ! -e "$dir/state/arm-ran" ] || fail "the park started although owner input was already waiting"
 
@@ -644,13 +666,103 @@ test_turnend_guard_agy_yields_to_waiting_owner_input() {
   write_arm_fixture "$dir" slow
   art=$(agy_conversation_fixture "$dir")
   hist="$dir/history.jsonl"
-  agy_history_line c-1 "$((delivered_ms - 5000))" > "$hist"
-  payload=$(jq -cn --arg a "$art" '{conversationId:"c-1",artifactDirectoryPath:$a,executionNum:1,terminationReason:"NO_TOOL_CALL"}')
+  agy_history_line c-1 "$((delivered_ms - 500))" hello > "$hist"
   : > "$dir/state/arm-release"
-  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$payload")
+  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
   assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
     "with no owner input waiting the park must still deliver the wake"
   pass "fm-turnend-guard-agy: the park yields to owner input waiting behind it, under either Queued Messages setting"
+}
+
+# agy delivers queued prompts one turn at a time, so the first one's step is
+# stamped after the second was submitted. The second must still end the next
+# park instead of waiting behind it.
+test_turnend_guard_agy_yields_to_each_queued_prompt() {
+  local dir art hist out delivered_ms
+  delivered_ms=1795843663000
+  dir=$(make_primary_dir "$TMP_ROOT/stop-input-two-queued")
+  : > "$dir/state/task1.meta"
+  write_arm_fixture "$dir" slow
+  art=$(agy_conversation_fixture "$dir")
+  hist="$dir/history.jsonl"
+  {
+    agy_history_line c-1 "$((delivered_ms - 500))" hello
+    agy_history_line c-1 "$((delivered_ms + 60000))" "first queued"
+    agy_history_line c-1 "$((delivered_ms + 70000))" "second queued"
+  } > "$hist"
+  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
+  assert_equals "{}" "$out" "two queued prompts must end the park"
+  agy_delivered_step "$art" "first queued" 2026-11-28T05:30:00Z
+  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
+  assert_equals "{}" "$out" "the second queued prompt must still end the park after the first is delivered"
+  [ ! -e "$dir/state/arm-ran" ] || fail "the park started although the second queued prompt was still waiting"
+  agy_delivered_step "$art" "second queued" 2026-11-28T05:31:00Z
+  : > "$dir/state/arm-release"
+  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
+  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
+    "once every queued prompt is delivered the park must deliver the wake"
+  pass "fm-turnend-guard-agy: the park yields until every queued prompt is delivered"
+}
+
+# A queued prompt pulled back out of the queue unsent is never delivered. It
+# may end one park, but supervision must not stay down for it: the next turn
+# end parks and delivers its wake, and so does a turn end after the owner's
+# next message.
+test_turnend_guard_agy_withdrawn_prompt_yields_once() {
+  local dir art hist out delivered_ms
+  delivered_ms=1795843663000
+  dir=$(make_primary_dir "$TMP_ROOT/stop-input-withdrawn")
+  : > "$dir/state/task1.meta"
+  write_arm_fixture "$dir" slow
+  art=$(agy_conversation_fixture "$dir")
+  hist="$dir/history.jsonl"
+  {
+    agy_history_line c-1 "$((delivered_ms - 500))" hello
+    agy_history_line c-1 "$((delivered_ms + 60000))" "withdrawn words"
+  } > "$hist"
+  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
+  assert_equals "{}" "$out" "a prompt that looks queued must end the first park"
+  : > "$dir/state/arm-release"
+  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
+  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
+    "a prompt the yield did not deliver must not end the next park"
+  [ -e "$dir/state/arm-ran" ] || fail "the turn end after a withdrawn prompt never parked"
+  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
+  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
+    "every later turn end must park despite the withdrawn prompt"
+  agy_history_line c-1 "$((delivered_ms + 900000))" "next words" >> "$hist"
+  agy_delivered_step "$art" "next words" 2026-11-28T05:42:43Z
+  out=$(FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$(agy_stop_payload "$art")")
+  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
+    "after the owner's next delivered message the withdrawn prompt must still not end the park"
+  pass "fm-turnend-guard-agy: a withdrawn queued prompt ends at most one park"
+}
+
+# agy's own background-task and timer notices land in undelivered/ too, under
+# a "<conversationId>/task-<n>" sender. They are not the owner's message, so
+# the park must keep waiting for its wake.
+test_turnend_guard_agy_ignores_background_notice() {
+  local dir art hist payload out park_pid
+  dir=$(make_primary_dir "$TMP_ROOT/stop-input-background")
+  : > "$dir/state/task1.meta"
+  write_arm_fixture "$dir" slow
+  art=$(agy_conversation_fixture "$dir")
+  hist="$dir/history.jsonl"
+  agy_history_line c-1 1795843662500 hello > "$hist"
+  payload=$(agy_stop_payload "$art")
+  ( FM_AGY_HISTORY_FILE=$hist run_agy_stop "$dir" "$payload" > "$dir/state/park-out" ) &
+  park_pid=$!
+  wait_for_arm "$dir"
+  agy_held_message "$art" notice-1 c-1/task-3
+  sleep 2.5
+  kill -0 "$park_pid" 2>/dev/null \
+    || fail "a background notice alone must not end the park: $(cat "$dir/state/park-out")"
+  : > "$dir/state/arm-release"
+  wait "$park_pid" 2>/dev/null || true
+  out=$(cat "$dir/state/park-out")
+  assert_equals "continue" "$(printf '%s' "$out" | jq -r '.decision // empty')" \
+    "the park must deliver its wake beside a background notice"
+  pass "fm-turnend-guard-agy: agy's own background notice does not end the park"
 }
 
 test_turnend_guard_agy_bounded_repair_nag() {
@@ -825,6 +937,9 @@ fm_test_run \
   test_turnend_guard_agy_loop_ceiling \
   test_turnend_guard_agy_supersession \
   test_turnend_guard_agy_yields_to_waiting_owner_input \
+  test_turnend_guard_agy_yields_to_each_queued_prompt \
+  test_turnend_guard_agy_withdrawn_prompt_yields_once \
+  test_turnend_guard_agy_ignores_background_notice \
   test_turnend_guard_agy_bounded_repair_nag \
   test_arm_pretool_check_agy \
   test_cd_pretool_check_agy \
