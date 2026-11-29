@@ -2005,16 +2005,54 @@ out.push('chat width: ' + S.TEXT_NAMES.map((name, text) => { const p = page(); S
 console.log(out.join('\n'));
 JS
 ) || fail "the settings script did not run: $out"
-  assert_equals "$out" 'first visit: {"text":2,"style":"calm","theme":"auto","motion":"auto","keys":"show","split":0.55,"colours":"paper","custom":null}
-after the first version: {"text":2,"style":"lively","theme":"dark","motion":"less","keys":"show","split":0.55,"colours":"paper","custom":null}
-next visit: {"text":3,"style":"lively","theme":"dark","motion":"less","keys":"hide","split":0.4,"colours":"paper","custom":null}
-on the page: 120% ["48rem","0.4","#1f1c18"] {"data-style":"lively","data-theme":"dark","data-motion":"less","data-keys":"hide","data-colours":"paper"}
-a bad value: {"text":2,"style":"calm","theme":"dark","motion":"less","keys":"show","split":0.75,"colours":"paper","custom":null}
-unreadable: {"text":2,"style":"calm","theme":"auto","motion":"auto","keys":"show","split":0.55,"colours":"paper","custom":null}
-no storage: {"text":2,"style":"calm","theme":"auto","motion":"auto","keys":"show","split":0.55,"colours":"paper","custom":null} 0
+  assert_equals "$out" 'first visit: {"text":2,"style":"calm","theme":"auto","motion":"auto","keys":"show","bar":"full","split":0.55,"colours":"paper","custom":null}
+after the first version: {"text":2,"style":"lively","theme":"dark","motion":"less","keys":"show","bar":"full","split":0.55,"colours":"paper","custom":null}
+next visit: {"text":3,"style":"lively","theme":"dark","motion":"less","keys":"hide","bar":"full","split":0.4,"colours":"paper","custom":null}
+on the page: 120% ["48rem","0.4","#1f1c18"] {"data-style":"lively","data-theme":"dark","data-motion":"less","data-keys":"hide","data-bar":"full","data-colours":"paper"}
+a bad value: {"text":2,"style":"calm","theme":"dark","motion":"less","keys":"show","bar":"full","split":0.75,"colours":"paper","custom":null}
+unreadable: {"text":2,"style":"calm","theme":"auto","motion":"auto","keys":"show","bar":"full","split":0.55,"colours":"paper","custom":null}
+no storage: {"text":2,"style":"calm","theme":"auto","motion":"auto","keys":"show","bar":"full","split":0.55,"colours":"paper","custom":null} 0
 sizes: 80 90 100 120 145 | Smaller Small Normal Large Largest | starts on Normal
 chat width: Smaller 60rem, Small 53.33rem, Normal 48rem, Large 48rem, Largest 48rem' "the settings a browser keeps and what they put on the page"
   pass "settings start on normal text in the middle, keep the look from the first version, the key hints and the panel size, drop a size kept for a panel that is gone, and smaller text widens the chat"
+}
+
+# The top bar folds down to Control Centre for a calmer page: one switch in the
+# bar, kept for that browser, hides the project tabs and every count that asks
+# something of the owner, and brings them all back; today's bar is the default.
+test_the_top_bar_folds_down_to_control_centre() {
+  command -v node >/dev/null 2>&1 || { echo "skip: node not found"; return 0; }
+  local home out page bar
+  home=$(make_home topbar)
+  serve_home "$home"
+  page=$(curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/")
+  bar=$(sed -n '/<header class="top"/,/<\/header>/p' <<<"$page")
+  assert_contains "$bar" 'id="barBtn"' "the switch sits in the top bar itself"
+  assert_contains "$bar" 'id="gear"' "Settings stays in the bar"
+  curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/settings.js" > "$home/settings.js"
+  out=$(node - "$home/settings.js" <<'JS'
+const S = require(process.argv[2]);
+const kept = {};
+const storage = { getItem: k => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = String(v); } };
+const page = () => ({ style: { props: {}, setProperty(k, v) { this.props[k] = v; }, getPropertyValue() { return ''; },
+  removeProperty(k) { delete this.props[k]; } }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } });
+const shown = () => { const p = page(); S.apply(p, S.load(storage)); return p.attrs['data-bar']; };
+const out = [];
+out.push('first visit: ' + S.load(storage).bar + ' ' + shown());
+S.save(storage, Object.assign(S.load(storage), { bar: 'min' }));
+out.push('folded down: ' + S.load(storage).bar + ' ' + shown());
+S.save(storage, Object.assign(S.load(storage), { bar: 'full' }));
+out.push('opened again: ' + S.load(storage).bar + ' ' + shown());
+S.save(storage, { bar: 'maybe' });
+out.push('a bad value: ' + S.load(storage).bar);
+console.log(out.join('\n'));
+JS
+) || fail "the settings script did not run: $out"
+  assert_equals "$out" 'first visit: full full
+folded down: min min
+opened again: full full
+a bad value: full' "the top bar's fold is kept for the browser and put on the page"
+  pass "the top bar folds down to Control Centre and back from one switch in the bar, kept for that browser, and starts as today's bar"
 }
 
 # The colour schemes: the settings script, fetched as the browser fetches it,
@@ -2087,7 +2125,7 @@ a first visit: #f4ecdc #2f5f7a #2b2620 paper
 kept from before Paper was the default: paper, text 3
 custom in light: #fff8e0 #aa3300 #202020 kept {"light":{"accent":"#aa3300","bg":"#fff8e0","ink":"#202020"},"dark":null}
 custom in dark, none picked there: - - -
-bad colours: {"text":2,"style":"calm","theme":"auto","motion":"auto","keys":"show","split":0.55,"colours":"paper","custom":null}
+bad colours: {"text":2,"style":"calm","theme":"auto","motion":"auto","keys":"show","bar":"full","split":0.55,"colours":"paper","custom":null}
 faint picks: nudged ink,accent, text #727272, accent #80761e
 faint picks now read at least: true
 wcag: black on white 21, #777777 on white 4.48, #767676 on white 4.54, AA 4.5
@@ -2493,6 +2531,7 @@ test_a_restart_waits_for_a_send_under_way
 test_a_failed_restart_keeps_sends_and_buttons_working
 test_a_button_is_handed_to_the_factory_script_and_nowhere_else
 test_settings_are_kept_in_the_browser
+test_the_top_bar_folds_down_to_control_centre
 test_the_voice_in_settings_is_the_homes_through_fm_speak
 test_factories_hide_and_come_back_for_the_whole_home
 test_fresh_session_asks_first_and_shows_plain_refusals
