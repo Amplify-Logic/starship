@@ -486,8 +486,15 @@ class Anarlog(Source):
     # start_ms and a speaker_index or channel), replaced_ids (words a later
     # update rewrote) and partials (words still being heard, left out here).
     # A recording is running while its transcripts row has no end and neither
-    # it nor its session is deleted. The database is opened with SQLite's
-    # mode=ro, never written, and found where `anarlog doctor` says it is.
+    # it nor its session is deleted. Mid-call, Anarlog compacts the words it has
+    # so far into the transcripts row's words_json and clears the updates
+    # already folded in, so the words start from words_json and the remaining
+    # updates apply on top, each word id kept once. The database is opened
+    # with SQLite's mode=ro, never written, and found where `anarlog doctor`
+    # says it is. The live-state row and its updates vanish for a moment while
+    # Anarlog compacts, so without one the newest unended transcripts row is
+    # the call. Its last capture is the latest of the live-state update, the
+    # transcripts row's own update and its newest word (start plus offset).
 
     def live_call(self):
         """The newest recording still running, as a dict with title, started, updated, exclusion_text and
@@ -510,15 +517,20 @@ class Anarlog(Source):
 
     @staticmethod
     def _live_call(con):
+        running = (" JOIN transcripts t ON t.id = s.transcript_id LEFT JOIN sessions m ON m.id = t.session_id"
+                   " WHERE t.ended_at_ms IS NULL AND t.deleted_at IS NULL AND m.deleted_at IS NULL")
         row = con.execute(
-            "SELECT s.transcript_id, s.updated_at, t.session_id, t.started_at_ms FROM transcript_live_state s"
-            " JOIN transcripts t ON t.id = s.transcript_id"
-            " LEFT JOIN sessions m ON m.id = t.session_id"
-            " WHERE t.ended_at_ms IS NULL AND t.deleted_at IS NULL AND m.deleted_at IS NULL"
-            " ORDER BY s.updated_at DESC LIMIT 1").fetchone()
+            "SELECT s.transcript_id, s.updated_at, t.updated_at, t.session_id, t.started_at_ms"
+            " FROM transcript_live_state s" + running + " ORDER BY s.updated_at DESC LIMIT 1").fetchone()
+        if not row:
+            row = con.execute(
+                "SELECT t.id, '', t.updated_at, t.session_id, t.started_at_ms FROM transcripts t"
+                " LEFT JOIN sessions m ON m.id = t.session_id"
+                " WHERE t.ended_at_ms IS NULL AND t.deleted_at IS NULL AND m.deleted_at IS NULL"
+                " ORDER BY t.updated_at DESC LIMIT 1").fetchone()
         if not row:
             return None
-        transcript_id, updated, session_id, started_ms = row
+        transcript_id, live_updated, row_updated, session_id, started_ms = row
         title = (con.execute("SELECT title FROM sessions WHERE id = ?", (session_id,)).fetchone() or [""])[0]
         details = [value for person in con.execute(
             "SELECT display_name, email FROM session_participants WHERE session_id = ? AND deleted_at IS NULL",
@@ -526,6 +538,17 @@ class Anarlog(Source):
         notes = [body for (body,) in con.execute(
             "SELECT body FROM session_documents WHERE session_id = ? AND deleted_at IS NULL", (session_id,)) if body]
         words, order = {}, []
+        try:
+            compacted = json.loads((con.execute("SELECT words_json FROM transcripts WHERE id = ?",
+                                                (transcript_id,)).fetchone() or ["[]"])[0] or "[]")
+        except ValueError:
+            compacted = []
+        for word in compacted if isinstance(compacted, list) else []:
+            if isinstance(word, dict):
+                word_id = word.get("id") or f"unnamed-{len(order)}"
+                if word_id not in words:
+                    order.append(word_id)
+                words[word_id] = word
         for (delta_json,) in con.execute(
                 "SELECT delta_json FROM transcript_live_deltas WHERE transcript_id = ? ORDER BY sequence",
                 (transcript_id,)):
@@ -551,6 +574,13 @@ class Anarlog(Source):
             spoken.append({"speaker": "speaker " + ("?" if speaker is None else str(speaker)),
                            "text": str(word.get("text") or ""), "start_ms": int(word.get("start_ms") or 0)})
         spoken.sort(key=lambda w: w["start_ms"])
+        newest_word = max((int(w.get("end_ms") or w.get("start_ms") or 0) for w in words.values()), default=0)
+        stamps = [(iso_epoch(live_updated), live_updated), (iso_epoch(row_updated), row_updated)]
+        if started_ms and newest_word:
+            moment = (started_ms + newest_word) / 1000
+            stamps.append((int(moment), datetime.datetime.fromtimestamp(moment, datetime.timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ")))
+        updated = max(((epoch, text) for epoch, text in stamps if epoch), default=(0, ""))[1]
         title = (title or "").strip() or "Untitled meeting"
         started = datetime.datetime.fromtimestamp(started_ms / 1000, datetime.timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ") if started_ms else ""

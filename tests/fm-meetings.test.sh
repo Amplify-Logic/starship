@@ -206,6 +206,10 @@ PY
 # and one transcript_live_deltas row per update. Each update in "deltas" is
 # {"seq", "words": [[id, text, start_seconds, speaker]], "replaced": [ids]};
 # the rows are inserted newest first, so only the sequence gives their order.
+# "compacted" holds words Anarlog already folded into the transcripts row's
+# words_json mid-call, as [id, text, start_seconds, channel] with no speaker;
+# "no_live_state" leaves out the live-state row and its updates, as during a
+# compaction, and "row_updated" sets the transcripts row's own update time.
 cat > "$FAKES/live_fixture.py" <<'PY'
 import json, os, sqlite3, sys
 path, spec = sys.argv[1], json.loads(sys.argv[2])
@@ -220,7 +224,8 @@ CREATE TABLE session_participants (id TEXT PRIMARY KEY, session_id TEXT NOT NULL
 CREATE TABLE session_documents (id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '',
   body TEXT NOT NULL DEFAULT '', deleted_at TEXT);
 CREATE TABLE transcripts (id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '',
-  started_at_ms INTEGER NOT NULL DEFAULT 0, ended_at_ms INTEGER, deleted_at TEXT);
+  started_at_ms INTEGER NOT NULL DEFAULT 0, ended_at_ms INTEGER, deleted_at TEXT,
+  words_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT '');
 CREATE TABLE transcript_live_state (transcript_id TEXT PRIMARY KEY, next_sequence INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL);
 CREATE TABLE transcript_live_deltas (id TEXT PRIMARY KEY, transcript_id TEXT NOT NULL DEFAULT '',
@@ -230,10 +235,13 @@ con.execute("INSERT INTO sessions VALUES ('s1', ?, '2026-01-01T10:00:00.000Z', N
 for n, person in enumerate(spec.get("participants", [])):
     con.execute("INSERT INTO session_participants VALUES (?, 's1', ?, ?, NULL)", (f"p{n}", person[0], person[1]))
 con.execute("INSERT INTO session_documents VALUES ('d1', 's1', ?, NULL)", (json.dumps({"text": spec.get("note", "")}),))
-con.execute("INSERT INTO transcripts VALUES ('t1', 's1', 'live_capture', 1767261600000, ?, NULL)",
-            (1767263400000 if spec.get("ended") else None,))
-deltas = spec.get("deltas", [])
-con.execute("INSERT INTO transcript_live_state VALUES ('t1', ?, ?)", (len(deltas), spec.get("updated", "2026-10-26T07:32:20.000Z")))
+compacted = [{"id": w[0], "text": w[1], "start_ms": int(w[2] * 1000), "end_ms": int(w[2] * 1000) + 300, "channel": w[3]}
+             for w in spec.get("compacted", [])]
+con.execute("INSERT INTO transcripts VALUES ('t1', 's1', 'live_capture', 1767261600000, ?, NULL, ?, ?)",
+            (1767263400000 if spec.get("ended") else None, json.dumps(compacted), spec.get("row_updated", "")))
+deltas = [] if spec.get("no_live_state") else spec.get("deltas", [])
+if not spec.get("no_live_state"):
+    con.execute("INSERT INTO transcript_live_state VALUES ('t1', ?, ?)", (len(deltas), spec.get("updated", "2026-10-26T07:32:20.000Z")))
 for delta in sorted(deltas, key=lambda d: -d["seq"]):
     words = [{"id": w[0], "text": w[1], "start_ms": int(w[2] * 1000), "end_ms": int(w[2] * 1000) + 300,
               "channel": w[3], "state": "final", "speaker_index": w[3]} for w in delta.get("words", [])]
@@ -1254,6 +1262,32 @@ test_live_reads_the_call_in_progress() {
   pass "fm-meetings: live reads the Anarlog call in progress, read-only, and honours the exclude words"
 }
 
+test_live_starts_from_words_anarlog_already_compacted() {
+  local home out
+  home=$(new_home live-compacted)
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" '{"compacted":[["c1","We agreed",0,0],["c2"," on the shad",1,0],["c3"," Right.",5,1]],
+    "deltas":[{"seq":0,"replaced":["c2"],"words":[["c2b"," on the shed",1,0]]},
+      {"seq":1,"words":[["c3"," Right.",5,1],["n1"," Firstmate, build it.",9,0]]}]}'
+  out=$(run "$home" 0 live 2>&1) || fail "live must read a recording whose words Anarlog compacted: $out"
+  assert_contains "$out" "4 words" "the compacted words count, with a word sent again counted once"
+  assert_contains "$out" "speaker 0: We agreed on the shed" "the reader starts from the words Anarlog compacted and applies the updates on top"
+  assert_not_contains "$out" "shad" "an update can replace a compacted word"
+  assert_contains "$out" "speaker 1: Right." "a compacted word with only a channel is labelled by that channel"
+  assert_contains "$out" "speaker 0: Firstmate, build it." "words after the compaction follow"
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" '{"no_live_state":true,"row_updated":"2026-10-26T07:32:50.000Z",
+    "compacted":[["c1","We agreed",0,0],["c2"," on the shed.",1,0]]}'
+  out=$(run "$home" 0 live 2>&1) || fail "live must read a call whose live updates vanished for a moment: $out"
+  assert_contains "$out" "last update 2026-10-26T07:32:50.000Z, 2 words" "with no live-state row the unended transcript is the call, dated by its own update"
+  assert_contains "$out" "speaker 0: We agreed on the shed." "and its compacted words are printed"
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" '{"no_live_state":true,"row_updated":"2026-10-26T07:20:00.000Z",
+    "compacted":[["c1","We agreed",0,0]]}'
+  local rc=0
+  out=$(run "$home" 0 live 2>&1) || rc=$?
+  expect_code 1 "$rc" "an unended transcript with nothing new for over five minutes is not a call in progress"
+  assert_contains "$out" "its last words were captured at 2026-10-26T07:20:00.000Z" "and the refusal says when the last words were captured"
+  pass "fm-meetings: live starts from the words Anarlog compacted mid-call, then applies its updates"
+}
+
 test_layer_only_reads_anarlog_and_imports() {
   local home
   for home in "$TMP_ROOT"/*/anarlog; do
@@ -1296,4 +1330,5 @@ fm_test_run \
   test_notes_land_in_the_real_inbox \
   test_example_config_is_accepted_and_typos_refused \
   test_live_reads_the_call_in_progress \
+  test_live_starts_from_words_anarlog_already_compacted \
   test_layer_only_reads_anarlog_and_imports
