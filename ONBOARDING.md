@@ -59,7 +59,9 @@ claude
 ```
 
 `gh auth login` asks four questions with the answers you want already selected, so press Enter at each: **GitHub.com**, **Login with a web browser**, **HTTPS**, then **Yes** to authenticate Git.
-`claude` opens a browser login; complete it, then type `/exit`, or press Enter if it asks whether to trust your home folder, which just closes it.
+`claude` first asks two questions with the answer you want already selected, so press Enter at each: a text style, then a login method, where you keep **Claude account with subscription**.
+The other login methods bill separately for every use, so never pick one of them here.
+It then opens a browser login; complete it, then type `/exit`, or press Enter if it asks whether to trust your home folder, which just closes it.
 
 You should see: `gh auth status` says you are logged in to github.com.
 
@@ -94,7 +96,8 @@ You should see: a Terminal window with your first mate's pane, the bridge strip 
 Click **Settings** in its header, then under **Colours** try the ready-made schemes, Sea, Green, Warm, Slate and Paper, each one click on its swatch, and watch the whole page change.
 Want something only you have? Choose **Custom** and drag the Accent, Background and Text pickers; the page follows as you pick and keeps every word readable, even if you go wild.
 Flip **Light or dark** to see your scheme both ways, try **Style** Lively for stronger colours, and **Back to default** is always one click away ([docs/web.md](docs/web.md#settings)).
-Each browser keeps its own choice, so your phone and your Mac can look different.
+Each browser keeps its own choice, so two browsers on this Mac can look different.
+The page opens on this Mac only, not on a phone.
 
 Coming from [ONBOARDING-windows.md](ONBOARDING-windows.md)? Its setup script already did the first part, and its step 8 opened Herdr; start at **Start your first mate**, in Herdr's shell.
 Coming from [ONBOARDING-linux-server.md](ONBOARDING-linux-server.md)? A server runs in tmux instead; start at **Start your first mate**, inside your tmux session.
@@ -160,9 +163,6 @@ Your first mate introduces itself and leads the rest of your setup.
 Every tool is already installed by step 2, so it installs nothing here.
 If it says a few tools did not finish installing, open a new plain Terminal window (not a Herdr pane), run the line it gives you, and tell it when it is done.
 
-It may also mention that your Claude Code version is newer than the one Starship was checked with, and ask whether to re-certify or pin it.
-You can ignore that: nothing is blocked, keeping that check current is the maintainers' job, and you can answer "leave it as it is".
-
 Then it asks you four questions, one at a time, each with its reason:
 
 1. Your name, and, if you like, how you like to be talked to.
@@ -171,19 +171,22 @@ Then it asks you four questions, one at a time, each with its reason:
 4. What the first report should be on: a GitHub repository you know well or, if you have none, a folder on your Mac with some of your own work in it.
 
 Answer in your own words; "keep the defaults" is a fine answer to the third, and to how you like to be talked to, while your name is always yours to give.
-The three rules it offers are the ones that keep it safe: it never sends, posts or replies to anyone outside on your behalf without showing you the draft first, nothing merges without your word, and nothing destructive or irreversible happens without you saying so.
+The three rules it offers are the ones that keep it safe: it never sends, posts or replies to anyone outside on your behalf without showing you the draft first, no change becomes part of your project until you say yes, and nothing destructive or irreversible happens without you saying so.
 It writes your answers into your private preferences file (`data/captain.md`) and gives every worker your first rule as you left it, or no such rule if you dropped it.
 The conversation itself lives in [the first-voyage skill](.agents/skills/first-voyage/SKILL.md), which is what your first mate follows.
 
 You should see: it tells you your answers are written in your preferences file, `data/captain.md`, and that every worker now carries your first rule as you left it.
 
-Before the fourth question, it asks your yes to make you your own private repository on your GitHub account, your add-on.
+Before the fourth question, it asks whether your team gave you a team repository for Starship.
+If so, give it the name and it fetches that one; [Working with Starship as a team](docs/teams-and-add-ons.md#joining-your-teams-add-on) has the setup line that names it from the start.
+If not, which is the usual answer, it asks your yes to make you a private space on your GitHub account, which GitHub calls a repository and Starship calls your add-on.
+Only you can see it.
 This step is not optional: if you say no, the first project waits until you agree.
-Every change you want to how your first mate works goes there, never into public Starship, so nothing of yours can reach the public repository by mistake.
-It also checks that every push from your home is screened, so nothing private reaches the public repository.
+Every change you ask for to how your first mate works is kept there, never in the public Starship everyone shares, so nothing of yours can reach it by mistake.
+It also makes sure everything your computer sends to GitHub is checked first, so nothing private leaves by accident.
 If GitHub is not signed in yet, it stops and tells you how to sign in; run `gh auth login` again if so, then tell it you're done.
 
-You should see: it names your new private repository, and says every push from your home is now checked.
+You should see: it names your new private repository, and says everything your computer sends to GitHub is now checked.
 
 ---
 
@@ -192,6 +195,7 @@ You should see: it names your new private repository, and says every push from y
 Right after the fourth answer, your first mate adds your first project.
 A repository is added through no-mistakes: every change goes through the full no-mistakes checks and comes to you as a pull request, and nothing merges until you say so.
 A folder of your own work becomes a project that stays on your Mac: the report reads the folder where it is, changes nothing in it, and publishes nothing.
+If that folder is in Documents, Desktop or Downloads, macOS may ask once whether Terminal may access it; choose **Allow**, because the report cannot read the folder without it.
 It also tells you one or two true things about what it found.
 Then it proposes the first job from what you said about your work: a report on the part closest to it, with no changes.
 Say **go**, or name a different part you know well.
@@ -265,7 +269,7 @@ That needs a Deepgram key, the same one the desk floater uses, in your home's pr
 
 ## Next
 
-To get the latest Starship at any time, tell your first mate "update starship": it pulls the shared Starship and restarts any second mates on it.
+To get the latest Starship at any time, tell your first mate "update starship": it pulls the shared Starship, restarts any second mates on it, and brings its small helper tools up to date without asking about each.
 A client or teammate who does not write code can choose a calm, named monthly version instead of the newest changes: `echo release > ~/starship/config/update-channel` ([configuration](docs/fork-configuration.md#update-channel-configupdate-channel)).
 If you set up Starship before, [CHANGELOG.md](CHANGELOG.md) lists what changed for an existing home and what to do.
 
@@ -288,8 +292,8 @@ It explains the whole system in plain words, how to connect your mail, calendar 
 | `command not found: herdr` | Open a new Terminal window; if it is still not found, run `bin/fm-herdr-setup.sh` again from `~/starship`. |
 | It doesn't call you captain, or the name you gave it | You are not in the Starship folder; `cd ~/starship` and launch again. |
 | Claude says you reached your usage limit, or workers stop until a reset time | On Claude Pro, your first mate and every Opus worker share one usage window. Wait for the reset time Claude names, then ask the first mate to run fewer workers at a time, or lower its thinking level with `echo low > config/primary-effort` and start it again. |
-| It asks whether to re-certify or pin Claude Code | Ignore it; say "leave it as it is". Nothing is blocked, and that check is the maintainers' job. |
 | `skipped: dirty working tree` after "update starship" | `git -C ~/starship status --short` lists the cause. Move a `??` file out of `~/starship`; for an `M` file, save a copy elsewhere if you want it, then `git -C ~/starship restore <path>`. Then update again. |
 | It cannot add your first project | Your GitHub account cannot see that repository yet; ask its owner to invite you, or give it a folder of your own work instead. |
+| The first report cannot read your folder, or you chose **Don't Allow** when macOS asked about Terminal | Open **System Settings**, then **Privacy & Security**, then **Files and Folders**, and switch the folder on under **Terminal**. Then ask your first mate to run the report again. |
 | It never notices a worker finished | The trust prompt was declined; quit, launch again, and choose **Yes, I trust this folder**. |
 | Nothing happens for minutes | Normal - work runs in the background. Ask "what are you doing?" |

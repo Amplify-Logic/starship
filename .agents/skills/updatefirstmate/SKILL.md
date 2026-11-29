@@ -54,7 +54,7 @@ This touches only the firstmate repo, its own worktrees, and a configured privat
 
    The two second-mate sets are disjoint and the script owns the split; do not re-derive it.
    A home on the release channel (`config/update-channel`, docs/fork-configuration.md "Update channel") moves forward onto a named release and its lines name that release: `updated <old>..<new> to release <name>` or `already current on release <name>`; a home already past the release, such as a fresh install, is skipped with `already past release <name>` because an update never moves a home back, and a home with its own commits that are not on origin is skipped as diverged exactly as on main.
-   When the captain asks to go back one release, run `bin/fm-update.sh --step-back` instead and continue from step 2 with its summary; relay a refusal's reason in plain words.
+   When the captain asks to go back one release, run `bin/fm-update.sh --step-back` instead and continue from step 2 with its summary, leaving out step 5's tool update, which a step back never asked for; relay a refusal's reason in plain words.
    `restart-secondmates:` carries every live mate the pass left on the latest commit, whether it advanced or was already there.
    A mate reaches neither set only because its home was skipped, because it has no live endpoint recorded here, or because its endpoint was positively classified as dead or missing.
    A skipped genuine divergence still requires attention through its durable reconciliation record; the other two cases need no update action from you.
@@ -93,14 +93,23 @@ This touches only the firstmate repo, its own worktrees, and a configured privat
    It is a gentle steer, not an interruption: the mate already got a safe tracked-files fast-forward, and the steer never forces, tears down, or discards its work.
    Never describe one of these as reloaded; its agent is still running the wiring it launched with.
 
-5. **Report to the captain in plain outcomes, in one line where you can.**
+5. **Bring the small tool updates along.**
+   The captain's update request is also their yes to the small updates of the tools beneath Starship, no-mistakes and the AXI tools, so run:
+   ```sh
+   FM_HOME=<this-firstmate-home> bin/fm-bootstrap.sh update-tools
+   ```
+   Its help owns what it updates and what it prints.
+   Never force an update it left: a tool whose own updater declined, as no-mistakes does while a validation run is in flight, comes along with the next update.
+   Then run `FM_HOME=<this-firstmate-home> bin/fm-stack-versions.sh notice`, which reuses this home's once-a-day release cache and names only Herdr and treehouse, the two upgrades that need a quiet window.
+
+6. **Report to the captain in plain outcomes, in one line where you can.**
    Summarize what landed under `AGENTS.md` section 9 without firstmate's internal vocabulary: which parts of the fleet are now on the latest, and which were left as-is and why.
    For example: "Captain, firstmate and both second mates are now on the latest."
    On the release channel, name the release instead of "the latest", for example "Captain, Starship is on the November release (starship-2026.11)."
    Say plainly when a mate got the message rather than a clean reload, and why - never let a partial reload read as a full one.
    Surface any skipped target whose reason needs the captain's attention - for instance a home with its own un-landed changes (diverged) or local edits (dirty), which were left untouched on purpose.
-   Updating Starship never upgrades the tools beneath it, so also run `FM_HOME=<this-firstmate-home> bin/fm-stack-versions.sh notice`, which reuses this home's once-a-day release cache.
-   When it prints a line, name each tool that is behind in the same report, installed and target version (latest, or Starship's pin for Herdr) and whether it is a small update or a quiet-window upgrade, and handle it as `bootstrap-diagnostics` does for `STACK_TOOLS:`: install nothing without the captain's yes; when it prints nothing, say nothing about tools.
+   When step 5's tool update printed anything, add one clause: that the helper tools were brought up to date too, or, for a `not updated:` line, which tool was left as it is and why, in plain words; when it printed nothing, say nothing about them.
+   When its notice printed a `STACK_TOOLS:` line, handle it in the same report as `bootstrap-diagnostics` does: name the tool, its installed and target version, and that it needs a quiet window, and upgrade nothing without the captain's yes.
 
 ## Safety
 
@@ -110,6 +119,8 @@ This touches only the firstmate repo, its own worktrees, and a configured privat
   Nothing with unlanded work is ever discarded - this is prime directive #3.
 - **Only the firstmate repo, its worktrees, and a configured private add-on** are touched, and the add-on only by a fast-forward; nothing else under `projects/` is.
   It is the same sanctioned self-write as the fleet sync.
+- **Tools beneath Starship move only by their own updaters.**
+  Step 5 brings the small ones along and never forces one that declines; Herdr and treehouse are never upgraded here, because that needs a quiet window the captain books.
 - **Nothing with work in it is disrupted.**
   A local or remote second mate gets a tracked-files fast-forward only when its own checkout is safe to advance, and a mate whose home was skipped is not restarted either.
   A restart replaces that mate's agent in the same home and endpoint after its open work is written down; it is never a teardown and never forced.

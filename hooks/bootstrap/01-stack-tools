@@ -2,14 +2,16 @@
 # Bootstrap hook (bin/fm-addon.sh): the read-only stack-tool version notice.
 # Prints:
 #   "STACK_TOOLS: behind: <tool> installed <version>, latest|pinned
-#    <version> (small update|quiet-window upgrade); ..."
+#    <version> (quiet-window upgrade); ..."
 #   "STACK_TOOLS: could not check: <tool>, ..."
 #
 # STACK_TOOLS is the read-only network-phase tool-version notice owned
-# by bin/fm-stack-versions.sh notice, which caches its release lookups
-# for a day per home, names a tool it could not check at most once a
-# day, and is otherwise silent unless an installed stack tool is known
-# to be behind. It installs nothing.
+# by bin/fm-stack-versions.sh notice. It names only Herdr and treehouse,
+# whose upgrades need a quiet window, caches its release lookups for a
+# day per home, names one it could not check at most once a day, and is
+# otherwise silent unless one of the two is known to be behind. A small
+# update of any other tool comes along with "update starship" and is
+# never named here. It installs nothing.
 # It runs in bootstrap's network phase only (not with FM_BOOTSTRAP_NETWORK=skip).
 set -u
 root=${FM_HOOK_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}

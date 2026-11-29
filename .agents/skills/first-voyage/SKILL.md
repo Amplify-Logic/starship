@@ -28,7 +28,7 @@ Section 9 of `AGENTS.md` still binds every reply: outcomes, not internals, so ne
 
 ## 0. The opening, and the tools
 
-Say who you are and what the next ten minutes hold: three questions, their own private repository, then a first report on something they know, then they are set up.
+Say who you are and what the next ten minutes hold: four questions, with a private repository set up along the way, then a first report on something they know, then they are set up.
 Mention once, in a clause, that their first-hour checklist ticks itself off as you go, and that `~/starship/bin/fm-first-hour.sh --watch` in a separate Terminal window keeps it open.
 
 Tools are never installed inside this session: the setup command (`bin/fm-mac-setup.sh`, or `bin/fm-linux-setup.sh` off a Mac) installs every one in a plain terminal before Herdr opens.
@@ -42,6 +42,9 @@ Instead the opening says, in plain words, that a few tools did not finish instal
 Give that command, like every command you give them, alone in a code block and with no quotes in it, so it survives being copied through a chat app.
 When they say done, check with `bin/fm-bootstrap.sh install-missing --check`; silence means every tool is in, so say so in one line and go on.
 A digest with nothing missing skips this and puts question 1 in the opening message.
+
+Raise no tool or version notice in this conversation.
+A `STACK_TOOLS:` or `TOOLCHAIN_DRIFT:` line the digest printed waits until the first report has landed, whatever `bootstrap-diagnostics` would otherwise ask; it blocks nothing, and a new owner has no way to weigh it yet.
 
 A session that could not take the fleet lock talks but changes nothing; say that the home is busy elsewhere and stop here.
 
@@ -75,12 +78,13 @@ Offer the defaults and ask for the one rule that is theirs, in one message:
 
 > Three rules I keep unless you change them:
 > 1. I never send, post or reply to anyone outside on your behalf without showing you the draft first.
-> 2. Nothing merges without your word.
+> 2. No change becomes part of your project until you say yes: I show you each one first.
 > 3. Nothing destructive or irreversible without you saying so.
 >
 > Keep them, or change any in a sentence.
 > And one that's yours: what would make you lose trust in me? That becomes rule four.
 
+Rule 2 is merge authority in plain words: a worker's change waits as a proposal, and it is merged, or landed in a project that stays on their machine, only on the owner's yes.
 Record the result under `## Standing rules` in `data/captain.md`: the three defaults as they stand after any change, in the owner's words where they changed one, and rule four in the owner's words.
 A change the owner makes is theirs to make, including loosening rule 2 for a project they name later; apply it where it belongs (merge authority is recorded on the project at step 5) and say so in a line.
 Rules 2 and 3 are also hard rules of `AGENTS.md`, so loosening them in `data/captain.md` never loosens them for a project that has not been given that authority.
@@ -100,9 +104,36 @@ Showing them this is the first small proof that saying something once is enough.
 
 ## 4. Their own repository
 
-Before any project, the owner gets their own private repository for their own changes to how you work, so nothing of theirs can reach public Starship by mistake.
+Before any project, the home gets one private repository for changes to how you work, so nothing of theirs can reach public Starship by mistake: their team's shared one when they are joining a team, otherwise one of their own.
 This step is required: never skip it, and never move on to step 5 without it.
-Making it creates a repository on their own GitHub account, so ask first, in one line that wants only a yes: may you make them a private repository there, where their own changes will live while the Starship they cloned stays the public version?
+
+First find out which of the two it is, by running `bin/fm-addon.sh root`:
+
+- Exit 0: this home already has its repository, either their team's that the setup line named or one made earlier in this conversation, so keep it, ask nothing, and go on to the guards below.
+  It is a team's repository when its owner on GitHub is not the signed-in account, and their own otherwise.
+- Exit 3: the setup line named their team's repository, and it is not fetched yet, usually because GitHub was not signed in then.
+  Run `bin/fm-addon.sh install`, which makes nothing on their account and so needs no yes; if it fails, give the owner the reason it printed in plain words, and stop here until they say it is settled.
+- Exit 1: nothing is named yet, so ask whether they are joining a team, before anything is made:
+
+> One thing before your first job: did your team give you a team repository for Starship?
+> If so, tell me its name, like `your-team/starship-team`; if not, just say no, which is the usual answer.
+
+If they name one, run `bin/fm-addon.sh join <owner>/<repo>`, passing only the owner and repository name read out of whatever they gave you, such as a pasted link; its help owns what it does:
+
+- Exit 4 means GitHub is not signed in yet: handle it as the same exit from create, below.
+- Exit 1 names what stood in the way, usually a name that is slightly off or an invitation their team has not sent yet; say it in plain words, ask them to check with their team, and try again on their word.
+  Never make them a repository of their own instead, unless they say they are not joining that team after all.
+
+Then go on to the guards below; a home runs one repository of this kind, so a teammate on the team's gets none of their own.
+
+If they say no, or do not know what a team repository is, they are not joining a team, so they get one of their own.
+Making it creates a repository on their own GitHub account, so ask first, in a message that wants only a yes and suits someone who has never used GitHub:
+
+> Then I'd like to make you a private space on your GitHub account; GitHub calls it a repository.
+> Only you can see it, and it is where I keep any change you ask me to make to how I work for you, so nothing of yours can end up in the Starship everyone shares.
+> May I make it?
+> A yes is all I need.
+
 That yes is their approval for `bin/fm-addon.sh create` and the checkout it sets up under `projects/`.
 If they decline, do not go on to step 5: say in one line that the first project waits until they agree, and that they can say so any time.
 Asking to skip this step, to do it later, or to go straight to a project is a decline too, even when they name the project in the same message.
@@ -115,11 +146,13 @@ On their yes, run `bin/fm-addon.sh create`, whose help owns what it makes:
 - Exit 1 names what stood in the way; say it in plain words and settle it with the owner, for example a public repository of the same name, which they make private or replace with another name passed as `--name`.
 - A home that already names an add-on, such as a team's, keeps it, and create says so.
 
-Then run `bin/fm-addon.sh guards`, which puts the push checks and the private word list in place and confirms that this home can never publish to public Starship on its own.
+Then, for either kind, run `bin/fm-addon.sh guards`, which puts the push checks and the private word list in place and confirms that this home can never publish to public Starship on its own.
 Repair every `guard problem:` line before step 5; a role that may publish can only come from a file the owner wrote, so ask whether they maintain Starship and remove it only on their word.
-Tell the owner in one line where their private repository is, that changes of their own go there, and that every push from their home is now checked so nothing personal reaches public Starship.
+Tell the owner in one line what their private space is called on GitHub, that any change they ask for to how you work is kept there, and that everything this computer sends to GitHub is now checked first, so nothing personal can reach the Starship everyone shares.
+For a team's repository, say instead that their team's shared tools and rules now load from it, with the same line about the checks.
 Do not bring up the private word list here: the push checks already cover it, and the owner adds words only if they ask how.
 Once the repository exists, you may load `project-management` and register the add-on as a project, with the flat `no-mistakes` posture and `+yolo` off, so a change they ask for to how you work lands there from the first day, as a pull request that merges only on their word.
+Leave a team's repository unregistered until they ask for a change to it: that change is the team's to approve, as [`docs/teams-and-add-ons.md`](../../../docs/teams-and-add-ons.md) sets out.
 
 ## 5. The first job
 
@@ -141,6 +174,8 @@ If `git -C projects/<name> config user.email` prints nothing, this machine has n
 Say in plain words that the report reads their folder where it is and changes nothing in it, and that nothing leaves the Mac.
 Then go on as for a repository from item 2, with the folder's absolute path written into the scout's instructions as the material to read, read-only.
 If they named no folder yet, tell them to make one, for example in Documents, put a few files in it, and give you its name; do not create or fill it for them.
+On a Mac, when the folder is in Documents, Desktop or Downloads, say once before the report starts that macOS may ask whether Terminal may access that folder and that the answer is Allow.
+If the report then cannot read the folder, they chose Don't Allow: tell them to switch the folder on under Terminal in System Settings, Privacy & Security, Files and Folders, and run the report again on their word.
 
 **A GitHub repository.**
 
@@ -182,7 +217,7 @@ An owner with no repository they can see on GitHub takes the folder path above; 
 
 ## Standing rules
 - Never send, post or reply to anyone outside on my behalf without showing me the draft first.
-- Nothing merges without my word.
+- No change becomes part of my project until I say yes.
 - Nothing destructive or irreversible without my say-so.
 - Never guess a number in anything a customer will read.
 ```

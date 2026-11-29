@@ -15,8 +15,27 @@ Every person's setup is made of three layers, and each one has a single job.
 
 Public Starship holds nothing personal: a fresh copy has only the public files, and everything private stays in the home's gitignored folders.
 Your first mate makes every new owner their own add-on during first setup, a private repository on their own GitHub account, and will not start a first project without it, so an owner's changes have a private home from the first day and never go near public Starship.
-A teammate whose home already names the team's add-on keeps that one instead.
+A teammate whose home already names the team's add-on keeps that one instead; [Joining your team's add-on](#joining-your-teams-add-on) is how a home comes to name it.
 [Private add-on](fork-configuration.md#private-add-on-configaddon) owns how an add-on is set up.
+
+## Joining your team's add-on
+
+The team lead gives each teammate two things: the add-on's name on GitHub, such as `your-team/starship-team`, and an invitation to that repository for the teammate's own GitHub account.
+
+On a new Mac, the teammate adds that name to the end of the setup line in [ONBOARDING.md](../ONBOARDING.md) step 2, so the home runs the team's add-on from its first start:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Amplify-Logic/starship/main/bin/fm-mac-setup.sh | bash -s -- --addon your-team/starship-team
+```
+
+On Windows and on a Linux server, the same ending goes on that guide's setup line, the one that runs `bin/fm-linux-setup.sh`.
+The setup names the add-on and fetches it.
+A private add-on cannot be fetched before the GitHub sign-in, so the setup's closing steps then list one more command, to run after the sign-in and before the first mate starts.
+
+A teammate who ran the plain setup line loses nothing.
+Before the first project, the first mate asks whether their team gave them a team repository, and fetches it when they give its name.
+Either way the teammate gets no personal add-on, because [a home runs one](#one-add-on-per-home).
+On both paths the team's repository must be private: one that is not is refused and nothing is fetched, so the team lead makes it private first.
 
 ## What a team add-on must never hold
 

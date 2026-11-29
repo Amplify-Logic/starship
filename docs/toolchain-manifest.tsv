@@ -2,9 +2,9 @@
 # why that version is the pin, and where its certification evidence lives.
 #
 # Read by fm_toolchain_check (bin/fm-toolchain-lib.sh), which compares each row
-# against PATH reality at session start and prints one TOOLCHAIN_DRIFT: line per
-# mismatch. That header owns the comparison and the fail-open contract; this
-# file owns only the rows.
+# against PATH reality at a maintainer home's session start and prints one
+# TOOLCHAIN_DRIFT: line per mismatch. That header owns the comparison and the
+# fail-open contract; this file owns only the rows.
 #
 # Tab-separated, five columns, one runtime per row:
 #

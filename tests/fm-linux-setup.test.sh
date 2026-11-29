@@ -157,6 +157,19 @@ case "${1:-}" in
       printf '#!/usr/bin/env bash\necho %s-version-1\n' "$tool" > "$bin/$tool"
       chmod +x "$bin/$tool"
     done
+    # The stand-in gh answers the add-on's visibility: private, unless the
+    # add-on matches FAKE_ADDON_CLONE_FAILS, which GitHub cannot answer for
+    # before the sign-in.
+    cat > "$bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+  "repo view")
+    if [ -n "${FAKE_ADDON_CLONE_FAILS:-}" ] && [ -z "${3##*"$FAKE_ADDON_CLONE_FAILS"*}" ]; then exit 4; fi
+    echo PRIVATE ;;
+  *) echo gh-version-1 ;;
+esac
+GH
+    chmod +x "$bin/gh"
     printf '#!/usr/bin/env bash\necho %s\n' "${FAKE_BREW_NODE_VERSION:-v24.1.0}" > "$bin/node"
     chmod +x "$bin/node" ;;
 esac

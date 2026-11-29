@@ -86,7 +86,9 @@
 #   fm-addon.sh hooks <point>        print <hook root><TAB><hook path> per hook
 #   fm-addon.sh run <point> [args]   run every hook of an executable point
 #   fm-addon.sh install              clone origin into path when the checkout is
-#                                    missing; a present checkout is left as it is
+#                                    missing; a present checkout is left as it is.
+#                                    An origin on github.com is cloned only once
+#                                    GitHub says the repository is private.
 #   fm-addon.sh create [--name <repo>]
 #                                    give a home with no add-on its own: a private
 #                                    repository on the signed-in GitHub account
@@ -97,6 +99,22 @@
 #                                    ready, 1 when it cannot be made, and 4 when
 #                                    GitHub is not signed in, printing the sign-in
 #                                    steps instead of skipping
+#   fm-addon.sh join <owner>/<repo>  make a team's shared add-on this home's: the
+#                                    GitHub repository <owner>/<repo>, cloned
+#                                    through the GitHub sign-in to
+#                                    projects/<repo>, with config/addon naming it
+#                                    once the clone is there, so a wrong name
+#                                    leaves nothing behind. A home already on
+#                                    that add-on is left as it is. Exits 0 with
+#                                    the add-on ready, 1 when it cannot be made
+#                                    this home's, such as a repository this
+#                                    GitHub account cannot see yet, a home that
+#                                    already runs another add-on, or a
+#                                    config/addon that root exits 3 on (install
+#                                    fetches a named missing checkout), and 4 when
+#                                    GitHub is not signed in, printing the
+#                                    sign-in steps. A repository that is not
+#                                    private is refused and nothing is fetched.
 #   fm-addon.sh guards               make sure this home cannot publish anything
 #                                    personal by mistake, one line per guard: the
 #                                    role is user (no publishing to the Starship
@@ -299,7 +317,7 @@ EOF
 }
 
 install_addon() {
-  local status=0 origin out
+  local status=0 origin out slug visibility
   resolve_addon || status=$?
   case "$status" in
     0)
@@ -319,6 +337,20 @@ install_addon() {
   if [ -z "$origin" ]; then
     note "$ADDON_CONFIG has no origin = line, so there is nothing to clone into $ADDON_PATH"
     return 1
+  fi
+  if slug=$(github_slug "$origin"); then
+    if ! visibility=$(repo_visibility "$slug"); then
+      if signed_in "" 2>/dev/null; then
+        note "github.com/$slug could not be fetched: check the name with your team, and that the team has invited this GitHub account to it"
+      else
+        note "github.com/$slug is not cloned yet, because GitHub cannot say it is private without a sign-in; a private add-on needs a GitHub sign-in (gh auth login, then gh auth setup-git)"
+      fi
+      return 1
+    fi
+    if [ "$visibility" != PRIVATE ]; then
+      note "github.com/$slug is not private, so it cannot be this home's add-on; make it private, then run install again"
+      return 1
+    fi
   fi
   mkdir -p "$(dirname "$ADDON_PATH")" || { note "cannot create the parent of $ADDON_PATH"; return 1; }
   if ! out=$(GIT_TERMINAL_PROMPT=0 git clone --quiet -- "$origin" "$ADDON_PATH" 2>&1 </dev/null); then
@@ -350,10 +382,10 @@ To change Starship for yourself, ask your first mate: the change lands here, nev
 EOF
 }
 
-# signed_in: whether gh is installed and signed in to github.com; otherwise
-# names the sign-in steps.
+# signed_in <why>: whether gh is installed and signed in to github.com;
+# otherwise names the sign-in steps, ending with <why> the sign-in is needed.
 signed_in() {
-  local steps="run gh auth login, press Enter at each question, then gh auth setup-git, and ask again; your own private repository is made on your own GitHub account"
+  local steps="run gh auth login, press Enter at each question, then gh auth setup-git, and ask again; $1"
   if ! command -v gh >/dev/null 2>&1; then
     note "install the GitHub CLI (gh) and sign in to GitHub first: $steps"
     return 1
@@ -364,17 +396,46 @@ signed_in() {
   fi
 }
 
+# github_slug <url>: the owner/repo a github.com URL names; fails for any other URL.
+github_slug() {
+  local url
+  url=$(printf '%s' "${1%/}" | tr '[:upper:]' '[:lower:]')
+  url=${url%.git}
+  case "$url" in
+    https://github.com/*) url=${url#https://github.com/} ;;
+    ssh://git@github.com/*) url=${url#ssh://git@github.com/} ;;
+    git@github.com:*) url=${url#git@github.com:} ;;
+    *) return 1 ;;
+  esac
+  [[ $url =~ ^[a-z0-9._-]+/[a-z0-9._-]+$ ]] || return 1
+  printf '%s\n' "$url"
+}
+
+# repo_visibility <owner/repo>: GitHub's visibility of the repository, such as
+# PRIVATE; fails when gh cannot read it.
+repo_visibility() {
+  gh repo view "$1" --json visibility --jq .visibility </dev/null 2>/dev/null
+}
+
+# names_repo <url> <owner/repo>: whether the URL is that repository, whatever
+# the case of its letters, since GitHub ignores it.
+names_repo() {
+  local url want
+  url=$(printf '%s' "${1%/}" | tr '[:upper:]' '[:lower:]')
+  want=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+  url=${url%.git}
+  case "$url" in
+    */"$want" | *:"$want") return 0 ;;
+  esac
+  return 1
+}
+
 # origin_is <checkout> <owner/repo>: whether the checkout's origin is that
 # repository.
 origin_is() {
   local url
   url=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
-  url=${url%/}
-  url=${url%.git}
-  case "$url" in
-    */"$2" | *:"$2") return 0 ;;
-  esac
-  return 1
+  names_repo "$url" "$2"
 }
 
 # start_checkout <path> <login>: the starter, committed in a new repository.
@@ -409,7 +470,7 @@ create_addon() {
       return 1
       ;;
   esac
-  signed_in || return 4
+  signed_in "your own private repository is made on your own GitHub account" || return 4
   if ! login=$(gh api user --jq .login 2>/dev/null) || [ -z "$login" ]; then
     note "gh is signed in but cannot read the account name (gh api user); check gh auth status"
     return 1
@@ -420,7 +481,7 @@ create_addon() {
   rel="projects/$name"
   path="$FM_HOME/$rel"
 
-  if visibility=$(gh repo view "$slug" --json visibility --jq .visibility 2>/dev/null); then
+  if visibility=$(repo_visibility "$slug"); then
     if [ "$visibility" != PRIVATE ]; then
       note "github.com/$slug already exists and is not private, so it cannot be this home's add-on; make it private or pick another name with --name"
       return 1
@@ -467,6 +528,59 @@ create_addon() {
   fi
   resolve_addon || { note "$ADDON_PROBLEM"; return 1; }
   printf 'add-on: ready at %s, from the private repository github.com/%s\n' "$ADDON_ROOT" "$slug"
+}
+
+# join_addon <owner/repo>: make a team's shared add-on this home's. The clone
+# comes before config/addon is written, so a wrong name or an account the team
+# has not invited leaves the home as it was, free to try again.
+join_addon() {
+  local slug=$1 status=0 name rel path visibility
+  name=${slug#*/}
+  rel="projects/$name"
+  path="$FM_HOME/$rel"
+  resolve_addon || status=$?
+  case "$status" in
+    0)
+      if origin_is "$ADDON_ROOT" "$slug"; then
+        printf 'add-on: present at %s\n' "$ADDON_ROOT"
+        return 0
+      fi
+      note "this home already runs the add-on at $ADDON_ROOT, and a home runs one add-on (docs/teams-and-add-ons.md)"
+      return 1
+      ;;
+    3)
+      note "$ADDON_PROBLEM"
+      return 1
+      ;;
+  esac
+  signed_in "your team's add-on is fetched with your own GitHub account" || return 4
+  if ! visibility=$(repo_visibility "$slug"); then
+    note "github.com/$slug could not be fetched: check the name with your team, and that the team has invited this GitHub account to it"
+    return 1
+  fi
+  if [ "$visibility" != PRIVATE ]; then
+    note "github.com/$slug is not private, so it cannot be this home's add-on; ask your team to make it private, then join again"
+    return 1
+  fi
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    if ! origin_is "$path" "$slug"; then
+      note "$path is in the way: it is not a checkout of github.com/$slug; move it aside, then join again"
+      return 1
+    fi
+  else
+    mkdir -p "$(dirname "$path")" || { note "cannot create $(dirname "$path")"; return 1; }
+    if ! gh repo clone "$slug" "$path" </dev/null >/dev/null 2>&1; then
+      note "github.com/$slug could not be fetched: check the name with your team, and that the team has invited this GitHub account to it"
+      return 1
+    fi
+  fi
+  mkdir -p "$CONFIG" || { note "cannot create $CONFIG"; return 1; }
+  if ! printf 'path = %s\norigin = https://github.com/%s\n' "$rel" "$slug" > "$ADDON_CONFIG"; then
+    note "cannot write $ADDON_CONFIG"
+    return 1
+  fi
+  resolve_addon || { note "$ADDON_PROBLEM"; return 1; }
+  printf 'add-on: ready at %s, from the team repository github.com/%s\n' "$ADDON_ROOT" "$slug"
 }
 
 # push_check <checkout> <kind>: install the pre-push leak check, then confirm it.
@@ -577,6 +691,14 @@ case "${1:-}" in
       esac
     done
     create_addon "$create_name"
+    ;;
+  join)
+    [ "$#" -eq 2 ] || usage
+    if ! [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]*[A-Za-z0-9_-]$ ]]; then
+      note "join needs <owner>/<repo>, the team add-on's GitHub repository, not $2"
+      exit 2
+    fi
+    join_addon "$2"
     ;;
   guards)
     [ "$#" -eq 1 ] || usage

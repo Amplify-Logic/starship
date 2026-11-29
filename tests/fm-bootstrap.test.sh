@@ -1167,6 +1167,104 @@ SH
   pass "install-missing exits 1 naming a tool an installer left below its floor"
 }
 
+# "update starship" brings the small tool updates along. Each installed tool
+# that is behind its latest release is upgraded through its own updater, with
+# no question, while Herdr and treehouse are never touched because their
+# upgrades need a quiet window. A tool whose updater declines, as no-mistakes
+# does while pipeline runs are active, is left and named with the updater's own
+# reason, and nothing is ever forced.
+test_update_tools_brings_small_updates_along() {
+  local case_dir fakebin out status
+  case_dir="$TMP_ROOT/update-tools"
+  mkdir -p "$case_dir/home/config"
+  printf '%s\n' manual > "$case_dir/home/config/backlog-backend"
+  fakebin=$(make_fake_toolchain "$case_dir")
+  : > "$case_dir/calls.log"
+  cat > "$fakebin/curl" <<'SH'
+#!/usr/bin/env bash
+url=
+for arg in "$@"; do url=$arg; done
+case "$url" in
+  https://registry.npmjs.org/gh-axi/latest) printf '{"version":"0.1.43"}\n' ;;
+  https://registry.npmjs.org/*) printf '{"version":"0.0.1"}\n' ;;
+  https://api.github.com/repos/kunchenguid/no-mistakes/*) printf '{"tag_name":"v1.84.0"}\n' ;;
+  https://api.github.com/*) printf '{"tag_name":"v9.9.9"}\n' ;;
+  *) exit 22 ;;
+esac
+SH
+  # Each updater really updates, the way the real one replaces its own binary.
+  cat > "$fakebin/gh-axi" <<'SH'
+#!/usr/bin/env bash
+[ "${1:-}" = --version ] && { echo "${FM_FAKE_GH_AXI_NOW:-0.1.29}"; exit 0; }
+printf 'gh-axi %s\n' "$*" >> "$FAKE_CALLS"
+if [ "${1:-}" = update ]; then
+  echo "downloading a lot of noisy progress output"
+  sed -i.bak 's/FM_FAKE_GH_AXI_NOW:-0.1.29/FM_FAKE_GH_AXI_NOW:-0.1.43/' "$0"
+fi
+exit 0
+SH
+  cat > "$fakebin/no-mistakes" <<'SH'
+#!/usr/bin/env bash
+[ "${1:-}" = --version ] && { echo "no-mistakes version v${FM_FAKE_NM_NOW:-1.59.2} (fake)"; exit 0; }
+printf 'no-mistakes %s\n' "$*" >> "$FAKE_CALLS"
+if [ "${1:-}" = update ]; then
+  if [ "${FAKE_NM_BUSY:-}" = 1 ]; then
+    echo "refusing update because 2 active pipeline runs are in progress; pass --force to stop/restart the daemon anyway" >&2
+    exit 1
+  fi
+  sed -i.bak 's/FM_FAKE_NM_NOW:-1.59.2/FM_FAKE_NM_NOW:-1.84.0/' "$0"
+fi
+exit 0
+SH
+  cat > "$fakebin/treehouse" <<'SH'
+#!/usr/bin/env bash
+[ "${1:-}" = --version ] && { echo "treehouse version v0.4.2 (fake)"; exit 0; }
+printf 'treehouse %s\n' "$*" >> "$FAKE_CALLS"
+exit 0
+SH
+  chmod +x "$fakebin/curl" "$fakebin/gh-axi" "$fakebin/no-mistakes" "$fakebin/treehouse"
+
+  status=0
+  out=$(PATH="$fakebin:$BASE_PATH" FM_HOME="$case_dir/home" FM_ROOT_OVERRIDE="$case_dir/home" FAKE_CALLS="$case_dir/calls.log" \
+    FM_TEST_STACK_VERSIONS_NOTICE=1 "$ROOT/bin/fm-bootstrap.sh" update-tools extra 2>&1 </dev/null) || status=$?
+  [ "$status" -eq 1 ] || fail "update-tools with an argument should be a usage error, got $status: $out"
+  [ ! -s "$case_dir/calls.log" ] || fail "a usage error must update nothing: $(cat "$case_dir/calls.log")"
+
+  status=0
+  out=$(PATH="$fakebin:$BASE_PATH" FM_HOME="$case_dir/home" FM_ROOT_OVERRIDE="$case_dir/home" FAKE_CALLS="$case_dir/calls.log" \
+    "$ROOT/bin/fm-bootstrap.sh" update-tools 2>&1 </dev/null) || status=$?
+  [ "$status" -eq 0 ] && [ -z "$out" ] || fail "update-tools must reach no release server under the suite unless asked, got $status: $out"
+  [ ! -s "$case_dir/calls.log" ] || fail "update-tools must update nothing under the suite unless asked: $(cat "$case_dir/calls.log")"
+
+  status=0
+  out=$(PATH="$fakebin:$BASE_PATH" FM_HOME="$case_dir/home" FM_ROOT_OVERRIDE="$case_dir/home" FAKE_CALLS="$case_dir/calls.log" \
+    FM_TEST_STACK_VERSIONS_NOTICE=1 FAKE_NM_BUSY=1 "$ROOT/bin/fm-bootstrap.sh" update-tools 2>&1 </dev/null) || status=$?
+  [ "$status" -eq 1 ] || fail "update-tools should exit 1 when a tool was left behind, got $status: $out"
+  assert_contains "$out" "updated: gh-axi 0.1.29 -> 0.1.43" "a small update is installed and named with both versions"
+  assert_contains "$out" "not updated: no-mistakes stays on 1.59.2, latest 1.84.0: refusing update because 2 active pipeline runs are in progress" \
+    "a tool whose updater declines is left and named with the updater's own reason"
+  assert_not_contains "$out" "noisy progress output" "an updater's own output is kept back"
+  assert_contains "$(cat "$case_dir/calls.log")" "gh-axi update" "an AXI tool is upgraded with its own updater"
+  assert_contains "$(cat "$case_dir/calls.log")" "no-mistakes update" "no-mistakes is upgraded with its own updater"
+  assert_not_contains "$(cat "$case_dir/calls.log")" "--force" "an update is never forced"
+  assert_not_contains "$(cat "$case_dir/calls.log")" "treehouse" "treehouse waits for a quiet window and is never touched"
+  [ ! -e "$case_dir/home/state" ] || fail "update-tools must not start a session's state in the home"
+
+  status=0
+  out=$(PATH="$fakebin:$BASE_PATH" FM_HOME="$case_dir/home" FM_ROOT_OVERRIDE="$case_dir/home" FAKE_CALLS="$case_dir/calls.log" \
+    FM_TEST_STACK_VERSIONS_NOTICE=1 "$ROOT/bin/fm-bootstrap.sh" update-tools 2>&1 </dev/null) || status=$?
+  [ "$status" -eq 0 ] || fail "update-tools should exit 0 once every waiting update is in, got $status: $out"
+  [ "$out" = "updated: no-mistakes 1.59.2 -> 1.84.0" ] || fail "the next run should bring along only what was left, got: $out"
+
+  : > "$case_dir/calls.log"
+  status=0
+  out=$(PATH="$fakebin:$BASE_PATH" FM_HOME="$case_dir/home" FM_ROOT_OVERRIDE="$case_dir/home" FAKE_CALLS="$case_dir/calls.log" \
+    FM_TEST_STACK_VERSIONS_NOTICE=1 "$ROOT/bin/fm-bootstrap.sh" update-tools 2>&1 </dev/null) || status=$?
+  [ "$status" -eq 0 ] && [ -z "$out" ] || fail "update-tools with nothing waiting should be silent and exit 0, got $status: $out"
+  [ ! -s "$case_dir/calls.log" ] || fail "update-tools with nothing waiting must run no updater: $(cat "$case_dir/calls.log")"
+  pass "update-tools brings small tool updates along, leaves a tool whose updater declines, and never touches Herdr or treehouse"
+}
+
 test_orca_backend_gates_orca_tool_only_when_selected() {
   local case_dir fakebin out missing_orca
   missing_orca="MISSING: orca (install: brew install orca  # or the platform's package manager)"
@@ -1698,9 +1796,11 @@ test_network_phases_record_per_step_elapsed_times() {
   pass "bootstrap: each deferred network phase, secondmate, and clone records its own elapsed time"
 }
 
-# Every home learns at session start which stack tools are behind, and the
-# release lookups behind that line need the network, so they belong to the
-# deferred network half only. The release servers are a fake curl here.
+# Every home learns at session start which stack tools need a quiet-window
+# upgrade, and the release lookups behind that line need the network, so they
+# belong to the deferred network half only. A small update is never named
+# there: it comes along with "update starship". The release servers are a fake
+# curl here.
 test_stack_tools_notice_runs_in_the_network_half() {
   local case_dir fakebin skip_out only_out
   case_dir="$TMP_ROOT/stack-tools-notice"
@@ -1714,6 +1814,7 @@ for arg in "$@"; do url=$arg; done
 case "$url" in
   https://registry.npmjs.org/gh-axi/latest) printf '{"version":"0.1.43"}\n' ;;
   https://registry.npmjs.org/*) printf '{"version":"0.0.1"}\n' ;;
+  https://api.github.com/repos/kunchenguid/treehouse/*) printf '{"tag_name":"v0.5.0"}\n' ;;
   https://api.github.com/*) printf '{"tag_name":"v0.0.1"}\n' ;;
   *) exit 22 ;;
 esac
@@ -1727,10 +1828,11 @@ SH
 
   only_out=$(PATH="$fakebin:$BASE_PATH" FM_HOME="$case_dir/home" FM_ROOT_OVERRIDE="$case_dir/home" \
     FM_FAKE_TREEHOUSE_LEASE_HELP=1 FM_TEST_STACK_VERSIONS_NOTICE=1 FM_BOOTSTRAP_NETWORK=only "$ROOT/bin/fm-bootstrap.sh")
-  assert_contains "$only_out" "STACK_TOOLS: behind: gh-axi installed 0.1.29, latest 0.1.43 (small update)" \
-    "the network half did not name the stack tool that is behind"
+  assert_contains "$only_out" "STACK_TOOLS: behind: treehouse installed 0.4.2, latest 0.5.0 (quiet-window upgrade)" \
+    "the network half did not name the stack tool that needs a quiet-window upgrade"
+  assert_not_contains "$only_out" "gh-axi" "the network half named a small update, which comes along with update starship instead"
   assert_present "$case_dir/home/state/.stack-versions.latest" "the network half did not cache this home's release lookups"
-  pass "bootstrap: the network half names stack tools that are behind and caches the lookups in this home"
+  pass "bootstrap: the network half names quiet-window upgrades only and caches the lookups in this home"
 }
 
 test_tasks_axi_verdict_handoff_is_consumed_once() {
@@ -2402,6 +2504,7 @@ test_host_environment_names_arm_without_chrome
 test_install_reports_failed_installers
 test_install_missing_installs_what_detection_reports
 test_install_missing_fails_when_an_install_leaves_a_tool_outdated
+test_update_tools_brings_small_updates_along
 test_orca_backend_gates_orca_tool_only_when_selected
 test_session_provider_backends_do_not_require_tmux
 test_session_provider_backends_gate_own_cli_not_tmux

@@ -2581,6 +2581,8 @@ EOF
   printf 'faketool\tfaketool\t1.0.0\tfixture runtime\tdocs/none.md\n' > "$root/docs/toolchain-manifest.tsv"
   printf '#!/usr/bin/env bash\necho "faketool 2.0.0"\n' > "$fakebin/faketool"
   chmod +x "$fakebin/faketool"
+  # The drift line is a maintainer's: no other home prints it.
+  printf 'maintainer github.com/example/starship\n' > "$home/config/firstmate-role"
 
   out=$(FM_FAKE_HARNESS_PID=$$ FM_FAKE_TASKS_AXI_WAIT_NETWORK="$ROOT/bin/fm-startup-network.sh" \
     run_session_start "$home" "$root" "$fakebin:$BASE_PATH")

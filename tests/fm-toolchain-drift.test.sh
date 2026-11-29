@@ -14,6 +14,8 @@
 #   - Silent for an absent binary (MISSING already owns that) and for a banner
 #     with no parseable version.
 #   - FAILS OPEN: drift never changes exit status, and bootstrap keeps going.
+#   - Bootstrap prints the line only in a home whose role is maintainer: an
+#     ordinary home, which cannot re-certify or pin a runtime, stays silent.
 #   - Version parsing handles every real banner shape in the manifest.
 #   - Missing manifest is silent.
 #   - The tracked manifest is well formed and every evidence pointer resolves.
@@ -241,6 +243,33 @@ SH
   git -C "$w/repo" add README.md
   git -C "$w/repo" commit -qm init
 
+  # An ordinary home: the same drift, and nothing its owner could do about it.
+  out=$(
+    PATH="$fakebin:/usr/bin:/bin" \
+    FM_ROOT_OVERRIDE="$w/repo" \
+    FM_HOME="$w/home" \
+    FM_TOOLCHAIN_MANIFEST="$w/manifest.tsv" \
+    FM_BOOTSTRAP_DETECT_ONLY=1 \
+      "$ROOT/bin/fm-bootstrap.sh" 2>&1
+  )
+  rc=$?
+  assert_not_contains "$out" 'TOOLCHAIN_DRIFT:' \
+    "bootstrap raised the drift line in a home that is not a maintainer's"
+  [ "$rc" -eq 0 ] || fail "bootstrap must exit 0 in an ordinary home; exited $rc"
+
+  printf 'user\n' > "$w/home/config/firstmate-role"
+  out=$(
+    PATH="$fakebin:/usr/bin:/bin" \
+    FM_ROOT_OVERRIDE="$w/repo" \
+    FM_HOME="$w/home" \
+    FM_TOOLCHAIN_MANIFEST="$w/manifest.tsv" \
+    FM_BOOTSTRAP_DETECT_ONLY=1 \
+      "$ROOT/bin/fm-bootstrap.sh" 2>&1
+  )
+  assert_not_contains "$out" 'TOOLCHAIN_DRIFT:' \
+    "bootstrap raised the drift line in a home whose role file says user"
+
+  printf 'maintainer github.com/example/starship\n' > "$w/home/config/firstmate-role"
   out=$(
     PATH="$fakebin:/usr/bin:/bin" \
     FM_ROOT_OVERRIDE="$w/repo" \
@@ -252,9 +281,9 @@ SH
   rc=$?
   assert_contains "$out" \
     'TOOLCHAIN_DRIFT: pi installed 0.81.0, certified 0.80.10 (docs/verification/supervision.md)' \
-    "bootstrap did not surface the TOOLCHAIN_DRIFT line"
+    "bootstrap did not surface the TOOLCHAIN_DRIFT line in a maintainer's home"
   [ "$rc" -eq 0 ] || fail "bootstrap must stay fail-open on drift; exited $rc"
-  pass "bootstrap wires the TOOLCHAIN_DRIFT diagnostic and stays fail-open"
+  pass "bootstrap wires the TOOLCHAIN_DRIFT diagnostic for a maintainer's home only and stays fail-open"
 }
 
 test_skill_documents_the_drift_line() {

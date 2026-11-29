@@ -277,10 +277,10 @@ path = projects/starship-addon
 origin = https://github.com/<owner>/starship-addon
 ```
 
-`path` is the add-on's checkout, absolute, under `~/`, or relative to the home; `origin` is what `bin/fm-addon.sh install` clones when that checkout is missing.
+`path` is the add-on's checkout, absolute, under `~/`, or relative to the home; `origin` is what `bin/fm-addon.sh install` clones when that checkout is missing, and a github.com origin is cloned only once GitHub says the repository is private.
 With no `config/addon` a home behaves exactly as it does without add-ons.
 The first conversation with a new owner ([`first-voyage`](../.agents/skills/first-voyage/SKILL.md)) gives every home one: `bin/fm-addon.sh create` makes the owner a private repository on their own GitHub account from a minimal starter and writes `config/addon`, and `bin/fm-addon.sh guards` confirms the home cannot publish anything personal by mistake.
-A home that already names an add-on, such as a team's, keeps it.
+A home that already names an add-on, such as a team's, keeps it, and a teammate's home comes to name the team's through the setup line's `--addon <owner>/<repo>` or, in that first conversation, `bin/fm-addon.sh join <owner>/<repo>` ([Joining your team's add-on](teams-and-add-ons.md#joining-your-teams-add-on)).
 `bin/fm-addon.sh first-project` holds back a home's first project until it has an add-on, and adding a project asks it first, so a new owner's own repository always comes before their first project.
 
 An add-on keeps this repository's layout, so a tool moves between the two by moving its files:
@@ -290,7 +290,7 @@ An add-on keeps this repository's layout, so a tool moves between the two by mov
 - A `leak-words` file at the add-on's root adds its words to the home's [private leak words](#private-leak-words-configleak-words), so a private team add-on can carry that team's names to every teammate.
 
 `/updatefirstmate` ("update starship") fast-forwards the add-on from its origin with the same guards as the shared code and relinks its skills, and a remote second mate's home fast-forwards the add-on its own `config/addon` names.
-`bin/fm-home-port.sh` carries `config/addon` to another machine, clones the add-on during its one-command handoff, and fails `verify` while the checkout is missing, and `bin/fm-linux-setup.sh --addon <owner>/<repo>` names one on a new Linux machine.
+`bin/fm-home-port.sh` carries `config/addon` to another machine, clones the add-on during its one-command handoff, and fails `verify` while the checkout is missing, and `--addon <owner>/<repo>` on `bin/fm-mac-setup.sh` or `bin/fm-linux-setup.sh` names one on a new machine.
 Personal tools that serve one home only, such as glasses tools or device configuration staging, live in that home's own add-on rather than here.
 The add-on is never registered automatically: rebuilding the project registry from the clones under `projects/` skips the checkout `bin/fm-addon.sh root` names.
 Register the add-on as an ordinary project when workers should change it; that is how an owner builds their own changes into it, and first setup may register a new owner's add-on this way.
@@ -766,14 +766,20 @@ Set `interval_seconds = N` in private `config/upstream-watch`, or export `FM_UPS
 The generator and delivery scripts never port, merge, rebase, or publish anything.
 
 Every report ends with a tool-version section from `bin/fm-stack-versions.sh`: Herdr, treehouse, no-mistakes, and the AXI tools, each installed version against its latest release and the version Starship's own pins expect.
-It only reports and never installs or upgrades anything; it flags Herdr and treehouse upgrades as needing a quiet window with no workers running.
+It only reports and never installs or upgrades anything; it flags Herdr and treehouse upgrades as needing a quiet window with no workers running, and every other update as small.
 The scheduled job runs with the PATH it was installed from, so reinstall the schedule after moving one of those tools.
 
-Every home, whether or not it runs the weekly watch, also learns at session start which stack tools are behind.
-The deferred network checks print one `STACK_TOOLS:` line naming each installed tool behind its target, with installed and target versions and whether it is a small update or a quiet-window upgrade, and otherwise print nothing, apart from the once-a-day could-not-check note below.
-The target is the latest release, except for Herdr, which is judged against the version Starship pins in `bin/fm-install-herdr.sh`, so a newer unverified Herdr release is never reported.
+Small updates, of no-mistakes and the AXI tools, need no question of their own: "update starship" brings them along, because the owner's update request is the yes.
+`bin/fm-bootstrap.sh update-tools` runs each tool's own updater and never forces one that declines, such as no-mistakes while a validation run is in flight; that tool comes along with the next update.
+
+Every home, whether or not it runs the weekly watch, also learns at session start when Herdr or treehouse is behind, the two upgrades that need a quiet window with no workers running and so have to be booked.
+The deferred network checks print one `STACK_TOOLS:` line naming each of the two that is behind its target, with installed and target versions, and otherwise print nothing, apart from the once-a-day could-not-check note below.
+The target is treehouse's latest release, and for Herdr the version Starship pins in `bin/fm-install-herdr.sh`, so a newer unverified Herdr release is never reported.
 `bin/fm-stack-versions.sh notice` owns that line and caches the whole lookup result, failed lookups included, in this home's `state/` for one day, so `/updatefirstmate`'s final report repeats the same result without looking again.
-A tool whose version or release could not be read is named as not checked, never as current, at most once a day, and nothing is ever installed without the captain's yes.
+One of the two whose version or release could not be read is named as not checked, never as current, at most once a day, and neither is ever upgraded without the captain's yes.
+
+A third notice, `TOOLCHAIN_DRIFT:`, says an agent runtime such as Claude Code is not the build Starship carries certification evidence for.
+Only a home with the [maintainer role](configuration.md#firstmate-role-configfirstmate-role) prints it, because re-certifying a runtime or pinning one is a maintainer's call; every other home starts without it.
 
 ### Catching up with the upstream
 

@@ -4,6 +4,8 @@
 #
 # fm_toolchain_check prints one actionable bootstrap line per drifted runtime:
 #   TOOLCHAIN_DRIFT: <runtime> installed <version>, certified <version> (<evidence>) - <why>
+# Its session-start caller, hooks/bootstrap/04-toolchain-drift, runs it in a
+# maintainer's home only and owns that rule.
 # Silent for a runtime whose installed version matches, whose binary is not on
 # PATH, or whose --version could not be parsed. Silent overall when the manifest
 # is missing or has no rows.
