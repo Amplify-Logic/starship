@@ -688,10 +688,18 @@ shows_selection_dialog() {  # <backend> <target>
 # The text in <target>'s chat box as the last [rows] screen rows show it, or
 # fail when no box can be read. A dim suggested prompt reads as text here, so
 # ask fm_backend_composer_state whether the box is empty.
+# A [rows] read is a payload proof sized by fm_composer_proof_lines: the
+# message being proven wraps that tall, so the same count bounds the wrap
+# region a titled Claude composer may hold, instead of the classifier's
+# default FM_COMPOSER_PI_MAX_LINES.
 composer_text() {  # <backend> <target> [rows]
   local cap
   cap=$(screen_rows "$1" "$2" "${3:-${FM_COMPOSER_CAPTURE_LINES:-20}}" 2>/dev/null) || return 1
-  fm_composer_extract_selected_content styled=0 "$cap"
+  if [ -n "${3:-}" ]; then
+    FM_COMPOSER_PI_MAX_LINES=$3 fm_composer_extract_selected_content styled=0 "$cap"
+  else
+    fm_composer_extract_selected_content styled=0 "$cap"
+  fi
 }
 
 # <text> with its spaces normalized and all whitespace removed, so two readings

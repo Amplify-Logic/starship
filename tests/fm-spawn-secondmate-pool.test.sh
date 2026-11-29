@@ -78,6 +78,7 @@ esac
 exit 0
 SH
   chmod +x "$fakebin/tmux"
+  fm_fake_launch_binary "$fakebin" claude
   fm_test_fake_sleep_noop "$fakebin"
   printf '%s\n' "$fakebin"
 }

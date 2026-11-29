@@ -86,6 +86,13 @@ with (root / "model.lock").open("w") as lock:
         tabs.append(tab(ws, tid, "1", option("--cwd")))
         panes.append(pane(ws, pid, tid, option("--cwd")))
         result = {"workspace": workspaces[-1], "tab": tabs[-1], "root_pane": panes[-1]}
+    elif command == ("workspace", "report-metadata"):
+        target = next(item for item in workspaces if item["workspace_id"] == args[2])
+        tokens = target.setdefault("tokens", {})
+        for i, arg in enumerate(args):
+            if arg == "--token":
+                key, _, value = args[i + 1].partition("=")
+                tokens[key] = value
     elif command == ("tab", "create"):
         ws = option("--workspace")
         tid, pid = ws + ":t" + str(state["next"]), ws + ":p" + str(state["next"])

@@ -407,7 +407,9 @@ projection_lock_holder_child() {
   lock=$(fm_backend_herdr_presentation_session_lock_path default) || exit 1
   fm_lock_try_acquire "$lock" || exit 1
   printf 'held\n' > "$D/events"
-  read -r -t 60 _ <&8
+  # Deadlock guard only, and it must outlast fm-spawn's 120 s bounded resume
+  # lock wait, or the default refusal would see the lock freed instead.
+  read -r -t 300 _ <&8
   fm_lock_release "$lock"
   printf 'released\n' > "$D/events"
 }
