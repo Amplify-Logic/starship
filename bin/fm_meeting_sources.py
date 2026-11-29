@@ -503,10 +503,12 @@ class Anarlog(Source):
         if not database or not os.path.isfile(database):
             raise Unreachable("Anarlog's database could not be found on this Mac")
         try:
-            con = sqlite3.connect(f"file:{urllib.request.pathname2url(database)}?mode=ro", uri=True, timeout=5)
+            con = sqlite3.connect(f"file:{urllib.request.pathname2url(database)}?mode=ro", uri=True, timeout=5,
+                                  isolation_level=None)
         except sqlite3.Error as error:
             raise Unreachable(f"Anarlog's database cannot be opened read-only ({error})")
         try:
+            con.execute("BEGIN")
             return self._live_call(con)
         except sqlite3.Error as error:
             if "no such table" in str(error) or "no such column" in str(error):

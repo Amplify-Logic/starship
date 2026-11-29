@@ -1288,6 +1288,50 @@ test_live_starts_from_words_anarlog_already_compacted() {
   pass "fm-meetings: live starts from the words Anarlog compacted mid-call, then applies its updates"
 }
 
+# A compaction Anarlog commits while live is reading must not drop words: the
+# reader holds one snapshot, so it sees the call either before the compaction
+# (the updates) or after it (the folded words), never neither.
+test_live_reads_one_snapshot_while_anarlog_compacts() {
+  local home out
+  home=$(new_home live-snapshot)
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" '{"deltas":[{"seq":0,"words":[["w1","Build",0,0],["w2"," the shed.",1,0]]}]}'
+  out=$(env FAKE_ANARLOG_DIR="$home/anarlog" FM_MEETINGS_ANARLOG="$FAKES/anarlog" python3 - "$ROOT/bin" "$home" "$home/anarlog/app.db" <<'PY' 2>&1
+import json, sqlite3, sys
+sys.path.insert(0, sys.argv[1])
+import fm_meeting_sources as sources
+path = sys.argv[3]
+writer = sqlite3.connect(path)
+writer.execute("PRAGMA journal_mode=WAL")
+writer.execute("UPDATE sessions SET title = title")
+writer.commit()
+
+def compact():
+    deltas = [json.loads(d) for (d,) in writer.execute("SELECT delta_json FROM transcript_live_deltas ORDER BY sequence")]
+    folded = [dict(w, speaker_index=None) for d in deltas for w in d["new_words"]]
+    writer.execute("UPDATE transcripts SET words_json = ? WHERE id = 't1'", (json.dumps(folded),))
+    writer.execute("DELETE FROM transcript_live_deltas")
+    writer.commit()
+
+class Reader:
+    def __init__(self, con):
+        self.con = con
+    def execute(self, sql, *args):
+        if "FROM transcript_live_deltas" in sql:
+            compact()
+        return self.con.execute(sql, *args)
+    def close(self):
+        self.con.close()
+
+connect = sqlite3.connect
+sources.sqlite3.connect = lambda *a, **k: Reader(connect(*a, **k))
+call = sources.Anarlog(sys.argv[2]).live_call()
+print(" ".join(w["text"].strip() for w in call["words"]))
+PY
+) || fail "live must read the call while Anarlog compacts it: $out"
+  assert_equals "Build the shed." "$out" "words Anarlog folds in mid-read are read once, not lost"
+  pass "fm-meetings: live reads one snapshot while Anarlog compacts the call"
+}
+
 test_layer_only_reads_anarlog_and_imports() {
   local home
   for home in "$TMP_ROOT"/*/anarlog; do
@@ -1331,4 +1375,5 @@ fm_test_run \
   test_example_config_is_accepted_and_typos_refused \
   test_live_reads_the_call_in_progress \
   test_live_starts_from_words_anarlog_already_compacted \
+  test_live_reads_one_snapshot_while_anarlog_compacts \
   test_layer_only_reads_anarlog_and_imports
