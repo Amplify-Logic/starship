@@ -2259,6 +2259,8 @@ task("shop-secs", "Wait with seconds",
      ["paused [at=%d] [key=ci]: waiting on GitHub minutes until 2026-12-01T00:00:00Z" % (now - 900),
       "resolved [key=other] [at=%d]: answered: another decision" % (now - 600)])
 task("shop-bare", "Bare pause", ["paused [at=%d]:" % (now - 600)])
+task("shop-word", "Word until", ["paused [at=%d]: waiting until the limit resets" % (now - 600)])
+task("shop-both", "Both untils", ["paused [at=%d]: holding until the limit resets until 2026-12-01T00:00Z" % (now - 600)])
 task("shop-own", "Own key resolved",
      ["paused [at=%d] [key=ci]: waiting on GitHub minutes until 2026-12-01T00:00Z" % (now - 900),
       "resolved [key=ci] [at=%d]: answered: the minutes are back" % (now - 600)])
@@ -2278,6 +2280,10 @@ PY
     "a wait dated with seconds, past another key's resolved line, does not read paused until its date with its reason"
   assert_contains "$flat" " ● Bare pause paused: waiting on something outside" \
     "a pause that gives no reason does not fall back to the generic words"
+  assert_contains "$flat" " ● Word until paused: waiting until the limit resets" \
+    "a reason that uses the word until loses words that are not its date"
+  assert_contains "$flat" " ● Both untils paused until 1 Dec: holding until the limit resets" \
+    "a dated reason that also uses the word until loses words that are not its date"
   assert_contains "$flat" " ● Own key resolved stopped, waiting on Starship" "a wait its own key resolved still reads paused"
   FM_PAUSE_UNDATED_MAX_SECS=100000 FM_FLEET_STATE_PROBE=$probe overview_cached data > "$TMP_ROOT/case$CASE/record.json" \
     || fail "--data failed"

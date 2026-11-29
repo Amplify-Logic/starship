@@ -1163,7 +1163,7 @@ def declared_wait(path: Optional[str], now: int) -> Tuple[bool, Optional[Tuple[O
         undated_max = int(undated_max) if undated_max.isdigit() and int(undated_max) else 86400
         at = event["at"] if event["at"] is not None and event["at"] <= now else mtime(path or "")
         live = at is not None and now - at <= undated_max
-    reason = re.sub(r"[\s,;:-]*\buntil \S+", "", event["text"], flags=re.I).strip(" ,;:-.")
+    reason = re.sub(r"[\s,;:-]*" + UNTIL_RE.pattern, "", event["text"], flags=re.I).strip(" ,;:-.")
     return True, ((until, clip_words(reason, 60)) if live else None)
 
 
