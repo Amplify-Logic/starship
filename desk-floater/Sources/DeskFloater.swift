@@ -1422,9 +1422,12 @@ struct ReplyMotion: Equatable {
         "motion=\(style.rawValue)\nlast=\(last.rawValue)\nstay=\(Int(stay))\n"
     }
 
-    static func load(home: String) -> ReplyMotion {
-        guard let text = try? String(contentsOfFile: path(home: home), encoding: .utf8) else { return ReplyMotion() }
-        return parse(text)
+    /// The home's own choice, read over <defaults>: the owner's add-on
+    /// defaults (FloaterLook.motionDefaults), which count only where the home
+    /// has not chosen.
+    static func load(home: String, defaults: String = "") -> ReplyMotion {
+        let text = (try? String(contentsOfFile: path(home: home), encoding: .utf8)) ?? ""
+        return parse(defaults + "\n" + text)
     }
 
     /// Keeps the setting; false when it could not be kept.
@@ -1697,6 +1700,9 @@ final class FloaterModel: ObservableObject {
     /// How the reply card moves and how long it stays (ReplyMotion), kept
     /// per home.
     @Published private(set) var motion: ReplyMotion
+    /// The owner's own look and defaults from the add-on (FloaterLook); every
+    /// view draws with FloaterLook.current, which this keeps in step.
+    @Published private(set) var look: FloaterLook
     /// The captain is looking at Starship (lookingAtStarship), so the bubble
     /// stays quiet: a new reply is not shown, and an offer waits until they
     /// look away.
@@ -1780,12 +1786,16 @@ final class FloaterModel: ObservableObject {
         offerFile = (fmHome as NSString).appendingPathComponent("state/desk-voice/offer.json")
         bubbleOn = Bubble.isOn(home: fmHome)
         quietOnStarship = Bubble.quietOnStarship(home: fmHome)
-        motion = ReplyMotion.load(home: fmHome)
+        let look = FloaterLook.load(repoRoot: repoRoot, fmHome: fmHome)
+        FloaterLook.current = look
+        self.look = look
+        motion = ReplyMotion.load(home: fmHome, defaults: look.motionDefaults)
         muteTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refreshMute()
                 self?.refreshVolume()
                 self?.refreshQuietOnStarship()
+                self?.refreshLook()
             }
         }
     }
@@ -2254,6 +2264,23 @@ final class FloaterModel: ObservableObject {
             flash(kept ? (quiet ? "Quiet on Starship" : "Shows on Starship") : "Quiet switch not kept")
         }
         checkScreen()
+    }
+
+    /// A refine can change the add-on's floater settings at any time, so the
+    /// floater follows them without a restart.
+    func refreshLook() {
+        Task.detached(priority: .utility) { [repoRoot, fmHome] in
+            let look = FloaterLook.load(repoRoot: repoRoot, fmHome: fmHome)
+            await MainActor.run {
+                guard self.look != look else { return }
+                FloaterLook.current = look
+                self.look = look
+                let motion = ReplyMotion.load(home: self.fmHome, defaults: look.motionDefaults)
+                if self.motion != motion {
+                    self.motion = motion
+                }
+            }
+        }
     }
 
     /// The web page's Settings keep the same switch, so the menu follows it.
@@ -3092,27 +3119,40 @@ struct FloaterView: View {
         })
     }
 
-    private static let paper = adaptive(
-        light: NSColor(srgbRed: 1.0, green: 0.992, blue: 0.973, alpha: 1),
-        dark: NSColor(srgbRed: 0.129, green: 0.137, blue: 0.122, alpha: 1))
-    private static let ink = adaptive(
-        light: NSColor(srgbRed: 0.137, green: 0.129, blue: 0.114, alpha: 1),
-        dark: NSColor(srgbRed: 0.922, green: 0.910, blue: 0.882, alpha: 1))
-    private static let soft = adaptive(
-        light: NSColor(srgbRed: 0.420, green: 0.400, blue: 0.361, alpha: 1),
-        dark: NSColor(srgbRed: 0.635, green: 0.616, blue: 0.573, alpha: 1))
-    private static let line = adaptive(
-        light: NSColor(srgbRed: 0.890, green: 0.867, blue: 0.816, alpha: 1),
-        dark: NSColor(srgbRed: 0.200, green: 0.208, blue: 0.184, alpha: 1))
-    private static let wash = adaptive(
-        light: NSColor(srgbRed: 0.957, green: 0.941, blue: 0.914, alpha: 1),
-        dark: NSColor(srgbRed: 0.173, green: 0.184, blue: 0.165, alpha: 1))
-    private static let blue = Color(red: 0.16, green: 0.43, blue: 0.70)
-    private static let stopRed = Color(red: 0.72, green: 0.25, blue: 0.20)
-    private static let orange = Color(red: 0.90, green: 0.50, blue: 0.10)
-    private static let warnInk = adaptive(
-        light: NSColor(srgbRed: 0.70, green: 0.36, blue: 0.05, alpha: 1),
-        dark: NSColor(srgbRed: 1.0, green: 0.72, blue: 0.35, alpha: 1))
+    /// The colour the owner's add-on sets for <key> (FloaterLook), else the
+    /// built-in one.
+    private static func look(_ key: String, light: NSColor, dark: NSColor? = nil) -> Color {
+        let own = FloaterLook.current.colors[key]
+        return adaptive(light: own?.light ?? light, dark: own?.dark ?? dark ?? light)
+    }
+
+    private static var paper: Color {
+        look("paper", light: NSColor(srgbRed: 1.0, green: 0.992, blue: 0.973, alpha: 1),
+             dark: NSColor(srgbRed: 0.129, green: 0.137, blue: 0.122, alpha: 1))
+    }
+    private static var ink: Color {
+        look("ink", light: NSColor(srgbRed: 0.137, green: 0.129, blue: 0.114, alpha: 1),
+             dark: NSColor(srgbRed: 0.922, green: 0.910, blue: 0.882, alpha: 1))
+    }
+    private static var soft: Color {
+        look("soft", light: NSColor(srgbRed: 0.420, green: 0.400, blue: 0.361, alpha: 1),
+             dark: NSColor(srgbRed: 0.635, green: 0.616, blue: 0.573, alpha: 1))
+    }
+    private static var line: Color {
+        look("line", light: NSColor(srgbRed: 0.890, green: 0.867, blue: 0.816, alpha: 1),
+             dark: NSColor(srgbRed: 0.200, green: 0.208, blue: 0.184, alpha: 1))
+    }
+    private static var wash: Color {
+        look("wash", light: NSColor(srgbRed: 0.957, green: 0.941, blue: 0.914, alpha: 1),
+             dark: NSColor(srgbRed: 0.173, green: 0.184, blue: 0.165, alpha: 1))
+    }
+    private static var blue: Color { look("accent", light: NSColor(srgbRed: 0.16, green: 0.43, blue: 0.70, alpha: 1)) }
+    private static var stopRed: Color { look("stop", light: NSColor(srgbRed: 0.72, green: 0.25, blue: 0.20, alpha: 1)) }
+    private static var orange: Color { look("alert", light: NSColor(srgbRed: 0.90, green: 0.50, blue: 0.10, alpha: 1)) }
+    private static var warnInk: Color {
+        look("warn", light: NSColor(srgbRed: 0.70, green: 0.36, blue: 0.05, alpha: 1),
+             dark: NSColor(srgbRed: 1.0, green: 0.72, blue: 0.35, alpha: 1))
+    }
 
     // MARK: the resting card
 

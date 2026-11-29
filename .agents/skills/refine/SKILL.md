@@ -30,7 +30,8 @@ That is also how the owner keeps a choice when an update brings one they do not 
 
 - **A preference or way of working**, such as how you talk to them, what to always or never do, or what to show them: the home's captain preferences, routed as `AGENTS.md` section 6 says (`data/captain.md` unless a declared memory tier owns it), after reading what is there and updating it in place.
 - **A setting that already exists**, such as a theme, a schedule, or a feature switched on or off: the home's own `config/` file for it, as [configuration](../../../docs/configuration.md) and [fork configuration](../../../docs/fork-configuration.md) describe.
-- **A change to how Starship behaves for this home**, such as a new command or skill, a step at startup, or a hook: the home's private add-on, in this repository's layout, so a skill is `.agents/skills/<name>/SKILL.md` and a hook is `hooks/<point>/<name>` (`bin/fm-addon.sh` owns the hook points).
+- **A change to how Starship behaves or looks for this home**, such as a new command or skill, a step at startup, a hook, or the desk floater's colours: the home's private add-on, in this repository's layout, always as an entry at a hook or plugin point and never as an edit to Starship's code.
+  A skill is `.agents/skills/<name>/SKILL.md`, a hook is `hooks/<point>/<name>` (`bin/fm-addon.sh` owns the hook points), and the desk floater's look and reply defaults are lines in `desk-floater/settings` ([Your own look](../../../docs/desk-floater.md#your-own-look)).
   An add-on skill with the name of an opt-in skill replaces it, and an add-on hook with the name of a built-in hook replaces that hook.
   Write it this way:
   1. Run `bin/fm-refine.sh ready`.
@@ -41,6 +42,7 @@ That is also how the owner keeps a choice when an update brings one they do not 
      When it prints `refine: kept on this machine only: <reason>`, say so in your one line; the change still works here.
   `bin/fm-refine.sh --help` owns its guards and output.
 - **A change that has no place on the owner's layer**, because it needs the shared Starship code itself and nothing above can hold it, or because `bin/fm-refine.sh ready` said why the add-on cannot take it: say so in one plain line and offer the pull request instead.
+  When the surface simply has no hook or plugin point for that kind of change, the pull request to offer adds the smallest generic one, so that this refine and every later one of its kind become add-on entries with no further code change.
   Never edit shared, tracked Starship files to land a refine.
 
 ## Sharing it as a pull request

@@ -914,6 +914,11 @@ test_floater_signs_with_a_stable_identity() {
   out=$(run_floater "$fx") || fail "rebuild launch failed: $out"
   assert_equals 2 "$(grep -c build "$fx/swift.log")" "a source change rebuilds"
   assert_grep "--sign $DEV_HASH --identifier com.firstmate.desk-floater --timestamp=none" "$fx/codesign.log" "a rebuild is signed with the same identity, so its grants carry over"
+
+  sleep 1
+  : > "$fx/root/desk-floater/Sources/FloaterLook.swift"
+  out=$(run_floater "$fx") || fail "rebuild launch after another source changed failed: $out"
+  assert_equals 3 "$(grep -c build "$fx/swift.log")" "a change to any source file rebuilds"
   pass "fm-desk-floater: every launched build is signed with one stable identity, and only the launched copy can be reopened"
 }
 
