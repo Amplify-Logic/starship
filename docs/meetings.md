@@ -15,7 +15,8 @@ The intake reads finished meetings from the sources `config/meetings` names:
 - **Anarlog** (`source = anarlog`): [Anarlog](https://anarlog.so) is a free meeting recorder for the Mac that records any meeting, in any app or in person, and writes its transcript and summary on your Mac, in its own local database.
   Anarlog labels speakers itself and transcribes with whichever engine its own settings name.
   The call recorder's transcription engine, and what it needs on this laptop, is covered in [call-companion.md](call-companion.md).
-  Starship reads it only through Anarlog's own command-line tool and never opens its database.
+  Starship reads finished meetings only through Anarlog's own command-line tool.
+  That tool sees a meeting only once it ends, so for the call being recorded right now Starship opens Anarlog's database read-only and never writes to it.
 
 `bin/fm_meeting_sources.py`'s header owns the seam a further source plugs into.
 
@@ -79,7 +80,11 @@ bin/fm-meetings.sh status              # every meeting the check is tracking, an
 bin/fm-meetings.sh intake              # take in the meetings the check announced (Starship runs this)
 bin/fm-meetings.sh intake <id>         # take one meeting in by hand, such as one that ended before arming
 bin/fm-meetings.sh recall Robin        # what was said or agreed with Robin
+bin/fm-meetings.sh live --minutes 5    # the last five minutes of the Anarlog call being recorded now
 ```
+
+During an Anarlog call you can ask the first mate to "build what we just talked about": it reads the call so far with `live` and acts on it, and the intake still takes the whole meeting in once it ends.
+`live` refuses when no recording is running, and a call that matches an exclude word is withheld rather than printed.
 
 ## Turn it off
 
@@ -95,7 +100,7 @@ Items the first mate already filed from those notes, such as backlog items or he
 
 ## Privacy
 
-The call recorder keeps its transcripts under this home's `data/calls/`, and Anarlog keeps meetings in its own local database, which this layer reads only through Anarlog's own command-line tool.
+The call recorder keeps its transcripts under this home's `data/calls/`, and Anarlog keeps meetings in its own local database, which this layer reads through Anarlog's own command-line tool, and read-only for `live` while a call is being recorded.
 Two things leave this machine.
 The intake sends the bounded meeting text to Claude under the account this home uses.
 For an Anarlog meeting that needs a speaker pass, Starship asks Anarlog to transcribe the meeting's recording again, which goes to Anarlog's transcription provider when a cloud provider is set there.

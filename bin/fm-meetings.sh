@@ -11,6 +11,8 @@
 #   fm-meetings.sh intake [<id>...]    take in every meeting the check announced, or the named ones
 #   fm-meetings.sh recall <words>...   what was said or agreed: a person, topic or title
 #   fm-meetings.sh status              every tracked meeting, and any standing problem
+#   fm-meetings.sh live [--tail <chars>|--minutes <n>|--all]
+#                                      the Anarlog call being recorded right now, as speaker turns
 #   fm-meetings.sh --help
 #
 # OPT-IN. Nothing runs until the home's private, gitignored config/meetings
@@ -24,9 +26,10 @@
 #                  from data/calls/archive/ once the end-of-call notes are in
 #                  or ten minutes after the call was archived without them
 #   anarlog        meetings recorded by Anarlog (anarlog.so), a local meeting
-#                  recorder, read only through its own command-line tool; the
-#                  one thing it is asked to add is a recording import, for the
-#                  speaker pass
+#                  recorder, read through its own command-line tool once they
+#                  end (and, for `live` only, read-only from its database while
+#                  one is recorded); the one thing it is asked to add is a
+#                  recording import, for the speaker pass
 # That module's header owns each source's rules and the seam a new source
 # plugs into.
 #
@@ -110,6 +113,18 @@
 # was deleted). With no exclude word set, saved records are answered from
 # without asking the source.
 #
+# LIVE. `live` prints the call Anarlog is recording right now, for a question
+# asked during the call such as "build what we just talked about": a header
+# line with the call's title, start and last update, then its words as
+# "speaker N: words" paragraphs, by default the newest 4000 characters
+# (--tail), or what was said in the last --minutes, or --all of it. It needs
+# `source = anarlog` but not `enabled = true`, reads Anarlog's database
+# strictly read-only (the Anarlog source owns how), files and sends nothing,
+# and exits 1 when no recording is running. A call whose title, participants,
+# notes or words so far match an exclude word prints only `the call in
+# progress is withheld: it matches an exclude word`. Once the call ends, the
+# check and intake above take it in as usual.
+#
 # DELETED CALLS. `fm-call-companion.sh delete` runs `fm-meetings.sh forget
 # call-<stamp>...` after it deletes a call, with the intake on or off; it is
 # not meant to be run on a meeting its source still holds. It removes that
@@ -166,7 +181,7 @@ MAX_LINE=400
 . "$SCRIPT_DIR/fm-check-lib.sh"
 
 usage() {
-  sed -n '6,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '6,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   printf '\nThe header of %s owns the full contract; docs/meetings.md is the operator guide.\n' "${BASH_SOURCE[0]}"
 }
 
@@ -333,7 +348,7 @@ case "${1:-}" in
   check) action_check ;;
   arm) action_arm ;;
   disarm) action_disarm ;;
-  poll|intake|recall|status|forget) core "$@" ;;
+  poll|intake|recall|status|forget|live) core "$@" ;;
   -h|--help) usage ;;
   '') die_usage "an action is required" ;;
   *) die_usage "unknown action: $1" ;;

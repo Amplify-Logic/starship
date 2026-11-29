@@ -60,8 +60,10 @@ import datetime
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import time
+import urllib.request
 
 SETTLE_SECONDS = 120          # quiet time after the last change before a meeting counts as finished
 SUMMARY_WAIT_SECONDS = 600    # how long after the end to wait for the recorder's own summary or notes
@@ -178,9 +180,11 @@ class Source:
 # --- Anarlog ------------------------------------------------------------------
 #
 # Anarlog (anarlog.so) records meetings on this Mac and keeps them in its own
-# local database. This source reads it only through Anarlog's own command-line
-# tool (`anarlog --json meetings ...`, local source) and never opens that
-# database itself. The one thing it asks Anarlog to add is a recording import,
+# local database. This source reads finished meetings only through Anarlog's
+# own command-line tool (`anarlog --json meetings ...`, local source), which
+# sees no meeting until it ends; the one exception is live_call(), below,
+# which reads the recording in progress from that database strictly read-only,
+# because the tool cannot. The one thing it asks Anarlog to add is a recording import,
 # through Anarlog's supported `meetings import` command, which needs the
 # desktop app open on the same database.
 #
@@ -472,6 +476,85 @@ class Anarlog(Source):
                 self.poll_one(records, meeting_id, record, item, problems)
             except Failure as error:
                 (known.get(meeting_id) or {})["error"] = str(error)
+
+    # -- the call in progress --
+    #
+    # While Anarlog records, it keeps the words as they arrive in its database:
+    # transcript_live_state holds one row per live transcript with its last
+    # update time, and transcript_live_deltas one row per update, in
+    # `sequence` order, whose JSON carries new_words (each with an id, text,
+    # start_ms and a speaker_index or channel), replaced_ids (words a later
+    # update rewrote) and partials (words still being heard, left out here).
+    # A recording is running while its transcripts row has no end and neither
+    # it nor its session is deleted. The database is opened with SQLite's
+    # mode=ro, never written, and found where `anarlog doctor` says it is.
+
+    def live_call(self):
+        """The newest recording still running, as a dict with title, started, updated, exclusion_text and
+        words ([{"speaker", "text", "start_ms"}] in spoken order), or None when no recording is running."""
+        database = (self.cli("doctor").get("database") or {}).get("path") or ""
+        if not database or not os.path.isfile(database):
+            raise Unreachable("Anarlog's database could not be found on this Mac")
+        try:
+            con = sqlite3.connect(f"file:{urllib.request.pathname2url(database)}?mode=ro", uri=True, timeout=5)
+        except sqlite3.Error as error:
+            raise Unreachable(f"Anarlog's database cannot be opened read-only ({error})")
+        try:
+            return self._live_call(con)
+        except sqlite3.Error as error:
+            if "no such table" in str(error) or "no such column" in str(error):
+                raise Failure(f"this Anarlog version keeps no live transcript this layer can read ({error})")
+            raise Unreachable(f"Anarlog's database cannot be read ({error})")
+        finally:
+            con.close()
+
+    @staticmethod
+    def _live_call(con):
+        row = con.execute(
+            "SELECT s.transcript_id, s.updated_at, t.session_id, t.started_at_ms FROM transcript_live_state s"
+            " JOIN transcripts t ON t.id = s.transcript_id"
+            " LEFT JOIN sessions m ON m.id = t.session_id"
+            " WHERE t.ended_at_ms IS NULL AND t.deleted_at IS NULL AND m.deleted_at IS NULL"
+            " ORDER BY s.updated_at DESC LIMIT 1").fetchone()
+        if not row:
+            return None
+        transcript_id, updated, session_id, started_ms = row
+        title = (con.execute("SELECT title FROM sessions WHERE id = ?", (session_id,)).fetchone() or [""])[0]
+        details = [value for person in con.execute(
+            "SELECT display_name, email FROM session_participants WHERE session_id = ? AND deleted_at IS NULL",
+            (session_id,)) for value in person if value]
+        notes = [body for (body,) in con.execute(
+            "SELECT body FROM session_documents WHERE session_id = ? AND deleted_at IS NULL", (session_id,)) if body]
+        words, order = {}, []
+        for (delta_json,) in con.execute(
+                "SELECT delta_json FROM transcript_live_deltas WHERE transcript_id = ? ORDER BY sequence",
+                (transcript_id,)):
+            try:
+                delta = json.loads(delta_json)
+            except ValueError:
+                continue
+            for replaced in delta.get("replaced_ids") or []:
+                words.pop(replaced, None)
+            for word in delta.get("new_words") or []:
+                word_id = word.get("id") or f"unnamed-{len(order)}"
+                if word_id not in words and word_id not in order:
+                    order.append(word_id)
+                words[word_id] = word
+        spoken = []
+        for word_id in order:
+            word = words.get(word_id)
+            if not word:
+                continue
+            speaker = word.get("speaker_index")
+            if speaker is None:
+                speaker = word.get("channel")
+            spoken.append({"speaker": "speaker " + ("?" if speaker is None else str(speaker)),
+                           "text": str(word.get("text") or ""), "start_ms": int(word.get("start_ms") or 0)})
+        title = (title or "").strip() or "Untitled meeting"
+        started = datetime.datetime.fromtimestamp(started_ms / 1000, datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ") if started_ms else ""
+        return {"title": title, "started": started, "updated": updated, "words": spoken,
+                "exclusion_text": "\n".join([title] + details + notes + [" ".join(w["text"] for w in spoken)])}
 
     # -- load --
 

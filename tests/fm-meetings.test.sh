@@ -200,6 +200,50 @@ with open(path, "w") as handle:
     json.dump(listing, handle)
 PY
 
+# live_fixture.py writes an invented Anarlog app.db holding one recording's
+# live word updates, the way Anarlog keeps them while it records: a
+# transcripts row, its session and participants, a transcript_live_state row
+# and one transcript_live_deltas row per update. Each update in "deltas" is
+# {"seq", "words": [[id, text, start_seconds, speaker]], "replaced": [ids]};
+# the rows are inserted newest first, so only the sequence gives their order.
+cat > "$FAKES/live_fixture.py" <<'PY'
+import json, os, sqlite3, sys
+path, spec = sys.argv[1], json.loads(sys.argv[2])
+if os.path.exists(path):
+    os.remove(path)
+con = sqlite3.connect(path)
+con.executescript("""
+CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL DEFAULT '',
+  deleted_at TEXT);
+CREATE TABLE session_participants (id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', deleted_at TEXT);
+CREATE TABLE session_documents (id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '', deleted_at TEXT);
+CREATE TABLE transcripts (id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '',
+  started_at_ms INTEGER NOT NULL DEFAULT 0, ended_at_ms INTEGER, deleted_at TEXT);
+CREATE TABLE transcript_live_state (transcript_id TEXT PRIMARY KEY, next_sequence INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL);
+CREATE TABLE transcript_live_deltas (id TEXT PRIMARY KEY, transcript_id TEXT NOT NULL DEFAULT '',
+  sequence INTEGER NOT NULL DEFAULT 0, delta_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT '');
+""")
+con.execute("INSERT INTO sessions VALUES ('s1', ?, '2026-01-01T10:00:00.000Z', NULL)", (spec.get("title", "Shed call"),))
+for n, person in enumerate(spec.get("participants", [])):
+    con.execute("INSERT INTO session_participants VALUES (?, 's1', ?, ?, NULL)", (f"p{n}", person[0], person[1]))
+con.execute("INSERT INTO session_documents VALUES ('d1', 's1', ?, NULL)", (json.dumps({"text": spec.get("note", "")}),))
+con.execute("INSERT INTO transcripts VALUES ('t1', 's1', 'live_capture', 1767261600000, ?, NULL)",
+            (1767263400000 if spec.get("ended") else None,))
+deltas = spec.get("deltas", [])
+con.execute("INSERT INTO transcript_live_state VALUES ('t1', ?, ?)", (len(deltas), spec.get("updated", "2026-01-01T10:05:00.000Z")))
+for delta in sorted(deltas, key=lambda d: -d["seq"]):
+    words = [{"id": w[0], "text": w[1], "start_ms": int(w[2] * 1000), "end_ms": int(w[2] * 1000) + 300,
+              "channel": w[3], "state": "final", "speaker_index": w[3]} for w in delta.get("words", [])]
+    con.execute("INSERT INTO transcript_live_deltas VALUES (?, 't1', ?, ?, '')",
+                (f"d{delta['seq']}", delta["seq"], json.dumps({"new_words": words, "replaced_ids": delta.get("replaced", []),
+                                                               "partials": [{"text": " half-heard"}]})))
+con.commit()
+con.close()
+PY
+
 # new_home <name> [<config lines>]: a scratch home opted in to the Anarlog
 # source, with its own fake Anarlog data and recorders.
 new_home() {
@@ -1135,6 +1179,59 @@ test_example_config_is_accepted_and_typos_refused() {
   pass "fm-meetings: the example config is accepted and a typo is refused"
 }
 
+test_live_reads_the_call_in_progress() {
+  local home out rc=0 before calls
+  home=$(new_home live)
+  local deltas='[{"seq":0,"words":[["w1","Let us",0,0],["w2"," build",1,0],["w3"," the shad",2,0]]},
+    {"seq":1,"replaced":["w3"],"words":[["w3b"," the shed",2,0],["w4","today.",3,0]]},
+    {"seq":2,"words":[["w5"," Sounds",100,1],["w6"," good.",101,1]]},
+    {"seq":3,"words":[["w7"," Firstmate,",130,0],["w8"," build what we just talked about.",131,0]]}]'
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" "{\"deltas\":$deltas}"
+  before=$(cksum < "$home/anarlog/app.db")
+  out=$(run "$home" 0 live 2>&1) || fail "live must read a running recording: $out"
+  assert_contains "$out" "(live transcript of Shed call, started 2026-01-01T10:00:00Z, last update 2026-01-01T10:05:00.000Z, 8 words" "live names the call, its start, its last update and how many words it holds"
+  assert_contains "$out" "speaker 0: Let us build the shed today." "the words are rebuilt in sequence order, the replaced word swapped and a word without its leading space spaced apart"
+  assert_not_contains "$out" "shad" "a replaced word is gone"
+  assert_not_contains "$out" "half-heard" "words still being heard are left out"
+  assert_contains "$out" "speaker 1: Sounds good." "each speaker turn is its own paragraph"
+  assert_contains "$out" "speaker 0: Firstmate, build what we just talked about." "the newest turn is shown"
+  out=$(run "$home" 0 live --tail 50)
+  assert_contains "$out" "build what we just talked about." "--tail keeps the newest text"
+  assert_not_contains "$out" "Let us" "--tail drops older text"
+  out=$(run "$home" 0 live --minutes 1)
+  assert_contains "$out" "Sounds good." "--minutes keeps what was said in the last minutes"
+  assert_not_contains "$out" "Let us" "--minutes drops what was said before them"
+  out=$(run "$home" 0 live --all)
+  assert_contains "$out" "Let us build the shed today." "--all prints the whole call"
+  assert_equals "$before" "$(cksum < "$home/anarlog/app.db")" "the live read leaves Anarlog's database untouched"
+  calls=$(grep -v -E '^(--json )?doctor$' "$home/anarlog/calls.log" || true)
+  assert_equals "" "$calls" "the live read asks Anarlog's tool only where its database is"
+
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" "{\"ended\":true,\"deltas\":$deltas}"
+  rc=0
+  out=$(run "$home" 0 live 2>&1) || rc=$?
+  expect_code 1 "$rc" "live refuses when the newest recording has ended"
+  assert_contains "$out" "no recording is running in Anarlog" "and says no recording is running"
+  assert_not_contains "$out" "shed" "and prints none of the ended call"
+
+  printf 'exclude_word = Acme\n' >> "$home/config/meetings"
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" "{\"participants\":[[\"Sam\",\"sam@acme.test\"]],\"deltas\":$deltas}"
+  rc=0
+  out=$(run "$home" 0 live 2>&1) || rc=$?
+  expect_code 0 "$rc" "an excluded call in progress is not an error"
+  assert_equals "the call in progress is withheld: it matches an exclude word" "$out" "an excluded call is withheld with one line and nothing of it is printed"
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" "{\"deltas\":[{\"seq\":0,\"words\":[[\"a\",\"The ACME launch\",0,1]]}]}"
+  out=$(run "$home" 0 live --tail 3)
+  assert_equals "the call in progress is withheld: it matches an exclude word" "$out" "an exclude word anywhere in the call withholds it, even outside the tail"
+
+  printf 'enabled = true\nsource = call-recorder\n' > "$home/config/meetings"
+  rc=0
+  out=$(run "$home" 0 live 2>&1) || rc=$?
+  expect_code 1 "$rc" "live refuses when the home does not read Anarlog"
+  assert_contains "$out" "source = anarlog" "and says how to turn the Anarlog source on"
+  pass "fm-meetings: live reads the Anarlog call in progress, read-only, and honours the exclude words"
+}
+
 test_layer_only_reads_anarlog_and_imports() {
   local home
   for home in "$TMP_ROOT"/*/anarlog; do
@@ -1176,4 +1273,5 @@ fm_test_run \
   test_deleting_a_call_removes_what_the_intake_kept \
   test_notes_land_in_the_real_inbox \
   test_example_config_is_accepted_and_typos_refused \
+  test_live_reads_the_call_in_progress \
   test_layer_only_reads_anarlog_and_imports
