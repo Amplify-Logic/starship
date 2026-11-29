@@ -1099,8 +1099,9 @@ url=
 for arg in "$@"; do case "$arg" in -*) ;; *) url=$arg ;; esac; done
 printf 'curl %s\n' "$url" >> "$FAKE_CALLS"
 printf 'echo installed from %s\n' "$url"
-# The installer leaves a treehouse with lease support, as the real one does.
-printf '#!/usr/bin/env bash\n[ "${1:-}" = --version ] && echo "treehouse version v0.4.2 (fake)"\n[ "${1:-} ${2:-}" = "get --help" ] && echo "Usage: treehouse get [--lease]"\nexit 0\n' > "$(dirname "$0")/treehouse"
+# The installer leaves a current treehouse (at or above bin/fm-bootstrap.sh's
+# TREEHOUSE_MIN) with lease and root support, as the real one does.
+printf '#!/usr/bin/env bash\n[ "${1:-}" = --version ] && echo "treehouse version v3.1.8 (fake)"\n[ "${1:-} ${2:-}" = "get --help" ] && echo "Usage: treehouse get [--lease] [--lease-holder <holder>] [--root <dir>]"\nexit 0\n' > "$(dirname "$0")/treehouse"
 chmod +x "$(dirname "$0")/treehouse"
 SH
   # npm installs the named tool the way a real install would, so the
@@ -1149,8 +1150,8 @@ SH
   fm_fake_version_tool "$fakebin" gh-axi FM_FAKE_GH_AXI_VERSION 0.1.29
   cat > "$fakebin/treehouse" <<'SH'
 #!/usr/bin/env bash
-[ "${1:-}" = --version ] && { echo "treehouse version v0.4.2 (fake)"; exit 0; }
-[ "${1:-} ${2:-}" = "get --help" ] && echo "Usage: treehouse get [--lease]"
+[ "${1:-}" = --version ] && { echo "treehouse version v3.1.8 (fake)"; exit 0; }
+[ "${1:-} ${2:-}" = "get --help" ] && echo "Usage: treehouse get [--lease] [--lease-holder <holder>] [--root <dir>]"
 exit 0
 SH
   cat > "$fakebin/no-mistakes" <<'SH'
