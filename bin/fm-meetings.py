@@ -20,7 +20,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fm_meeting_sources import KIND_TEXT, SOURCES, Failure, Missing, Unreachable, meeting_text, notice, now  # noqa: E402
+from fm_meeting_sources import KIND_TEXT, SOURCES, Failure, Missing, Unreachable, iso_epoch, meeting_text, notice, now  # noqa: E402
 
 TAKING_STALE_SECONDS = 1800   # an intake that never finished frees its meeting after this long
 REANNOUNCE_SECONDS = 43200    # a meeting still waiting for intake is announced again after this long
@@ -766,6 +766,60 @@ def cmd_status(home, _args):
     return 0
 
 
+LIVE_TAIL_CHARS = 4000
+LIVE_STALE_SECONDS = 300
+LIVE_WITHHELD = "the call in progress is withheld: it matches an exclude word"
+
+
+def live_turns(words):
+    """Speaker turns ("speaker N: words" paragraphs) from words in spoken order. A word usually carries its own
+    leading space, but the first word of each stretch Anarlog heard carries none, so words are spaced apart."""
+    turns = []
+    for word in words:
+        if turns and turns[-1][0] == word["speaker"]:
+            turns[-1][1].append(word["text"])
+        else:
+            turns.append((word["speaker"], [word["text"]]))
+    return "\n\n".join(f"{speaker}: {' '.join(' '.join(texts).split())}" for speaker, texts in turns)
+
+
+def cmd_live(home, args):
+    source = home.sources.get("anarlog")
+    if source is None:
+        raise Failure("live reads the call Anarlog is recording: add source = anarlog to config/meetings")
+    if (args.tail is not None and args.tail < 1) or (args.minutes is not None and args.minutes < 1):
+        raise Failure("live: --tail and --minutes take a whole number above zero")
+    call = source.live_call()
+    if call is None:
+        raise Failure("no recording is running in Anarlog")
+    if now() - (iso_epoch(call["updated"]) or 0) > LIVE_STALE_SECONDS:
+        raise Failure(f"no recording is running in Anarlog: its last words were captured at {call['updated']}")
+    if home.exclusion_hits(call["exclusion_text"]):
+        print(LIVE_WITHHELD)
+        return 0
+    words = call["words"]
+    if args.all:
+        shown, scope = words, "the whole call"
+    elif args.minutes:
+        cutoff = (words[-1]["start_ms"] if words else 0) - args.minutes * 60000
+        shown = [w for w in words if w["start_ms"] >= cutoff]
+        scope = f"the last {args.minutes} minute(s)"
+    else:
+        limit, used, start = args.tail or LIVE_TAIL_CHARS, 0, len(words)
+        while start > 0 and used + len(words[start - 1]["text"]) <= limit:
+            start -= 1
+            used += len(words[start]["text"])
+        if start == len(words) and words:
+            start, used = start - 1, len(words[-1]["text"])
+        shown = words[start:]
+        scope = "the whole call" if start == 0 else f"the last {used} characters"
+    started = f", started {call['started']}" if call["started"] else ""
+    print(f"(live transcript of {call['title']}{started}, last update {call['updated']}, "
+          f"{len(words)} words; showing {scope})")
+    print(live_turns(shown) if shown else "(no words yet)")
+    return 0
+
+
 def cmd_forget(home, args):
     """The step fm-call-companion.sh delete runs after deleting a call: keep only a deleted mark for the call, so
     neither the check nor an intake still reading it brings it back, and remove its intake record and inbox notes."""
@@ -815,13 +869,19 @@ def main(argv):
     recall.add_argument("--limit", type=int, default=5)
     recall.add_argument("query", nargs="+")
     sub.add_parser("status")
+    live = sub.add_parser("live")
+    window = live.add_mutually_exclusive_group()
+    window.add_argument("--tail", type=int, metavar="CHARS")
+    window.add_argument("--minutes", type=int)
+    window.add_argument("--all", action="store_true")
     forget = sub.add_parser("forget")
     forget.add_argument("ids", nargs="+")
     args = parser.parse_args(argv)
     try:
         home = Home()
         return {"poll": cmd_poll, "baseline": cmd_baseline, "intake": cmd_intake,
-                "recall": cmd_recall, "status": cmd_status, "forget": cmd_forget}[args.command](home, args)
+                "recall": cmd_recall, "status": cmd_status, "forget": cmd_forget,
+                "live": cmd_live}[args.command](home, args)
     except Failure as error:
         print(f"fm-meetings: {error}", file=sys.stderr)
         return 1
