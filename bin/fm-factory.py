@@ -1127,22 +1127,44 @@ def status_events(path: Optional[str]) -> List[Dict[str, Any]]:
     return events
 
 
-def declared_wait(events: List[Dict[str, Any]]) -> Tuple[bool, Optional[int]]:
-    """Whether a worker's last word is a declared wait (its trailing `paused:` lines), and its `until`.
+UNTIL_RE = re.compile(r"\buntil (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z)", re.I)
 
-    The date is the latest `until <YYYY-MM-DDTHH:MMZ>` those lines record; a
-    later pause that names none, such as the worker being stopped, does not
-    clear the wait it was already in.
+
+def declared_wait(path: Optional[str], now: int) -> Tuple[bool, Optional[Tuple[Optional[int], str]]]:
+    """Whether a worker's last word is a declared wait, and, while that wait still counts, its `until` and reason.
+
+    The wait is the worker's trailing `paused:` lines, read past `resolved`
+    lines for other keys as bin/fm-classify-lib.sh's status_declared_wait_line
+    does. Its date is the latest `until <YYYY-MM-DDTHH:MM[:SS]Z>` those lines
+    record, so a later pause that names none, such as the worker being
+    stopped, does not clear the wait it was already in; its reason is that
+    line's text. It stops counting as the library's does: once that date has
+    passed, or, with none, once the latest pause is older than
+    FM_PAUSE_UNDATED_MAX_SECS.
     """
-    found, until = False, None
-    for event in reversed(events):
-        if event["verb"] != "paused":
+    pauses, resolved = [], set()
+    for event in reversed(status_events(path)):
+        if event["verb"] == "resolved":
+            resolved.add(event["key"])
+            continue
+        if event["verb"] != "paused" or event["key"] in resolved:
             break
-        found = True
-        match = re.search(r"\buntil (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)", event["text"])
-        if match and until is None:
-            until = parse_iso(match.group(1))
-    return found, until
+        pauses.append(event)
+    if not pauses:
+        return False, None
+    dated = [(until, event) for event in pauses for found in [UNTIL_RE.search(event["text"])]
+             for until in [parse_iso(found.group(1)) if found else None] if until is not None]
+    if dated:
+        until, event = dated[0]
+        live = now < until
+    else:
+        until, event = None, pauses[0]
+        undated_max = os.environ.get("FM_PAUSE_UNDATED_MAX_SECS", "")
+        undated_max = int(undated_max) if undated_max.isdigit() and int(undated_max) else 86400
+        at = event["at"] if event["at"] is not None and event["at"] <= now else mtime(path or "")
+        live = at is not None and now - at <= undated_max
+    reason = re.sub(r"[\s,;:-]*\buntil \S+", "", event["text"], flags=re.I).strip(" ,;:-.")
+    return True, ((until, clip_words(reason, 60)) if live else None)
 
 
 def busy_ts(home: str, task_id: str) -> Optional[int]:
@@ -1884,7 +1906,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
                                "started": started_at(meta), "doing": None, "doing_from": None,
                                "last_sign_of_life": None, "sign_of_life_from": None, "quiet": False,
                                "until": None, "pr": (task.get("pr") or {}).get("url"), "queue": None,
-                               "parked_until": None, "look": None, "wait": None,
+                               "parked_until": None, "look": None, "wait": None, "waits_for": None,
                                "routine": routine_kind(by_id[fid]["routine"], title),
                                "read": read_sources(home, task["id"], ((row or {}).get("hold_reason"),))}
         if task["id"] in merge_ids:
@@ -1930,7 +1952,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
             job.update(state="finished" if "PR merged" in detail else "with Starship")
         elif bucket == "paused":
             job.update(state="waiting")
-            found = re.search(r"\buntil (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)", detail)
+            found = UNTIL_RE.search(detail)
             job["until"] = parse_iso(found.group(1)) if found else None
         elif bucket == "attention":
             if state.get("state") == "failed":
@@ -1951,15 +1973,15 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
                 job["state"] = "decision for you"
         if job["state"] in ("stopped", "needs a look"):
             # What a job nothing is working on waits on, from its own records:
-            # a wait its worker declared last is an outside one, unless the
-            # worker's own question is still open, which Starship has passed
-            # to the owner; anything else waits on Starship.
-            paused, until = declared_wait(status_events(
-                ((task.get("paths") or {}).get("status_log") or {}).get("path")))
+            # a wait its worker declared last is an outside one while it still
+            # counts, unless the worker's own question is still open, which
+            # Starship has passed to the owner; anything else waits on Starship.
+            paused, outside = declared_wait(
+                ((task.get("paths") or {}).get("status_log") or {}).get("path"), now)
             if paused and bucket == "decision" and state.get("source") == "status-log":
                 job["wait"] = "you"
-            elif paused:
-                job.update(wait="outside", until=until)
+            elif outside:
+                job.update(wait="outside", until=outside[0], waits_for=outside[1] or None)
             else:
                 job["wait"] = "Starship"
         elif job["state"] == "decision for you":
@@ -3445,12 +3467,10 @@ class View:
             return "finished, Starship is reading the report", "", False
         # A job nothing is working on says what it waits on (its `wait`).
         if job["state"] in ("stopped", "needs a look") and job.get("wait") == "outside":
+            reason = job.get("waits_for") or "waiting on something outside"
             if job.get("until") and job["until"] > now:
-                return "paused until %s: waiting on something outside" % day_words(iso(job["until"])[:10]), "", False
-            if job.get("until"):
-                return "paused: waiting on something outside, due back %s" % day_words(
-                    iso(job["until"])[:10]), "", False
-            return "paused: waiting on something outside", "", False
+                return "paused until %s: %s" % (day_words(iso(job["until"])[:10]), reason), "", False
+            return "paused: %s" % reason, "", False
         if job["state"] in ("stopped", "needs a look") and job.get("wait") == "you":
             return "waiting on you", "", False
         if job["state"] == "needs a look" and job.get("look") in LOOK_WORDS:

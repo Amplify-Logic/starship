@@ -2197,11 +2197,11 @@ SH
   assert_equals "$(q "[$shop | select(.id | test(\"shop-(paint|fonts|vision|coupons|search)\$\")) | \"\(.id)=\(.wait)\"] | sort | join(\" \")")" \
     "shop-coupons=Starship shop-fonts=outside shop-paint=outside shop-search=null shop-vision=you" \
     "the record does not say what each job that is not working waits on"
-  flat=$(FM_FLEET_STATE_PROBE=$probe overview_cached python3 "$FACTORY" --plain --width 100 --factory sample-shop | tr -s ' ')
-  assert_contains "$flat" " ● Paint the cup previews paused until 17 Nov: waiting on something outside" \
-    "a job stopped on an outside wait with a date does not say it is paused until then"
-  assert_contains "$flat" " ● Larger fonts paused: waiting on something outside" \
-    "a job stopped on an outside wait with no date does not say it is paused"
+  flat=$(FM_FLEET_STATE_PROBE=$probe overview_cached python3 "$FACTORY" --plain --width 120 --factory sample-shop | tr -s ' ')
+  assert_contains "$flat" " ● Paint the cup previews paused until 17 Nov: PR open; its checks wait for the hosted checks limit" \
+    "a job stopped on an outside wait with a date does not say it is paused until then, on what its dated pause says"
+  assert_contains "$flat" " ● Larger fonts paused: worker stopped to free memory; relaunch when the checks…" \
+    "a job stopped on an outside wait with no date does not say it is paused, on what its pause says"
   assert_contains "$flat" " ● Shop vision draft waiting on you" \
     "a question the worker waits on the owner for does not say it waits on you"
   assert_contains "$flat" " ● Gift cards at checkout stopped, waiting on Starship" \
@@ -2217,6 +2217,73 @@ SH
   assert_not_contains "$(python3 "$FACTORY" --plain --width 100 | tr -s ' ')" "Starship is on" \
     "the overview still claims Starship is on work nothing is working on"
   pass "factory pane: a job that is not working says honestly what it waits on, and only work at work reads at work"
+}
+
+# A worker appends `paused:` before its own pipeline run too, so a worker that
+# died mid-run leaves one behind. A stopped job reads paused only while its
+# declared wait still counts as bin/fm-classify-lib.sh counts it: until its
+# date passes or, with none, for FM_PAUSE_UNDATED_MAX_SECS (a day by default).
+# The wait is read past a `resolved` line for another key, and its date may
+# carry seconds. The row names what the pause says it waits on.
+test_a_stopped_job_reads_paused_only_while_its_declared_wait_counts() {
+  reset_case
+  write_registry
+  write_world
+  python3 - "$HOME_FIX" "$NOW" <<'PY'
+import json, os, sys
+home, now = sys.argv[1], int(sys.argv[2])
+state, path = os.path.join(home, "state"), os.path.join(home, "snapshot.json")
+world = json.load(open(path))
+
+def task(tid, title, lines):
+    meta = os.path.join(state, tid + ".meta")
+    open(meta, "w").write("kind=ship\nmode=no-mistakes\nyolo=off\nspawn_gen=s%d.1.1\nwindow=tmux:fm-%s\n"
+                          % (now - 7200, tid))
+    status = os.path.join(state, tid + ".status")
+    open(status, "w").write("\n".join(lines) + "\n")
+    os.utime(status, (now - 3600, now - 3600))
+    world["tasks"].append({"id": tid, "kind": "ship", "project": "/projects/sample-shop",
+                           "current_state": {"state": "unknown", "source": "run-step", "detail": "run cancelled",
+                                             "raw": "state: unknown · source: run-step · run cancelled"},
+                           "paths": {"meta": {"path": meta}, "status_log": {"path": status}},
+                           "hints": {"open_decisions": []}, "pr": {"url": None}})
+    world["backlog"]["records"].append({
+        "id": tid, "title": title, "repo": "sample-shop", "state": "in_flight", "structured": True, "kind": "ship",
+        "captain_actionable": False, "hold_kind": None, "hold_bucket": None, "hold_reason": None, "hold_set": None,
+        "hold_until": None, "unresolved_blocker_ids": [], "since": "2026-11-14",
+        "completion": {"verb": None, "date": None}, "pr_url": None})
+
+task("shop-lapsed", "Lapsed wait", ["paused [at=%d]: checks wait on the limit until 2026-11-13T00:00Z" % (now - 90000)])
+task("shop-dead", "Dead mid-run", ["paused [at=%d]: running my pipeline" % (now - 90000)])
+task("shop-secs", "Wait with seconds",
+     ["paused [at=%d] [key=ci]: waiting on GitHub minutes until 2026-12-01T00:00:00Z" % (now - 900),
+      "resolved [key=other] [at=%d]: answered: another decision" % (now - 600)])
+task("shop-bare", "Bare pause", ["paused [at=%d]:" % (now - 600)])
+task("shop-own", "Own key resolved",
+     ["paused [at=%d] [key=ci]: waiting on GitHub minutes until 2026-12-01T00:00Z" % (now - 900),
+      "resolved [key=ci] [at=%d]: answered: the minutes are back" % (now - 600)])
+json.dump(world, open(path, "w"), indent=1)
+PY
+  local probe="$TMP_ROOT/case$CASE/probe" flat shop='.factories[] | select(.id == "sample-shop") | .jobs[]'
+  printf '#!/usr/bin/env bash\necho dead\n' > "$probe"
+  chmod +x "$probe"
+  FM_FLEET_STATE_PROBE=$probe overview_cached data > "$TMP_ROOT/case$CASE/record.json" || fail "--data failed"
+  assert_equals "$(q "[$shop | select(.id | test(\"shop-(lapsed|dead|secs|bare|own)\$\")) | \"\(.id)=\(.wait)\"] | sort | join(\" \")")" \
+    "shop-bare=outside shop-dead=Starship shop-lapsed=Starship shop-own=Starship shop-secs=outside" \
+    "the record counts a wait the supervisors no longer count, or drops one they still count"
+  flat=$(FM_FLEET_STATE_PROBE=$probe overview_cached python3 "$FACTORY" --plain --width 120 --factory sample-shop | tr -s ' ')
+  assert_contains "$flat" " ● Lapsed wait stopped, waiting on Starship" "a wait whose date has passed still reads paused"
+  assert_contains "$flat" " ● Dead mid-run stopped, waiting on Starship" "a day-old undated pause still reads paused"
+  assert_contains "$flat" " ● Wait with seconds paused until 1 Dec: waiting on GitHub minutes" \
+    "a wait dated with seconds, past another key's resolved line, does not read paused until its date with its reason"
+  assert_contains "$flat" " ● Bare pause paused: waiting on something outside" \
+    "a pause that gives no reason does not fall back to the generic words"
+  assert_contains "$flat" " ● Own key resolved stopped, waiting on Starship" "a wait its own key resolved still reads paused"
+  FM_PAUSE_UNDATED_MAX_SECS=100000 FM_FLEET_STATE_PROBE=$probe overview_cached data > "$TMP_ROOT/case$CASE/record.json" \
+    || fail "--data failed"
+  assert_equals "$(q "$shop | select(.id == \"shop-dead\") | .wait")" "outside" \
+    "an undated pause within FM_PAUSE_UNDATED_MAX_SECS does not read as an outside wait"
+  pass "factory pane: a stopped job reads paused only while its declared wait counts"
 }
 
 # act <json>: one action from a second screen; prints its answer.
@@ -4532,6 +4599,7 @@ fm_test_run \
   test_needs_you_is_most_pressing_first_and_the_strip_names_the_first \
   test_a_stopped_job_says_so_and_who_is_on_it \
   test_a_job_that_is_not_working_says_honestly_what_it_waits_on \
+  test_a_stopped_job_reads_paused_only_while_its_declared_wait_counts \
   test_an_action_from_a_second_screen_says_what_went_and_refuses_what_cannot \
   test_a_factory_page_shows_its_rules_size_against_the_cap \
   test_the_whole_queue_is_counted_in_sight \
