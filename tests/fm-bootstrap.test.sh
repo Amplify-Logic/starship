@@ -1759,6 +1759,9 @@ esac
 SH
   chmod +x "$fakebin/curl"
 
+  # The notice names installed versions, so this case pins the treehouse it
+  # reports instead of inheriting the fake toolchain's default.
+  local -x FM_FAKE_TREEHOUSE_VERSION="treehouse version v0.4.2 (fake)"
   skip_out=$(PATH="$fakebin:$BASE_PATH" FM_HOME="$case_dir/home" FM_ROOT_OVERRIDE="$case_dir/home" \
     FM_FAKE_TREEHOUSE_LEASE_HELP=1 FM_TEST_STACK_VERSIONS_NOTICE=1 FM_BOOTSTRAP_NETWORK=skip "$ROOT/bin/fm-bootstrap.sh")
   assert_not_contains "$skip_out" "STACK_TOOLS:" "the local half looked up stack tool releases"
