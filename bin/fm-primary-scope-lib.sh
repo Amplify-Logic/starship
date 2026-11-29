@@ -42,7 +42,10 @@ fm_harness_holder_alive() {
     return 0
   fi
   # Ownership walks never use the loose tier; only the live-holder predicate
-  # does.
+  # does. An omp daemon worker runs the omp executable, so the loose tier would
+  # claim it, but it is never a session (fm_omp_daemon_worker in
+  # bin/fm-session-lock-lib.sh), so a lock pinned to one stays reclaimable.
+  fm_omp_daemon_worker "$args" && return 1
   fm_harness_loose_args_match "$args"
 }
 

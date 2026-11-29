@@ -1,4 +1,4 @@
-# upstream_base = 427056c4181c41074ad24f051f79919330df0fa5
+# upstream_base = 30dae608a56b8bb4b5324ba0ae0d3082cab3d679
 .agents/hooks.json
 .agents/skills/afk/SKILL.md
 .agents/skills/agent-skill-trigger-index/SKILL.md
@@ -112,6 +112,7 @@
 .pi/extensions/lib/fm-calm-visibility.ts
 .pi/extensions/lib/fm-calm-working-ship-sprite.ts
 .pi/extensions/lib/fm-calm-working-ship.ts
+.pi/extensions/lib/fm-calm-working-spaceship.ts
 .pi/extensions/lib/fm-native-contract.ts
 .pi/extensions/lib/fm-operational-input.ts
 .pi/extensions/lib/fm-primary-read-repetition-policy.ts
@@ -139,6 +140,7 @@ bin/backends/t3code.sh
 bin/backends/tern.sh
 bin/backends/tmux.sh
 bin/backends/zellij.sh
+bin/fm-account-quota-lib.sh
 bin/fm-afk-contract.sh
 bin/fm-afk-launch.sh
 bin/fm-afk-return.sh
@@ -171,10 +173,12 @@ bin/fm-cd-pretool-check.sh
 bin/fm-check-lib.sh
 bin/fm-check-register.sh
 bin/fm-check-unregister.sh
+bin/fm-ci-budget-warn.sh
 bin/fm-classify-lib.sh
 bin/fm-claude-account-quota.sh
 bin/fm-claude-stop-autoarm.sh
 bin/fm-claude-trust.sh
+bin/fm-codex-account-quota.sh
 bin/fm-codex-stop-park.sh
 bin/fm-commandcode-mod.ts
 bin/fm-composer-lib.sh
@@ -273,6 +277,7 @@ bin/fm-pending-reply-lib.sh
 bin/fm-pipeline-spend.sh
 bin/fm-polytoken-lib.sh
 bin/fm-pr-check.sh
+bin/fm-pr-follow.sh
 bin/fm-pr-health.sh
 bin/fm-pr-lib.sh
 bin/fm-pr-merge.sh
@@ -485,6 +490,7 @@ docs/wedge-alarm.md
 docs/zellij-backend.md
 skills/stow/SKILL.md
 tests/assets/board-render-harness.mjs
+tests/captain-hold-helpers.sh
 tests/captures/claude-2.1.291-slash-popup/exit-typed-with-notice.ansi
 tests/captures/claude-2.1.291-slash-popup/exit-typed.ansi
 tests/captures/claude-2.1.291-slash-popup/idle.ansi
@@ -511,6 +517,7 @@ tests/fixtures.sh
 tests/fixtures/fm-claude-request-capture.py
 tests/fixtures/fm-read-repetition-live.mjs
 tests/fixtures/fm-read-repetition-sdk.mjs
+tests/fixtures/herdr-projection-fake.py
 tests/fixtures/opencode-1.18.31-cwd/opencode-1.18.31-busy-wide-abs-cwd.ansi
 tests/fixtures/opencode-1.18.31-cwd/opencode-1.18.31-idle-cwd.ansi
 tests/fixtures/opencode-1.18.31-cwd/opencode-1.18.31-idle-short-cwd.ansi
@@ -588,6 +595,7 @@ tests/fm-calm-pi-queue-retention-live-e2e.test.sh
 tests/fm-capacity-auto.test.sh
 tests/fm-capacity.test.sh
 tests/fm-captain-hold-lifecycle.test.sh
+tests/fm-captain-hold-teardown.test.sh
 tests/fm-cd-pretool-check.test.sh
 tests/fm-check-unregister.test.sh
 tests/fm-ci-workflow.test.sh
@@ -599,6 +607,7 @@ tests/fm-claude-stop-autoarm.test.sh
 tests/fm-claude-tool-exclude-live.test.sh
 tests/fm-claude-trust.test.sh
 tests/fm-cmux-claude-composer-live-e2e.test.sh
+tests/fm-codex-account-quota.test.sh
 tests/fm-codex-continuity-live-e2e.test.sh
 tests/fm-codex-hook-layer-live-e2e.test.sh
 tests/fm-codex-stop-park.test.sh
@@ -699,6 +708,7 @@ tests/fm-parent-channel-scan-exclusion.test.sh
 tests/fm-park.test.sh
 tests/fm-peek-remote.test.sh
 tests/fm-pending-reply.test.sh
+tests/fm-pi-bash-timeout.test.sh
 tests/fm-pi-branch-extension.test.sh
 tests/fm-pi-branch-live-e2e.test.sh
 tests/fm-pi-branch-responsiveness-live-e2e.test.sh
@@ -714,6 +724,8 @@ tests/fm-pipeline-spend.test.sh
 tests/fm-polytoken-harness.test.sh
 tests/fm-polytoken-signals-live-e2e.test.sh
 tests/fm-pr-check-security.test.sh
+tests/fm-pr-follow-live-e2e.test.sh
+tests/fm-pr-follow.test.sh
 tests/fm-pr-health.test.sh
 tests/fm-pr-merge.test.sh
 tests/fm-pr-reviewers.test.sh
@@ -794,6 +806,7 @@ tests/fm-spawn-herdr-lease.test.sh
 tests/fm-spawn-manual-pr-text.test.sh
 tests/fm-spawn-orca-worktree.test.sh
 tests/fm-spawn-pool-base-freshen.test.sh
+tests/fm-spawn-secondmate-pool.test.sh
 tests/fm-spawn-worktree-settle.test.sh
 tests/fm-startup-growth-check.test.sh
 tests/fm-startup-memory-budget.test.sh
@@ -818,6 +831,7 @@ tests/fm-task-inbox.test.sh
 tests/fm-tasks-axi.test.sh
 tests/fm-teardown-endpoint-safety.test.sh
 tests/fm-teardown.test.sh
+tests/fm-test-ci-timings.tsv
 tests/fm-test-fixture-cleanup.test.sh
 tests/fm-test-fixtures.test.sh
 tests/fm-test-isolation-proof.test.sh
@@ -847,10 +861,12 @@ tests/fm-wake-queue.test.sh
 tests/fm-warm-compact-herdr-live-e2e.test.sh
 tests/fm-warm-compact.test.sh
 tests/fm-watch-arm.test.sh
+tests/fm-watch-beacon-progress.test.sh
 tests/fm-watch-checkpoint.test.sh
 tests/fm-watch-inbox-meta.test.sh
 tests/fm-watch-open-decisions.test.sh
 tests/fm-watch-recovery-loop.test.sh
+tests/fm-watch-triage-busy.test.sh
 tests/fm-watch-triage-pause.test.sh
 tests/fm-watch-triage-wedge-defer.test.sh
 tests/fm-watch-triage.test.sh

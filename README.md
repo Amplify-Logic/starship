@@ -76,7 +76,7 @@ Backend-specific setup is linked in [Documentation](#documentation).
 It uses tracked Stop and StopFailure hooks for [tokenless watcher re-arm and rewake](docs/watcher-continuity.md#claude-stop-hook), including API-error turn ends, with a verified turn-end guard when launched through `bin/fm-primary.sh`.
 
 **Codex and Pi are supported alternatives.**
-Both are verified primaries with the same supervision contract: Codex uses bounded foreground checkpoints unless a home opts in to its model-free native Stop park, and Pi uses its tracked primary watcher extension, with `pi-signed` supported as Pi's distinct signed-wrapper identity.
+Both are verified primaries with the same supervision contract: Codex uses bounded foreground checkpoints unless a home opts in to its [model-free native Stop park](docs/configuration.md#codex-native-stop-park-configcodex-stop-park), and Pi uses its tracked primary watcher extension, with `pi-signed` supported as Pi's distinct signed-wrapper identity.
 Install and sign in to either, then launch the first mate with `bin/fm-primary.sh codex` or `bin/fm-primary.sh pi`, or keep Claude Code as the first mate and give workers to the other through `config/crew-harness` or your dispatch rules; [the handbook](docs/handbook.md#models-usage-and-second-mates) has the commands.
 
 Other verified primaries, each with its own notes:
@@ -135,7 +135,7 @@ FM_OMP_HARNESS=omp omp
 Start `omp` with this checkout as its working directory: it auto-discovers the tracked `.omp/extensions/*.ts` files with no trust dialog, and naming them with `-e` as well would load each twice.
 
 For Pi, approve the project trust prompt once per clone on first launch so the tracked `.pi/extensions/*.ts` files auto-load.
-The `/calm` toggle on Pi, and on Claude Code behind its default-off early-access function-hooks flag, hides supported transcript chrome, including canonically classified Firstmate operational user rows, and uses a Calm-only animated working boat during active runs while preserving all model context and session data.
+The `/calm` toggle on Pi, and on Claude Code behind its default-off early-access function-hooks flag, hides supported transcript chrome, including canonically classified Firstmate operational user rows, and uses a Calm-only animated working presentation, a boat during active runs by default or, on Pi, the ambient spaceship that `config/calm-ship` selects, while preserving all model context and session data.
 Calm changes only presentation, not the user-role delivery, ordering, authority, persistence, or exports of the operational inputs it hides.
 The preference persists for the effective Firstmate home, and toggling it off restores ordinary rendering.
 [Calm's current behavior and supported limits](docs/calm.md) are separate from its [version-scoped maintainer evidence](docs/calm-mode-feasibility.md).
