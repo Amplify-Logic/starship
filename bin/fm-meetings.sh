@@ -120,10 +120,11 @@
 # (--tail), or what was said in the last --minutes, or --all of it. It needs
 # `source = anarlog` but not `enabled = true`, reads Anarlog's database
 # strictly read-only (the Anarlog source owns how), files and sends nothing,
-# and exits 1 when no recording is running. A call whose title, participants,
-# notes or words so far match an exclude word prints only `the call in
-# progress is withheld: it matches an exclude word`. Once the call ends, the
-# check and intake above take it in as usual.
+# and exits 1 when no recording is running; a recording that has captured no
+# new words for five minutes counts as not running. A call whose title,
+# participants, notes or words so far match an exclude word prints only `the
+# call in progress is withheld: it matches an exclude word`. Once the call
+# ends, the check and intake above take it in as usual.
 #
 # DELETED CALLS. `fm-call-companion.sh delete` runs `fm-meetings.sh forget
 # call-<stamp>...` after it deletes a call, with the intake on or off; it is

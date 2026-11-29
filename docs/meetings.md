@@ -84,7 +84,7 @@ bin/fm-meetings.sh live --minutes 5    # the last five minutes of the Anarlog ca
 ```
 
 During an Anarlog call you can ask the first mate to "build what we just talked about": it reads the call so far with `live` and acts on it, and the intake still takes the whole meeting in once it ends.
-`live` refuses when no recording is running, and a call that matches an exclude word is withheld rather than printed.
+`live` refuses when no recording is running, and a recording that has captured no new words for five minutes counts as not running; a call that matches an exclude word is withheld rather than printed.
 
 ## Turn it off
 
