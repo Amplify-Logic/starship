@@ -489,7 +489,9 @@ class Anarlog(Source):
     # it nor its session is deleted. Mid-call, Anarlog compacts the words it has
     # so far into the transcripts row's words_json and clears the updates
     # already folded in, so the words start from words_json and the remaining
-    # updates apply on top, each word id kept once. The database is opened
+    # updates apply on top, each word id kept once. Every read runs inside one
+    # read transaction, so a compaction committing between two reads cannot
+    # drop words from both. The database is opened
     # with SQLite's mode=ro, never written, and found where `anarlog doctor`
     # says it is. The live-state row and its updates vanish for a moment while
     # Anarlog compacts, so without one the newest unended transcripts row is
