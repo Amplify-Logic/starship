@@ -2029,15 +2029,87 @@ test_the_top_bar_folds_down_to_control_centre() {
   bar=$(sed -n '/<header class="top"/,/<\/header>/p' <<<"$page")
   assert_contains "$bar" 'id="barBtn"' "the switch sits in the top bar itself"
   assert_contains "$bar" 'id="gear"' "Settings stays in the bar"
-  # The Starship mark stays at the top left however the bar is folded: no rule
-  # for the folded bar may hide it.
-  local folded
-  folded=$(tr '\n' ' ' <<<"$page" | tr '}' '\n' | grep -F '[data-bar="min"]' | grep -F 'display:none' || true)
-  [[ -n "$folded" ]] || fail "the folded bar hides nothing: $page"
   assert_contains "$bar" '<div class="brand"><span>Starship</span></div>' "the Starship mark sits in the top bar"
-  if grep -qE '\[data-bar="min"\][^,{]*\.brand' <<<"$folded"; then
-    fail "the folded top bar hides the Starship mark: $folded"
-  fi
+  # The Starship mark stays at the top left however the bar is folded. Every
+  # display:none rule in the served stylesheet is matched, selector by
+  # selector, against the page's own top bar with the bar folded.
+  printf '%s' "$page" > "$home/page.html"
+  cat > "$home/fold.js" <<'JS'
+const html = require('fs').readFileSync(process.argv[2], 'utf8');
+const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+const rules = [];
+(function walk(text) {
+  let i = 0;
+  while (i < text.length) {
+    const open = text.indexOf('{', i);
+    if (open < 0) break;
+    const head = text.slice(i, open).trim();
+    let depth = 1, j = open + 1;
+    for (; j < text.length && depth; j++) depth += text[j] === '{' ? 1 : text[j] === '}' ? -1 : 0;
+    const body = text.slice(open + 1, j - 1);
+    if (head.startsWith('@media') || head.startsWith('@supports')) walk(body);
+    else if (!head.startsWith('@')) rules.push({ head, body });
+    i = j;
+  }
+})(css);
+const split = s => { const out = []; let d = 0, q = '', cur = '';
+  for (const c of s) { if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") q = c;
+    else if (c === '(' || c === '[') d++; else if (c === ')' || c === ']') d--;
+    else if (c === ',' && !d) { out.push(cur.trim()); cur = ''; continue; } cur += c; }
+  if (cur.trim()) out.push(cur.trim()); return out; };
+const el = (tag, attrs, parent, kids) => { const e = { tag, attrs, parent, kids: [] };
+  if (parent) parent.kids.push(e); (kids || []).forEach(k => k(e)); return e; };
+const STATES = ['hover', 'focus', 'focus-visible', 'focus-within', 'active', 'disabled', 'checked', 'empty', 'placeholder-shown', 'visited', 'target'];
+function compound(e, c) {
+  const re = /(\*|[a-zA-Z][\w-]*)|\.([\w-]+)|#([\w-]+)|\[\s*([\w-]+)\s*(?:([~|^$*]?=)\s*("[^"]*"|'[^']*'|[^\]\s]+)\s*)?\]|::?([\w-]+)(\((?:[^()]|\([^()]*\))*\))?/y;
+  let m, ok = true;
+  while (re.lastIndex < c.length && (m = re.exec(c))) {
+    const [all, tag, cls, id, an, op, av, ps, arg] = m;
+    if (tag) ok = ok && (tag === '*' || tag.toLowerCase() === e.tag);
+    else if (cls) ok = ok && (e.attrs.class || '').split(/\s+/).includes(cls);
+    else if (id) ok = ok && e.attrs.id === id;
+    else if (an) { const v = e.attrs[an], want = av && av.replace(/^["']|["']$/g, '');
+      ok = ok && v !== undefined && (!op || (op === '=' ? v === want : op === '~=' ? v.split(/\s+/).includes(want)
+        : op === '^=' ? v.startsWith(want) : op === '$=' ? v.endsWith(want) : op === '*=' ? v.includes(want) : v === want || v.startsWith(want + '-'))); }
+    else if (all.startsWith('::') || ['before', 'after'].includes(ps)) ok = false;
+    else if (ps === 'not') ok = ok && !split(arg.slice(1, -1)).some(s => matches(e, s));
+    else if (ps === 'is' || ps === 'where') ok = ok && split(arg.slice(1, -1)).some(s => matches(e, s));
+    else if (ps === 'root') ok = ok && !e.parent;
+    else if (ps === 'first-child') ok = ok && !!e.parent && e.parent.kids[0] === e;
+    else if (ps === 'last-child') ok = ok && !!e.parent && e.parent.kids[e.parent.kids.length - 1] === e;
+    else if (STATES.includes(ps)) ok = false;
+    else throw new Error('no matcher for :' + ps + ' in ' + c);
+  }
+  if (re.lastIndex !== c.length) throw new Error('cannot read selector part ' + JSON.stringify(c));
+  return ok;
+}
+function matches(e, sel) {
+  const parts = sel.replace(/\s*([>+~])\s*/g, ' $1 ').trim().split(/\s+/);
+  const at = (e, k) => { if (!e || !compound(e, parts[k])) return false; if (k === 0) return true;
+    const comb = parts[k - 1], next = ['>', '+', '~'].includes(comb) ? k - 2 : k - 1;
+    if (comb === '>') return at(e.parent, next);
+    if (comb === '+' || comb === '~') { const sib = e.parent ? e.parent.kids : []; const i = sib.indexOf(e);
+      return comb === '+' ? at(sib[i - 1], next) : sib.slice(0, i).some(s => at(s, next)); }
+    for (let a = e.parent; a; a = a.parent) if (at(a, next)) return true; return false; };
+  return at(e, parts.length - 1);
+}
+const page = bar => { const root = el('html', { 'data-bar': bar }); const body = el('body', {}, root);
+  el('svg', {}, body); const app = el('div', { class: 'app' }, body);
+  const top = el('header', { class: 'top', id: 'top' }, app);
+  const brand = el('div', { class: 'brand' }, top); el('svg', {}, brand); const name = el('span', {}, brand);
+  const tabs = el('nav', { class: 'tabs', id: 'tabs', role: 'tablist' }, top);
+  el('button', { class: 'tab', 'data-id': 'home' }, tabs); const project = el('button', { class: 'tab', 'data-id': 'proj' }, tabs);
+  return { brand, name, project }; };
+const hidden = e => rules.filter(r => /display\s*:\s*none/.test(r.body)).flatMap(r => split(r.head)).filter(s => matches(e, s));
+const full = page('full'), min = page('min');
+console.log('a project tab, folded: ' + (hidden(min.project).length ? 'hidden' : 'shown'));
+console.log('a project tab, whole: ' + (hidden(full.project).length ? 'hidden' : 'shown'));
+console.log('the Starship mark, folded: ' + (hidden(min.brand).concat(hidden(min.name)).join(' | ') || 'shown'));
+JS
+  out=$(node "$home/fold.js" "$home/page.html") || fail "the stylesheet check did not run: $out"
+  assert_equals "$out" 'a project tab, folded: hidden
+a project tab, whole: shown
+the Starship mark, folded: shown' "the folded bar hides the project tabs but keeps the Starship mark"
   curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/settings.js" > "$home/settings.js"
   out=$(node - "$home/settings.js" <<'JS'
 const S = require(process.argv[2]);

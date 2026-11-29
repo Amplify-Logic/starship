@@ -5452,7 +5452,7 @@ function drawSettings(){
 /* The top bar's own switch: fold it down to Control Centre, or show it all again. */
 function drawBar(){const min=settings.bar==='min',b=$('barBtn');
   b.textContent=min?'Show all':'Hide all';b.setAttribute('aria-pressed',String(min));
-  b.title=min?'Show the projects and everything waiting on you again':'Keep only Control Centre in this bar, for a calmer page';}
+  b.title=min?'Show the projects and everything waiting on you again':'Keep only Starship and Control Centre in this bar, for a calmer page';}
 function changeAll(values){
   settings=put(FS.save(storage,Object.assign({},settings,values)));drawSettings();autosize();
   homeDivider.label();
