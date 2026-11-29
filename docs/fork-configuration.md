@@ -294,6 +294,8 @@ An add-on keeps this repository's layout, so a tool moves between the two by mov
 Personal tools that serve one home only, such as glasses tools or device configuration staging, live in that home's own add-on rather than here.
 The add-on is never registered automatically: rebuilding the project registry from the clones under `projects/` skips the checkout `bin/fm-addon.sh root` names.
 Register the add-on as an ordinary project when workers should change it; that is how an owner builds their own changes into it, and first setup may register a new owner's add-on this way.
+An owner can also say `Refine: <what>`, and the first mate makes that change on the owner's own layer at once, in the add-on when it changes how the home works, and offers to share it as a pull request only afterwards ([`refine`](../.agents/skills/refine/SKILL.md)).
+`bin/fm-refine.sh` owns the guards on that write: the add-on must be the owner's own, on its default branch and clean, and the change lands as one commit saved to the add-on's own origin, so the next update keeps it.
 The add-on is home-local and is not inherited by secondmate homes, though its `leak-words` list reaches them inside the inherited word list.
 `bin/fm-addon.sh` owns the configuration, the hook points and their contract, and the install.
 

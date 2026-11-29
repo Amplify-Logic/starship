@@ -632,6 +632,38 @@ test_addon_that_cannot_advance_is_reported_and_left() {
   pass "T14 an add-on that cannot advance is reported and left as it is, and no add-on prints nothing"
 }
 
+# An owner's refine (bin/fm-refine.sh) lands on the owner's own layer: a
+# behavior change as a commit in the add-on, a preference in data/captain.md.
+# An update that moves both the shared code and the add-on keeps both.
+test_refine_on_the_owners_layer_survives_an_update() {
+  local w out refined
+  w=$(new_world t14b)
+  new_addon "$w"
+  printf '# Captain\n- Keep my way.\n' > "$w/home/data/captain.md"
+  out=$(FM_ROOT_OVERRIDE="$w/main" FM_HOME="$w/home" "$ROOT/bin/fm-refine.sh" ready 2>&1) \
+    || fail "the add-on must take a refine: $out"
+  mkdir -p "$w/addon/.agents/skills/my-way"
+  printf 'my way\n' > "$w/addon/.agents/skills/my-way/SKILL.md"
+  out=$(FM_ROOT_OVERRIDE="$w/main" FM_HOME="$w/home" "$ROOT/bin/fm-refine.sh" land "keep my way" 2>&1) \
+    || fail "the refine must land: $out"
+  assert_contains "$out" "refine: saved to the add-on's origin" "the refine must be saved to the add-on's origin"
+  refined=$(git -C "$w/addon" rev-parse HEAD)
+
+  bump_origin "$w" instr
+  git -C "$w/addon-seed" pull -q --ff-only origin main
+  bump_addon "$w"
+  out=$(run_update "$w")
+
+  assert_contains "$out" "firstmate: updated " "the shared code must move"
+  assert_contains "$out" "add-on: updated " "the add-on must fast-forward over the refine"
+  assert_equals "my way" "$(cat "$w/addon/.agents/skills/my-way/SKILL.md")" "the refined skill must survive the update"
+  git -C "$w/addon" merge-base --is-ancestor "$refined" HEAD \
+    || fail "the refine commit must stay in the add-on's history"
+  assert_equals "$(printf '# Captain\n- Keep my way.')" "$(cat "$w/home/data/captain.md")" \
+    "the owner's preferences must survive the update"
+  pass "T14b a refine on the owner's layer survives an update of the shared code and the add-on"
+}
+
 # remote_world <world> <update reply>: give the world one live remote
 # secondmate sm1 on remote-mac, reached through a fake ssh whose remote
 # `fm-remote-secondmate-control.sh update` runs <update reply> as bash, and
@@ -1277,6 +1309,7 @@ test_unsafe_secondmate_home_skipped_before_git_update
 test_primary_update_rebinds_local_watch
 test_addon_fast_forwards_with_the_update
 test_addon_that_cannot_advance_is_reported_and_left
+test_refine_on_the_owners_layer_survives_an_update
 test_remote_addon_line_is_relayed
 test_remote_failure_after_addon_line_names_its_error
 test_default_channel_follows_main_past_releases
