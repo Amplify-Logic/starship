@@ -180,6 +180,30 @@ Each value below was observed live with a Stop hook that only recorded its stdin
 
 `tests/fm-agy-primary.test.sh` pins the hook's verdict for each reason, and the live guard below drives the error end through the real hook.
 
+### Owner input while the Stop hook parks (agy 1.5.19, 2026-11-28, macOS arm64)
+
+Observed live with the host's signed-in agy in its interactive TUI on a private tmux session, in scratch workspaces outside every firstmate home.
+A Stop hook that only recorded its stdin and slept 180 seconds held a message typed behind it under `"queuedMessages": "send-immediately"`: the composer showed `Sending to agent...` and `Press up to edit queued messages`, the hook received no signal and ran its full 180 seconds, and only then did agy run the message's turn and the next Stop hook.
+So Send Immediately does not break the park.
+agy's own changelog (`strings` of the binary) says the same: the setting's message "joins the current turn and the agent reads it after its current step".
+While held, the message was on disk in two places: an empty `<artifactDirectoryPath>/.system_generated/messages/undelivered/<id>` beside `messages/<id>.json` (`"sender":"user"`), and a line in `~/.gemini/antigravity-cli/history.jsonl` carrying the payload's `conversationId` and a millisecond `timestamp`; on delivery agy removed the `undelivered/` entry, marked the id in `messages/read.json`, and wrote a `USER_EXPLICIT` `USER_INPUT` step to `.system_generated/logs/transcript.jsonl` whose `created_at` has whole seconds.
+A message queued with `alt+m` (the opposite of the setting, so `Queue`) reached only the history file, both during the park and when typed during a turn that then ended into the park; slash commands are history lines with `"type":"slash_command"`.
+A background command's completion notice landed in `undelivered/` too (`"sender":"<conversationId>/task-<n>"`) and was held the same way; it is not the owner's message, so the park now keeps waiting beside one.
+With `bin/fm-turnend-guard-agy.sh` parked on a long-running arm in a scratch first mate home, each of a Send Immediately message, a Queue message typed during the park, and a Queue message typed before the turn ended ended the park with `{}` within about three seconds; agy answered each one, and the following turn end parked again.
+In real conversations the transcript step's `content` wraps the prompt's text in a `<USER_REQUEST>` block, the launch prompt has no history line, and the original trial's two queued prompts were delivered as one merged prompt with its own history line, so the hook pairs history prompts with delivered inputs by text, then by time for a text agy rewrote, and treats a prompt older than a delivered one as settled.
+The Queue-mode runs above predate the hook's current answer to a history-only signal: it now ends the park with a brief `[owner-input]` `{"decision":"continue"}` instead of `{}`, so that a prompt withdrawn unsent cannot leave an idle first mate with no park. Whether agy delivers a queued prompt into a turn that a Stop hook's continue starts is not yet checked live.
+
+`tests/fm-agy-primary.test.sh` pins the yield against agy-shaped fixtures, and the live guard drives both settings through the real hook on a real watcher.
+The output below came from the earlier hook, which answered a Queue-mode signal with `{}`; it does not cover the current `[owner-input]` continue under `queue`, and running `tests/fm-agy-park-input-live-e2e.test.sh` again under `queue` would settle that:
+
+```
+FM_AGY_PARK_INPUT_LIVE=1 FM_AGY_LIVE_MODEL=gemini-3.8-flash-low bin/fm-test-run.sh tests/fm-agy-park-input-live-e2e.test.sh
+ok - agy park live (1.5.19): under send-immediately the park yields and the message typed behind it is answered
+ok - agy park live (1.5.19): under send-immediately the next turn end parks again, so supervision stays armed
+ok - agy park live (1.5.19): under queue the park yields and the message typed behind it is answered
+ok - agy park live (1.5.19): under queue the next turn end parks again, so supervision stays armed
+```
+
 ## Plain-language reply check
 
 Verified on 2026-11-28 with agy 1.5.18 on macOS, signed in, in throwaway workspaces only.
@@ -217,4 +241,5 @@ bin/fm-test-run.sh tests/fm-agy-harness.test.sh
 FM_AGY_SIGNALS_LIVE=1 bin/fm-test-run.sh tests/fm-agy-signals-live-e2e.test.sh
 FM_AGY_PRIMARY_LIVE=1 bin/fm-test-run.sh tests/fm-agy-primary-live-e2e.test.sh
 FM_AGY_PLAIN_LANGUAGE_LIVE=1 bin/fm-test-run.sh tests/fm-agy-plain-language-live-e2e.test.sh
+FM_AGY_PARK_INPUT_LIVE=1 bin/fm-test-run.sh tests/fm-agy-park-input-live-e2e.test.sh
 ```

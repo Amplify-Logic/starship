@@ -19,7 +19,9 @@ When this session owns supervision and away mode is not active:
    Follow-ups after error ends are spaced at least `FM_AGY_ERROR_REWAKE_COOLDOWN` seconds (default 300) apart, so a provider outage cannot loop hot; a held follow-up is delayed, never dropped.
    An Esc interrupt runs no Stop hook, so supervision stays down after one until the next turn ends.
 5. The captain keeps control while the hook is parked.
-   A message sent while parked supersedes the older park through `state/.agy-park-owner`, making the older park stand down cleanly with `{}` without emitting duplicate wakes.
+   agy holds a message sent while parked until the hook returns, so the park notices it waiting and stands down; agy then delivers it, and the next turn end parks again.
+   A Send Immediately message ends the park with `{}`. A Queue-mode prompt, seen only in agy's prompt history, may have been withdrawn unsent, so it ends the park with a brief `[owner-input]` continue instead: answer the captain's message if one arrives in that turn, and otherwise end the turn at once without a reply, so its own Stop parks again.
+   A newer Stop hook supersedes an older park through `state/.agy-park-owner`, making the older park stand down cleanly with `{}` without emitting duplicate wakes.
 6. On a `turn-end-guard` follow-up, the park could not establish a live cycle.
    Inspect the watcher startup path rather than turning the notice into a repeating manual-arm loop; `bin/fm-turnend-guard.sh --agy` enforces a bounded 3-block repair nag before failing open with `{}`.
 7. Treat `watcher: started ...` and `watcher: attached ...` inside park output as proof that one live cycle exists.
