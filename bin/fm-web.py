@@ -5451,7 +5451,7 @@ function drawSettings(){
 }
 /* The top bar's own switch: fold it down to Control Centre, or show it all again. */
 function drawBar(){const min=settings.bar==='min',b=$('barBtn');
-  b.textContent=min?'Show all':'Hide all';b.setAttribute('aria-pressed',String(min));
+  b.textContent=min?'Show':'Hide';b.setAttribute('aria-pressed',String(min));
   b.title=min?'Show the projects and everything waiting on you again':'Keep only Starship and Control Centre in this bar, for a calmer page';}
 function changeAll(values){
   settings=put(FS.save(storage,Object.assign({},settings,values)));drawSettings();autosize();
@@ -5638,7 +5638,7 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 <div class="brand"><span>Starship</span></div>
 <nav class="tabs" id="tabs" role="tablist" aria-label="Projects"></nav>
 <div class="band" id="band"><span class="band-note">reading the crew</span></div>
-<div class="tools"><button class="qbtn" id="barBtn" type="button" aria-pressed="false">Hide all</button>
+<div class="tools"><button class="qbtn" id="barBtn" type="button" aria-pressed="false">Hide</button>
 {weekly_link}<button class="qbtn" id="keysBtn" type="button" aria-expanded="false" aria-controls="keysSheet" aria-label="Keyboard keys" title="Keyboard keys (?)">?</button>
 <button class="gear" id="gear" type="button" aria-expanded="false" aria-controls="settings"><span>Settings</span></button></div>
 </header>

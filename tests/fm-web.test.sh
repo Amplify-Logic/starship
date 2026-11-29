@@ -2028,6 +2028,8 @@ test_the_top_bar_folds_down_to_control_centre() {
   page=$(curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/")
   bar=$(sed -n '/<header class="top"/,/<\/header>/p' <<<"$page")
   assert_contains "$bar" 'id="barBtn"' "the switch sits in the top bar itself"
+  assert_contains "$bar" 'aria-pressed="false">Hide</button>' "the open bar's switch reads Hide"
+  assert_contains "$page" "b.textContent=min?'Show':'Hide'" "the folded bar's switch reads Show, with no all"
   assert_contains "$bar" 'id="gear"' "Settings stays in the bar"
   assert_contains "$bar" '<div class="brand"><span>Starship</span></div>' "the Starship mark sits in the top bar"
   # The Starship mark stays at the top left however the bar is folded. Every
