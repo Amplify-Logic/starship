@@ -1211,10 +1211,10 @@ test_live_reads_the_call_in_progress() {
     {"seq":0,"words":[["a","One",0,0],["b"," two",1,0],["c"," three",2,0]]},
     {"seq":1,"replaced":["b"],"words":[["b2"," TWO",1,0]]},
     {"seq":2,"words":[["d"," four",20,0]]},
-    {"seq":3,"words":[["e"," Interjection.",10,1]]}]}'
+    {"seq":3,"words":[["e"," Reply.",10,1]]}]}'
   out=$(run "$home" 0 live --all)
   assert_equals "$(printf '%s\n%s\n\n%s\n\n%s' "(live transcript of Shed call, started 2026-01-01T10:00:00Z, last update 2026-10-26T07:32:20.000Z, 5 words; showing the whole call)" \
-    "speaker 0: One TWO three" "speaker 1: Interjection." "speaker 0: four")" "$out" \
+    "speaker 0: One TWO three" "speaker 1: Reply." "speaker 0: four")" "$out" \
     "words follow the time they were spoken, not the order their updates arrived"
 
   python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" '{"deltas":[{"seq":0,"words":[["a"," short",0,0],["b"," supercalifragilisticexpialidociously-long-word",1,0]]}]}'
