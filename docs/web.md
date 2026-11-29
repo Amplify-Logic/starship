@@ -25,7 +25,7 @@ In a narrow window Control Centre gets a switch between Firstmate and Factories,
 
 ### A calmer header
 
-The **Hide all** button in the header folds it down for a calmer page: only Control Centre stays, with Settings and a **Show all** button that brings everything back as it was.
+The **Hide all** button in the header folds it down for a calmer page: only the Starship mark and Control Centre stay, with Settings and a **Show all** button that brings everything back as it was.
 Folded down, the project tabs, the band's lamps, alert, night shift and battery, the This week button and the `?` button are hidden.
 Each browser remembers the choice, and the header starts whole.
 

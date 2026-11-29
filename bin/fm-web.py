@@ -3335,8 +3335,8 @@ kbd,.kh{font:600 .68rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.1
 .kh{margin-left:.125rem;font-weight:500}
 .btn.primary .kh{background:transparent;border-color:currentColor;color:inherit;opacity:.8}
 [data-keys="hide"] .kh,[data-keys="hide"] .keystrip{display:none!important}
-/* The top bar folded down: Control Centre, and only the switches that bring the rest back. */
-[data-bar="min"] .brand,[data-bar="min"] .band,[data-bar="min"] .tab:not([data-id="home"]),
+/* The top bar folded down: the Starship mark, Control Centre, and only the switches that bring the rest back. */
+[data-bar="min"] .band,[data-bar="min"] .tab:not([data-id="home"]),
 [data-bar="min"] .tools .qbtn:not(#barBtn){display:none!important}
 
 /* One slim header: the mark, the tabs, the lamps, the alert, the battery. */
@@ -3877,7 +3877,7 @@ SETTINGS_JS = r"""
   /* Text, and the accent, must reach this contrast on every background they
      sit on (the usual 4.5 to 1 for readable text). */
   var READABLE = 4.5;
-  /* bar: the whole top bar, or folded down ('min') to Control Centre and the switches that open it again. */
+  /* bar: the whole top bar, or folded down ('min') to the Starship mark, Control Centre and the switches that open it again. */
   var DEFAULTS = { text: 2, style: 'calm', theme: 'auto', motion: 'auto', keys: 'show', bar: 'full', split: 0.55,
                    colours: 'paper', custom: null };
   var CHOICES = { style: ['calm', 'lively'], theme: ['auto', 'light', 'dark'], motion: ['auto', 'less'],
@@ -5452,7 +5452,7 @@ function drawSettings(){
 /* The top bar's own switch: fold it down to Control Centre, or show it all again. */
 function drawBar(){const min=settings.bar==='min',b=$('barBtn');
   b.textContent=min?'Show all':'Hide all';b.setAttribute('aria-pressed',String(min));
-  b.title=min?'Show the projects and everything waiting on you again':'Keep only Control Centre in this bar, for a calmer page';}
+  b.title=min?'Show the projects and everything waiting on you again':'Keep only Starship and Control Centre in this bar, for a calmer page';}
 function changeAll(values){
   settings=put(FS.save(storage,Object.assign({},settings,values)));drawSettings();autosize();
   homeDivider.label();
