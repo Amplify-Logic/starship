@@ -352,6 +352,7 @@ test_unrecognized_status_prefix_is_visible() {
   status_is_captain_relevant 'merged' || fail "legacy merged free-text stopped being captain-relevant"
 
   (
+    # shellcheck disable=SC2030 # the override is deliberately scoped to this subshell
     export FM_CLASSIFY_PAUSED_VERB=holding
     printf 'holding: for the upstream release\n' > "$state/renamed-pause.status"
     status_is_paused "$(last_status_line "$state/renamed-pause.status")" \
@@ -781,7 +782,9 @@ test_signal_paths_checkpoint_between_workers() {
   printf 'window=sb:fm-a\nkind=ship\n' > "$state/a.meta"
   printf 'window=sb:fm-b\nkind=ship\n' > "$state/b.meta"
   : > "$state/a.status"; : > "$state/b.status"
+  # shellcheck disable=SC2034,SC2329 # stubs and settings are consumed by the sourced bin/fm-watch.sh
   (
+    # shellcheck source=/dev/null # CI lints bin/fm-watch.sh as its own root
     . "$ROOT/bin/fm-watch.sh"
     STATE="$state"; CONFIG="$dir/config"; mkdir -p "$CONFIG"
     : > "$CONFIG/turnend-churn-absorb"
