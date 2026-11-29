@@ -3335,6 +3335,9 @@ kbd,.kh{font:600 .68rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.1
 .kh{margin-left:.125rem;font-weight:500}
 .btn.primary .kh{background:transparent;border-color:currentColor;color:inherit;opacity:.8}
 [data-keys="hide"] .kh,[data-keys="hide"] .keystrip{display:none!important}
+/* The top bar folded down: Control Centre, and only the switches that bring the rest back. */
+[data-bar="min"] .brand,[data-bar="min"] .band,[data-bar="min"] .tab:not([data-id="home"]),
+[data-bar="min"] .tools .qbtn:not(#barBtn){display:none!important}
 
 /* One slim header: the mark, the tabs, the lamps, the alert, the battery. */
 .top{display:flex;align-items:center;gap:.375rem .875rem;padding:.3rem .75rem;background:var(--hull);color:var(--hull-ink);border-bottom:1px solid var(--hull-line);min-height:2.75rem}
@@ -3789,6 +3792,8 @@ details.news.settled .more b{font-weight:600}
 .tools{order:2;margin-left:auto}
 .band{order:4;flex-basis:100%;flex-wrap:wrap;justify-content:flex-start;gap:.25rem .75rem}
 .tabs{order:5;flex-basis:100%}
+/* Folded down, Control Centre shares one row with the switches. */
+[data-bar="min"] .tabs{order:1;flex-basis:auto}
 .main{display:block;padding:.5rem}
 #home .divider{display:none}
 .pane{overflow:visible}
@@ -3872,10 +3877,11 @@ SETTINGS_JS = r"""
   /* Text, and the accent, must reach this contrast on every background they
      sit on (the usual 4.5 to 1 for readable text). */
   var READABLE = 4.5;
-  var DEFAULTS = { text: 2, style: 'calm', theme: 'auto', motion: 'auto', keys: 'show', split: 0.55,
+  /* bar: the whole top bar, or folded down ('min') to Control Centre and the switches that open it again. */
+  var DEFAULTS = { text: 2, style: 'calm', theme: 'auto', motion: 'auto', keys: 'show', bar: 'full', split: 0.55,
                    colours: 'paper', custom: null };
   var CHOICES = { style: ['calm', 'lively'], theme: ['auto', 'light', 'dark'], motion: ['auto', 'less'],
-                  keys: ['show', 'hide'], colours: COLOURS };
+                  keys: ['show', 'hide'], bar: ['full', 'min'], colours: COLOURS };
 
   /* Whatever comes in, a whole and valid set of settings comes out. */
   function clean(given) {
@@ -4070,6 +4076,7 @@ SETTINGS_JS = r"""
     element.setAttribute('data-theme', kept.theme);
     element.setAttribute('data-motion', kept.motion);
     element.setAttribute('data-keys', kept.keys);
+    element.setAttribute('data-bar', kept.bar);
     element.setAttribute('data-colours', kept.colours);
     COLOUR_PROPS.forEach(function (name) { element.style.removeProperty(name); });
     var picks = picksFor(kept, isDark(kept, systemDark));
@@ -5440,8 +5447,12 @@ function drawSettings(){
   document.querySelectorAll('#settings [data-set]').forEach(b=>b.setAttribute('aria-pressed',String(settings[b.dataset.set]===b.dataset.value)));
   $('lessMotion').checked=settings.motion==='less';
   $('keyHints').checked=settings.keys==='show';
-  drawColours();
+  drawColours();drawBar();
 }
+/* The top bar's own switch: fold it down to Control Centre, or show it all again. */
+function drawBar(){const min=settings.bar==='min',b=$('barBtn');
+  b.textContent=min?'Show all':'Hide all';b.setAttribute('aria-pressed',String(min));
+  b.title=min?'Show the projects and everything waiting on you again':'Keep only Control Centre in this bar, for a calmer page';}
 function changeAll(values){
   settings=put(FS.save(storage,Object.assign({},settings,values)));drawSettings();autosize();
   homeDivider.label();
@@ -5505,6 +5516,7 @@ $('settingsClose').addEventListener('click',closeSettings);
 $('textSize').addEventListener('input',e=>change('text',Number(e.target.value)));
 $('lessMotion').addEventListener('change',e=>change('motion',e.target.checked?'less':'auto'));
 $('keyHints').addEventListener('change',e=>change('keys',e.target.checked?'show':'hide'));
+$('barBtn').addEventListener('click',()=>change('bar',settings.bar==='min'?'full':'min'));
 $('resetSizes').addEventListener('click',()=>{Object.keys(FS.SPLITS).forEach(n=>change(n,FS.DEFAULTS[n]));});
 $('settings').addEventListener('click',e=>{const b=e.target.closest('[data-set]');if(!b)return;
   if(b.dataset.set==='colours'){$('colourNote').textContent='';if(b.dataset.value==='custom'){startCustom();return;}}
@@ -5626,7 +5638,8 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 <div class="brand"><span>Starship</span></div>
 <nav class="tabs" id="tabs" role="tablist" aria-label="Projects"></nav>
 <div class="band" id="band"><span class="band-note">reading the crew</span></div>
-<div class="tools">{weekly_link}<button class="qbtn" id="keysBtn" type="button" aria-expanded="false" aria-controls="keysSheet" aria-label="Keyboard keys" title="Keyboard keys (?)">?</button>
+<div class="tools"><button class="qbtn" id="barBtn" type="button" aria-pressed="false">Hide all</button>
+{weekly_link}<button class="qbtn" id="keysBtn" type="button" aria-expanded="false" aria-controls="keysSheet" aria-label="Keyboard keys" title="Keyboard keys (?)">?</button>
 <button class="gear" id="gear" type="button" aria-expanded="false" aria-controls="settings"><span>Settings</span></button></div>
 </header>
 <div class="side-switch" id="sideSwitch"><button type="button" data-side="chat">Firstmate</button>

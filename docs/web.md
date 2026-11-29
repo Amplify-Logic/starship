@@ -23,6 +23,12 @@ On Control Centre the line between Firstmate and Factories can be dragged to mak
 Each browser remembers where you left it.
 In a narrow window Control Centre gets a switch between Firstmate and Factories, a project's tab is one page that scrolls as a whole, and the row of tabs scrolls sideways, bringing a newly chosen tab into sight.
 
+### A calmer header
+
+The **Hide all** button in the header folds it down for a calmer page: only Control Centre stays, with Settings and a **Show all** button that brings everything back as it was.
+Folded down, the project tabs, the band's lamps, alert, night shift and battery, the This week button and the `?` button are hidden.
+Each browser remembers the choice, and the header starts whole.
+
 ### Hiding Factories
 
 Factories can be taken off Control Centre with one click.
