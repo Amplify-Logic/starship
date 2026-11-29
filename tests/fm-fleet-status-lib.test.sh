@@ -632,6 +632,36 @@ test_a_workers_question_needs_firstmate_not_the_captain() {
   pass "fleet status: a worker's question or an ask-user finding needs firstmate, never the captain, a gate in the checks is validating, and a lost parked worker is stopped"
 }
 
+# Every entry point that reads one task's bucket answers it whole in a fresh
+# shell under `set -u`, the way bin/fm-tap-desk.sh's export does. On 2026-11-28
+# that export died with "FM_GATE_HUMAN_DECISION: unbound variable" while a
+# worker was parked at an ask-user review gate: the bucket was folded in a
+# shell that had never loaded bin/fm-classify-lib.sh, only the reader's
+# subshell had. Without `set -u` the same gap read the gate as `validating`
+# and a green ship done as `finished`.
+test_one_tasks_bucket_is_read_whole_in_a_fresh_shell() {
+  local out
+  reset_state
+  task owed crew \
+    'state: parked · source: run-step · parked at review: 1 finding(s) · ask-user: authority decision · run: r1'
+  fm_write_meta "$STATE/green.meta" kind=ship mode=no-mistakes
+  printf '%s\n' 'state: done · source: status-log · PR https://github.com/o/r/pull/1 checks green' > "$FLEET_FIX/green"
+
+  out=$(FM_FLEET_STATE_READER="$BINDIR/fake-crew-state" \
+    bash -uc '. "$1/bin/fm-fleet-status-lib.sh"; fm_fleet_task_bucket "$2" owed' _ "$ROOT" "$STATE" 2>&1) \
+    || fail "an ask-user gate could not be read in a fresh shell: $out"
+  assert_equals "decision" "$out" "an ask-user gate read in a fresh shell"
+  out=$(FM_FLEET_STATE_READER="$BINDIR/fake-crew-state" \
+    bash -uc '. "$1/bin/fm-fleet-status-lib.sh"; fm_fleet_task_bucket "$2" green' _ "$ROOT" "$STATE" 2>&1) \
+    || fail "a green ship done could not be read in a fresh shell: $out"
+  assert_equals "ready" "$out" "a green ship done read in a fresh shell"
+  out=$(FM_FLEET_STATE_READER="$BINDIR/fake-crew-state" \
+    bash -uc '. "$1/bin/fm-fleet-status-lib.sh"; fm_owner_calls "$2"' _ "$ROOT" "$STATE" 2>&1) \
+    || fail "the owner's calls failed with a worker parked at an ask-user gate: $out"
+  assert_equals "$(printf 'merge\tgreen')" "$out" "the owner's calls with a worker parked at an ask-user gate"
+  pass "fleet status: one task's bucket reads whole in a fresh shell, an ask-user gate and a green ship done included"
+}
+
 # backlog_row <line>: append one row to this case's backlog, the home that owns
 # $STATE, in the markdown shape tasks-axi writes.
 backlog_row() {
@@ -1162,6 +1192,7 @@ test_finished_work_is_neither_working_nor_stopped
 test_under_load_the_last_good_reading_stands_in_for_unknown
 test_a_done_waits_on_the_captain_only_when_it_is_the_ready_report
 test_a_workers_question_needs_firstmate_not_the_captain
+test_one_tasks_bucket_is_read_whole_in_a_fresh_shell
 test_the_owners_calls_are_live_decisions_and_ready_merges
 test_the_owners_calls_come_through_a_non_markdown_adapter
 test_a_second_mates_ready_prs_are_the_owners_calls

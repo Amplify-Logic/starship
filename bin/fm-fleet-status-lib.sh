@@ -243,8 +243,12 @@ _fm_fleet_id_stream() {  # <id>...
 # the pipeline still carrying the task through its checks, so it is
 # `validating`, busy like a running run: on 2026-11-19 the strip read 0 busy
 # while the Factory pane showed two workers whose checks were parked at review.
+#
+# It loads its own readings (_fm_fleet_classify_ready) in the shell that folds,
+# so no caller can fold in a shell where only a reader's subshell loaded them.
 _fm_fleet_bucket() {  # <canonical line> [<meta>]
   local line=$1 meta=${2:-} state source kind
+  _fm_fleet_classify_ready || return 1
   state=${line#*state: }
   state=${state%% *}
   source=${line#*source: }
@@ -297,6 +301,7 @@ _fm_fleet_bucket() {  # <canonical line> [<meta>]
 # this one reading.
 fm_fleet_task_bucket() {  # <state-dir> <id> [reader]
   local line
+  _fm_fleet_classify_ready || return 1
   line=$(_fm_fleet_task_line "$@") || return 1
   _fm_fleet_bucket "$line" "$1/$2.meta"
 }
@@ -305,7 +310,6 @@ fm_fleet_task_bucket() {  # <state-dir> <id> [reader]
 # fm_fleet_task_bucket folds; the fold also reads its state word for <failed>.
 _fm_fleet_task_line() {  # <state-dir> <id> [reader]
   local id=$2 reader=${3:-${FM_FLEET_STATE_READER:-$_FM_FLEET_LIB_DIR/fm-crew-state.sh}} line
-  _fm_fleet_classify_ready || return 1
   line=$("$reader" "$id" </dev/null 2>/dev/null) || return 1
   [ -n "$line" ] || return 1
   printf '%s\n' "$line"
@@ -316,7 +320,6 @@ _fm_fleet_task_line() {  # <state-dir> <id> [reader]
 # name above, or nothing for a record that is not live work, so a per-task view
 # can never disagree with the counts on what a state means.
 fm_fleet_status_bucket() {  # <canonical line> [<meta>]
-  _fm_fleet_classify_ready || return 1
   _fm_fleet_bucket "$@"
 }
 
