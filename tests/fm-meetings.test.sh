@@ -233,7 +233,7 @@ con.execute("INSERT INTO session_documents VALUES ('d1', 's1', ?, NULL)", (json.
 con.execute("INSERT INTO transcripts VALUES ('t1', 's1', 'live_capture', 1767261600000, ?, NULL)",
             (1767263400000 if spec.get("ended") else None,))
 deltas = spec.get("deltas", [])
-con.execute("INSERT INTO transcript_live_state VALUES ('t1', ?, ?)", (len(deltas), spec.get("updated", "2026-01-01T10:05:00.000Z")))
+con.execute("INSERT INTO transcript_live_state VALUES ('t1', ?, ?)", (len(deltas), spec.get("updated", "2026-10-26T07:32:20.000Z")))
 for delta in sorted(deltas, key=lambda d: -d["seq"]):
     words = [{"id": w[0], "text": w[1], "start_ms": int(w[2] * 1000), "end_ms": int(w[2] * 1000) + 300,
               "channel": w[3], "state": "final", "speaker_index": w[3]} for w in delta.get("words", [])]
@@ -1189,7 +1189,7 @@ test_live_reads_the_call_in_progress() {
   python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" "{\"deltas\":$deltas}"
   before=$(cksum < "$home/anarlog/app.db")
   out=$(run "$home" 0 live 2>&1) || fail "live must read a running recording: $out"
-  assert_contains "$out" "(live transcript of Shed call, started 2026-01-01T10:00:00Z, last update 2026-01-01T10:05:00.000Z, 8 words" "live names the call, its start, its last update and how many words it holds"
+  assert_contains "$out" "(live transcript of Shed call, started 2026-01-01T10:00:00Z, last update 2026-10-26T07:32:20.000Z, 8 words" "live names the call, its start, its last update and how many words it holds"
   assert_contains "$out" "speaker 0: Let us build the shed today." "the words are rebuilt in sequence order, the replaced word swapped and a word without its leading space spaced apart"
   assert_not_contains "$out" "shad" "a replaced word is gone"
   assert_not_contains "$out" "half-heard" "words still being heard are left out"
@@ -1206,6 +1206,28 @@ test_live_reads_the_call_in_progress() {
   assert_equals "$before" "$(cksum < "$home/anarlog/app.db")" "the live read leaves Anarlog's database untouched"
   calls=$(grep -v -E '^(--json )?doctor$' "$home/anarlog/calls.log" || true)
   assert_equals "" "$calls" "the live read asks Anarlog's tool only where its database is"
+
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" '{"deltas":[
+    {"seq":0,"words":[["a","One",0,0],["b"," two",1,0],["c"," three",2,0]]},
+    {"seq":1,"replaced":["b"],"words":[["b2"," TWO",1,0]]},
+    {"seq":2,"words":[["d"," four",20,0]]},
+    {"seq":3,"words":[["e"," Interjection.",10,1]]}]}'
+  out=$(run "$home" 0 live --all)
+  assert_equals "$(printf '%s\n%s\n\n%s\n\n%s' "(live transcript of Shed call, started 2026-01-01T10:00:00Z, last update 2026-10-26T07:32:20.000Z, 5 words; showing the whole call)" \
+    "speaker 0: One TWO three" "speaker 1: Interjection." "speaker 0: four")" "$out" \
+    "words follow the time they were spoken, not the order their updates arrived"
+
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" '{"deltas":[{"seq":0,"words":[["a"," short",0,0],["b"," supercalifragilisticexpialidociously-long-word",1,0]]}]}'
+  out=$(run "$home" 0 live --tail 10)
+  assert_contains "$out" "showing the last 47 characters)" "a newest word longer than --tail is shown and counted"
+  assert_contains "$out" "speaker 0: supercalifragilisticexpialidociously-long-word" "and only that word is shown"
+
+  python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" "{\"updated\":\"2026-10-26T07:28:19.000Z\",\"deltas\":$deltas}"
+  rc=0
+  out=$(run "$home" 0 live 2>&1) || rc=$?
+  expect_code 1 "$rc" "live refuses a recording that has sent no words for over five minutes"
+  assert_contains "$out" "no recording is running in Anarlog: its last words were captured at 2026-10-26T07:28:19.000Z" "and says when its last words were captured"
+  assert_not_contains "$out" "shed" "and prints none of that call"
 
   python3 "$FAKES/live_fixture.py" "$home/anarlog/app.db" "{\"ended\":true,\"deltas\":$deltas}"
   rc=0

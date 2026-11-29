@@ -20,7 +20,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fm_meeting_sources import KIND_TEXT, SOURCES, Failure, Missing, Unreachable, meeting_text, notice, now  # noqa: E402
+from fm_meeting_sources import KIND_TEXT, SOURCES, Failure, Missing, Unreachable, iso_epoch, meeting_text, notice, now  # noqa: E402
 
 TAKING_STALE_SECONDS = 1800   # an intake that never finished frees its meeting after this long
 REANNOUNCE_SECONDS = 43200    # a meeting still waiting for intake is announced again after this long
@@ -767,6 +767,7 @@ def cmd_status(home, _args):
 
 
 LIVE_TAIL_CHARS = 4000
+LIVE_STALE_SECONDS = 300
 LIVE_WITHHELD = "the call in progress is withheld: it matches an exclude word"
 
 
@@ -791,6 +792,8 @@ def cmd_live(home, args):
     call = source.live_call()
     if call is None:
         raise Failure("no recording is running in Anarlog")
+    if now() - (iso_epoch(call["updated"]) or 0) > LIVE_STALE_SECONDS:
+        raise Failure(f"no recording is running in Anarlog: its last words were captured at {call['updated']}")
     if home.exclusion_hits(call["exclusion_text"]):
         print(LIVE_WITHHELD)
         return 0
@@ -806,7 +809,9 @@ def cmd_live(home, args):
         while start > 0 and used + len(words[start - 1]["text"]) <= limit:
             start -= 1
             used += len(words[start]["text"])
-        shown = words[start:] if start < len(words) else words[-1:]
+        if start == len(words) and words:
+            start, used = start - 1, len(words[-1]["text"])
+        shown = words[start:]
         scope = "the whole call" if start == 0 else f"the last {used} characters"
     started = f", started {call['started']}" if call["started"] else ""
     print(f"(live transcript of {call['title']}{started}, last update {call['updated']}, "

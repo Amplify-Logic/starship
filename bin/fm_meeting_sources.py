@@ -491,7 +491,7 @@ class Anarlog(Source):
 
     def live_call(self):
         """The newest recording still running, as a dict with title, started, updated, exclusion_text and
-        words ([{"speaker", "text", "start_ms"}] in spoken order), or None when no recording is running."""
+        words ([{"speaker", "text", "start_ms"}] sorted by start_ms), or None when no recording is running."""
         database = (self.cli("doctor").get("database") or {}).get("path") or ""
         if not database or not os.path.isfile(database):
             raise Unreachable("Anarlog's database could not be found on this Mac")
@@ -550,6 +550,7 @@ class Anarlog(Source):
                 speaker = word.get("channel")
             spoken.append({"speaker": "speaker " + ("?" if speaker is None else str(speaker)),
                            "text": str(word.get("text") or ""), "start_ms": int(word.get("start_ms") or 0)})
+        spoken.sort(key=lambda w: w["start_ms"])
         title = (title or "").strip() or "Untitled meeting"
         started = datetime.datetime.fromtimestamp(started_ms / 1000, datetime.timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ") if started_ms else ""
