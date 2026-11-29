@@ -16,6 +16,8 @@ Serial hints used to be the slowest sample per script, but that stopped fitting 
 Before this refresh, provisional and stale serial hints had packed serial shards 6 and 13 at about 24 and 26 minutes of median work while the typical shard held about 17 to 18.
 The native-Windows-only `tests/fm-pi-windows-shell-invocation.test.sh` is the one exception: it retains its separate 5121 ms measurement from 2026-09-06T21:02Z instead of a portable capability skip.
 A script that joins the lane later carries a provisional hint until the next refresh replaces it with a CI median.
+The upstream catch-up through `30dae608` split `tests/fm-watch-triage-busy.test.sh` out of `tests/fm-watch-triage.test.sh` and `tests/fm-captain-hold-teardown.test.sh` out of `tests/fm-captain-hold-lifecycle.test.sh`, so those four hints are provisional splits of the parents' measured values in the upstream's own split proportions (one third for the watch-triage split, about 44 percent for the captain-hold split).
+`tests/fm-spawn-secondmate-pool.test.sh` (3798 ms) carries the upstream's committed CI hint, and `tests/fm-pi-bash-timeout.test.sh` (1486 ms) the upstream's provisional macOS measurement, until the next refresh.
 
 The parallel table, the `parallel-hint` rows, keeps the slowest successful `duration_ms` per script.
 It was refreshed on 2026-09-30 from five Ubuntu CI runs: [36583881812](https://github.com/kunchenguid/firstmate/actions/runs/36583881812), [36658498535](https://github.com/kunchenguid/firstmate/actions/runs/36658498535), [36663947738](https://github.com/kunchenguid/firstmate/actions/runs/36663947738), [36664663190](https://github.com/kunchenguid/firstmate/actions/runs/36664663190), and [36669175457](https://github.com/kunchenguid/firstmate/actions/runs/36669175457), using their uploaded portable timing artifacts and completed `FM_TEST_END` log markers.
@@ -113,16 +115,24 @@ Its hint-coverage and modeled-budget checks are described in [Portable serial CI
 Portable shards, each portable serial shard, the Herdr lane, and the hc lane upload runner-generated timing JSON.
 `bin/fm-test-run.sh --aggregate-json` creates the combined summary artifact.
 Each lane records its own CI tripwire as its `--max-wall-ms` limit, and the aggregate step lists every lane's duration against that limit in its log and as a table on the run's summary page, flagging any lane within 15 percent of it with a warning on the pull request, so a lane drifting toward its tripwire is visible on every PR before it fails one.
+The timing-aggregate job then runs `bin/fm-ci-budget-warn.sh`, which emits a GitHub warning annotation (never a failure) when any lane or lint partition's measured command time is at or above 20 minutes.
 `.github/workflows/ci.yml` owns the exact artifact names and aggregation wiring.
 
 ## Lint partitions and end-to-end latency
 
 `bin/fm-lint.sh` owns the canonical CI partitions, each attempting full source-aware ShellCheck analysis and running workflow validation and backend-purity checks.
 `.github/workflows/ci.yml` owns the partition count; the script balances them by each root's direct byte size.
+Pull requests pass `--changed` so only the canonical-set files changed since the merge-base are analyzed, still with `--external-sources` and full dataflow.
+A change to lint definition files (`bin/fm-lint.sh`, `bin/fm-lint-workflows.sh`, the pinned installers, or `bin/fm-timeout-lib.sh`), including a delete or rename of any of those paths, upgrades that PR to the full canonical set.
+A change to a file that another canonical script sources, found from `# shellcheck source=` directives rather than a hand list, also upgrades to the full set so an unchanged consumer cannot hide a new ShellCheck finding from the PR and then fail the full gate on main.
+A delete or rename of that helper counts, including the old path of a rename.
+Main pushes keep the full canonical gate.
+CI caches the pinned ShellCheck and actionlint binaries and skips the download when the pin is already present.
+`FM_LINT_JOBS=1` stays in force because a second concurrent ShellCheck process does not fit the hosted runner's memory envelope.
 CI requires its per-root bounds, so an unenforceable deadline or address-space limit refuses lint rather than running uncapped; the script header owns the envelope, per-root execution contract, and memory fallback.
-Its `--list-files` interface exposes partition membership; `tests/fm-lint.test.sh` verifies complete/disjoint executed roots, initial analysis flags, and fallback reporting.
+Its `--list-files` interface exposes partition membership; `tests/fm-lint.test.sh` verifies complete/disjoint executed roots, initial analysis flags, `--changed` source-aware analysis, definition-file upgrades, and fallback reporting.
 The workflow uploads each partition's quiet telemetry plus its per-root lifecycle sidecar to distinguish analysis cost, memory use, and host contention.
-No fast mode, path skips, or paid runner provisioning is part of this layout.
+No fast mode or paid runner provisioning is part of this layout.
 
 The longer-term performance objective remains a complete green run under fifteen minutes including start delay, but the three watch-triage members still sum to about 26 minutes of CI test time.
 The immediate packing target is the runner's modeled script budget, not a claim that more shards alone can make an indivisible script faster.

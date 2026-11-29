@@ -2073,29 +2073,35 @@ _fm_composer_bare_is_popup_selection() {  # <plain-screen> <screen> <styled> <ro
 # closing rule. A draft too long for one row wraps onto continuation rows
 # between the glyph and that rule; they are the same rows the bare selection
 # extends over below, so a wrapped draft is spared exactly like a one-row one.
+# The wrap rows must be contiguous, non-blank, edge-free, free of status and
+# spinner furniture, and no more than the FM_COMPOSER_PI_MAX_LINES bound a
+# separator pair accepts.
 #
 # The cursorless staleness rule reads an unmatched separator BELOW a candidate
 # as proof the candidate is scrollback. A titled top rule never opens the
 # separator pair, so the composer's own closing rule becomes that unmatched
-# separator and a genuinely idle composer read `unknown`. Adjacency on BOTH
-# edges keeps the staleness rule intact everywhere else: a glyph stranded in
-# scrollback has transcript rows, not its own rules, around it.
+# separator and a genuinely idle composer read `unknown`. The titled rule
+# directly above and an unbroken wrap region down to the rule keep the
+# staleness rule intact everywhere else: a glyph stranded in scrollback has
+# transcript rows, not its own rules, around it.
 _fm_composer_bare_rule_sandwich() {  # <plain-screen> <row>
-  local plain=$1 row=$2 above below last=$2 next
+  local plain=$1 row=$2 above below close next max
   [ "$row" -ge 1 ] || return 1
+  close=$FM_COMPOSER_SCAN_PI_LAST_SEPARATOR
+  max=$FM_COMPOSER_PI_MAX_LINES
+  case "$max" in ''|*[!0-9]*|0) max=8 ;; esac
+  [ "$close" -gt "$row" ] && [ "$((close - row))" -le "$max" ] || return 1
   next=$((row + 1))
-  while [ "$next" -lt "$FM_COMPOSER_SCAN_PI_LAST_SEPARATOR" ]; do
+  while [ "$next" -lt "$close" ]; do
     below=$(_fm_composer_screen_row "$next" "$plain")
     fm_composer_normalize_trim_var below
     [ -n "$below" ] || return 1
     ! fm_composer_row_has_edge "$below" || return 1
     ! _fm_composer_row_is_omp_status "$below" || return 1
     ! _fm_composer_row_is_braille_furniture "$below" || return 1
-    last=$next
     next=$((next + 1))
   done
-  [ "$FM_COMPOSER_SCAN_PI_LAST_SEPARATOR" -eq "$((last + 1))" ] || return 1
-  below=$(_fm_composer_screen_row "$((last + 1))" "$plain")
+  below=$(_fm_composer_screen_row "$close" "$plain")
   fm_composer_normalize_trim_var below
   _fm_composer_pi_separator_row "$below" || return 1
   above=$(_fm_composer_screen_row "$((row - 1))" "$plain")
