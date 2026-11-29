@@ -2029,6 +2029,15 @@ test_the_top_bar_folds_down_to_control_centre() {
   bar=$(sed -n '/<header class="top"/,/<\/header>/p' <<<"$page")
   assert_contains "$bar" 'id="barBtn"' "the switch sits in the top bar itself"
   assert_contains "$bar" 'id="gear"' "Settings stays in the bar"
+  # The Starship mark stays at the top left however the bar is folded: no rule
+  # for the folded bar may hide it.
+  local folded
+  folded=$(tr '\n' ' ' <<<"$page" | tr '}' '\n' | grep -F '[data-bar="min"]' | grep -F 'display:none' || true)
+  [[ -n "$folded" ]] || fail "the folded bar hides nothing: $page"
+  assert_contains "$bar" '<div class="brand"><span>Starship</span></div>' "the Starship mark sits in the top bar"
+  if grep -qE '\[data-bar="min"\][^,{]*\.brand' <<<"$folded"; then
+    fail "the folded top bar hides the Starship mark: $folded"
+  fi
   curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/settings.js" > "$home/settings.js"
   out=$(node - "$home/settings.js" <<'JS'
 const S = require(process.argv[2]);
