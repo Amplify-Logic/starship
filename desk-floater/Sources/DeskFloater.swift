@@ -1418,8 +1418,18 @@ struct ReplyMotion: Equatable {
         return motion
     }
 
+    static let keys = ["motion", "last", "stay"]
+
+    func line(_ key: String) -> String {
+        switch key {
+        case "motion": return "motion=\(style.rawValue)"
+        case "last": return "last=\(last.rawValue)"
+        default: return "stay=\(Int(stay))"
+        }
+    }
+
     var text: String {
-        "motion=\(style.rawValue)\nlast=\(last.rawValue)\nstay=\(Int(stay))\n"
+        Self.keys.map(line).joined(separator: "\n") + "\n"
     }
 
     /// The home's own choice, read over <defaults>: the owner's add-on
@@ -1430,14 +1440,23 @@ struct ReplyMotion: Equatable {
         return parse(defaults + "\n" + text)
     }
 
-    /// Keeps the setting; false when it could not be kept.
+    /// Keeps <keys> of the setting, the ones the owner just chose, and leaves
+    /// every other line of the home's file as it is, so a key the owner never
+    /// picked keeps following the add-on's default; false when it could not
+    /// be kept.
     @discardableResult
-    func save(home: String) -> Bool {
+    func save(home: String, keys: [String]) -> Bool {
         let file = Self.path(home: home)
         let dir = (file as NSString).deletingLastPathComponent
         guard (try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)) != nil else {
             return false
         }
+        let old = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+        let others = old.split(whereSeparator: \.isNewline).map(String.init).filter { line in
+            let key = line.split(separator: "=", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces) ?? ""
+            return !keys.contains(key)
+        }
+        let text = (others + keys.map(line)).joined(separator: "\n") + "\n"
         return (try? text.write(toFile: file, atomically: true, encoding: .utf8)) != nil
     }
 
@@ -1700,9 +1719,6 @@ final class FloaterModel: ObservableObject {
     /// How the reply card moves and how long it stays (ReplyMotion), kept
     /// per home.
     @Published private(set) var motion: ReplyMotion
-    /// The owner's own look and defaults from the add-on (FloaterLook); every
-    /// view draws with FloaterLook.current, which this keeps in step.
-    @Published private(set) var look: FloaterLook
     /// The captain is looking at Starship (lookingAtStarship), so the bubble
     /// stays quiet: a new reply is not shown, and an offer waits until they
     /// look away.
@@ -1788,14 +1804,12 @@ final class FloaterModel: ObservableObject {
         quietOnStarship = Bubble.quietOnStarship(home: fmHome)
         let look = FloaterLook.load(repoRoot: repoRoot, fmHome: fmHome)
         FloaterLook.current = look
-        self.look = look
         motion = ReplyMotion.load(home: fmHome, defaults: look.motionDefaults)
         muteTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refreshMute()
                 self?.refreshVolume()
                 self?.refreshQuietOnStarship()
-                self?.refreshLook()
             }
         }
     }
@@ -2266,23 +2280,6 @@ final class FloaterModel: ObservableObject {
         checkScreen()
     }
 
-    /// A refine can change the add-on's floater settings at any time, so the
-    /// floater follows them without a restart.
-    func refreshLook() {
-        Task.detached(priority: .utility) { [repoRoot, fmHome] in
-            let look = FloaterLook.load(repoRoot: repoRoot, fmHome: fmHome)
-            await MainActor.run {
-                guard self.look != look else { return }
-                FloaterLook.current = look
-                self.look = look
-                let motion = ReplyMotion.load(home: self.fmHome, defaults: look.motionDefaults)
-                if self.motion != motion {
-                    self.motion = motion
-                }
-            }
-        }
-    }
-
     /// The web page's Settings keep the same switch, so the menu follows it.
     func refreshQuietOnStarship() {
         let quiet = Bubble.quietOnStarship(home: fmHome)
@@ -2297,11 +2294,11 @@ final class FloaterModel: ObservableObject {
     /// across restarts. Off, the card simply appears and goes.
     func toggleMotion() {
         let next = motion.toggled()
-        keepMotion(next, saying: next.style == .off ? "Motion off" : "Motion \(next.style.title.lowercased())")
+        keepMotion(next, keys: ["motion", "last"], saying: next.style == .off ? "Motion off" : "Motion \(next.style.title.lowercased())")
     }
 
     func setMotionStyle(_ style: ReplyMotion.Style) {
-        keepMotion(motion.with(style: style),
+        keepMotion(motion.with(style: style), keys: ["motion", "last"],
                    saying: style == .off ? "Motion off" : "Motion \(style.title.lowercased())")
     }
 
@@ -2309,7 +2306,7 @@ final class FloaterModel: ObservableObject {
     func setCaptionStay(_ seconds: TimeInterval) {
         var next = motion
         next.stay = seconds
-        keepMotion(next, saying: "Replies stay \(Self.stayLabel(seconds))")
+        keepMotion(next, keys: ["stay"], saying: "Replies stay \(Self.stayLabel(seconds))")
     }
 
     nonisolated static func stayLabel(_ seconds: TimeInterval) -> String {
@@ -2317,9 +2314,9 @@ final class FloaterModel: ObservableObject {
             ? "\(Int(seconds / 60)) min" : "\(Int(seconds)) s"
     }
 
-    private func keepMotion(_ next: ReplyMotion, saying message: String) {
+    private func keepMotion(_ next: ReplyMotion, keys: [String], saying message: String) {
         motion = next
-        let kept = next.save(home: fmHome)
+        let kept = next.save(home: fmHome, keys: keys)
         if mode == .idle {
             flash(kept ? message : "Motion setting not kept")
         }

@@ -202,6 +202,105 @@ test_only_the_owners_own_private_github_addon_takes_a_refine() {
   pass "only the owner's own private GitHub add-on takes a refine"
 }
 
+# Every spelling git accepts for a github.com origin, and a push URL that differs
+# from the fetch URL, still runs the ownership guard; before, these counted as
+# an origin on another host and a team's add-on took the refine.
+test_every_spelling_of_a_github_origin_is_guarded() {
+  local w out code url before
+  w=$(new_world spellings)
+  fake_gh "$w"
+  printf 'someone\n' > "$w/gh/login"
+  before=$(git -C "$w/addon" rev-parse HEAD)
+  for url in \
+    http://github.com/team-org/starship-team \
+    https://someone@github.com/team-org/starship-team.git \
+    https://someone:token@www.github.com/Team-Org/starship-team/ \
+    ssh://git@github.com:22/team-org/starship-team.git \
+    ssh://github.com/team-org/starship-team \
+    git@github.com:team-org/starship-team.git \
+    github.com:/team-org/starship-team; do
+    git -C "$w/addon" remote set-url origin "$url"
+    out=$(refine "$w" ready); code=$?
+    expect_code 1 "$code" "ready with origin $url"
+    assert_contains "$out" "refine: not here: the add-on github.com/team-org/starship-team belongs to team-org" \
+      "origin $url must be read as the team's github.com repository"
+  done
+
+  git -C "$w/addon" remote set-url origin "$w/addon.git"
+  git -C "$w/addon" config remote.origin.pushurl https://github.com/team-org/starship-team
+  printf 'mine\n' > "$w/addon/mine.md"
+  out=$(refine "$w" land "mine"); code=$?
+  expect_code 1 "$code" "land whose push URL is a team's github.com repository"
+  assert_contains "$out" "belongs to team-org" "the push URL must be guarded too"
+  assert_equals "$before" "$(git -C "$w/addon" rev-parse HEAD)" "a refused land must commit nothing"
+  rm -f "$w/addon/mine.md"
+  git -C "$w/addon" config --unset remote.origin.pushurl
+
+  for url in https://github.com/team-org git@github.com-work:team-org/starship-team; do
+    git -C "$w/addon" remote set-url origin "$url"
+    out=$(refine "$w" ready); code=$?
+    expect_code 1 "$code" "ready with unreadable origin $url"
+    assert_contains "$out" "refine: not here: the add-on's origin names github.com in a form that cannot be read as owner/repo" \
+      "origin $url must be refused rather than counted as the owner's own"
+  done
+  pass "every spelling of a github.com origin, and its push URL, runs the ownership guard"
+}
+
+# fake_floater <world>: a stand-in running desk floater of the world's code
+# checkout, and a launcher that records each launch in <world>/launched.
+fake_floater() {
+  local w=$1 app="$1/code/desk-floater/.build/DeskFloater.app/Contents/MacOS/DeskFloater"
+  mkdir -p "$(dirname "$app")" "$w/code/bin"
+  printf '#!/usr/bin/env bash\nwhile :; do sleep 1; done\n' > "$app"
+  # shellcheck disable=SC2016 # $FM_HOME is the launcher's own, read when it runs
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$FM_HOME" >> "%s/launched"\n' "$w" > "$w/code/bin/fm-desk-floater.sh"
+  chmod +x "$app" "$w/code/bin/fm-desk-floater.sh"
+  "$app" >/dev/null 2>&1 &
+  printf '%s\n' "$!"
+}
+
+# The owner picked a 15 second stay in the floater's menu, then says "Refine:
+# make replies stay 30 seconds": the refine's stay wins, the motion the owner
+# picked stays, and a running floater restarts to read the new settings.
+test_a_floater_refine_wins_over_an_earlier_pick_and_restarts_the_floater() {
+  local w out code pid picks
+  w=$(new_world floater)
+  picks="$w/home/state/desk-voice/reply-motion"
+  mkdir -p "$(dirname "$picks")"
+  printf 'motion=full\nlast=full\nstay=15\n' > "$picks"
+  pid=$(fake_floater "$w")
+  out=$(refine "$w" ready); code=$?
+  expect_code 0 "$code" "ready"
+  mkdir -p "$w/addon/desk-floater"
+  printf '# my floater\nstay = 30\n' > "$w/addon/desk-floater/settings"
+  out=$(refine "$w" land "make replies stay 30 seconds"); code=$?
+  expect_code 0 "$code" "land a floater setting"
+  assert_equals "$(printf 'motion=full\nlast=full')" "$(cat "$picks")" \
+    "the refine must clear the earlier stay pick and keep the motion pick"
+  assert_contains "$out" "refine: restarted the desk floater so it reads the new settings" "land must say it restarted the floater"
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null
+    fail "the running floater must be quit"
+  fi
+  assert_equals "$w/home" "$(cat "$w/launched")" "the floater must be launched again for this home"
+
+  printf 'accent = #ff8800\nstay = 30\n' > "$w/addon/desk-floater/settings"
+  printf 'stay=8\n' >> "$picks"
+  out=$(refine "$w" land "orange accent"); code=$?
+  expect_code 0 "$code" "land a colour"
+  assert_contains "$(cat "$picks")" "stay=8" "a refine that leaves the stay as it was must keep a later pick"
+  assert_equals "1" "$(wc -l < "$w/launched" | tr -d ' ')" "a floater that is not running must not be launched"
+
+  printf 'notes\n' > "$w/addon/notes.md"
+  pid=$(fake_floater "$w")
+  out=$(refine "$w" land "notes"); code=$?
+  expect_code 0 "$code" "land outside the floater settings"
+  kill -0 "$pid" 2>/dev/null || fail "a refine that leaves the floater settings alone must not quit the floater"
+  kill "$pid" 2>/dev/null
+  assert_equals "1" "$(wc -l < "$w/launched" | tr -d ' ')" "a refine outside the floater settings must not relaunch it"
+  pass "a floater refine wins over an earlier menu pick and restarts a running floater"
+}
+
 test_a_failed_push_keeps_the_refine_here_and_the_next_land_sends_it() {
   local w out code
   w=$(new_world offline)
@@ -248,6 +347,8 @@ test_a_home_without_an_addon_is_not_here
 test_a_refine_lands_as_one_commit_saved_to_the_origin
 test_an_addon_that_cannot_take_a_refine_is_named
 test_only_the_owners_own_private_github_addon_takes_a_refine
+test_every_spelling_of_a_github_origin_is_guarded
+test_a_floater_refine_wins_over_an_earlier_pick_and_restarts_the_floater
 test_a_failed_push_keeps_the_refine_here_and_the_next_land_sends_it
 test_misuse_exits_2
 

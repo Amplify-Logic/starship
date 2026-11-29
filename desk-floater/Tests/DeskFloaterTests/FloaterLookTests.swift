@@ -58,12 +58,35 @@ final class FloaterLookTests: XCTestCase {
         var chosen = fresh
         chosen.style = .off
         chosen.stay = 8
-        XCTAssertTrue(chosen.save(home: home))
+        XCTAssertTrue(chosen.save(home: home, keys: ReplyMotion.keys))
         let kept = ReplyMotion.load(home: home, defaults: defaults)
         XCTAssertEqual(kept.style, .off, "the home's own choice wins over the add-on")
         XCTAssertEqual(kept.stay, 8)
         XCTAssertEqual(ReplyMotion.load(home: scratch.appendingPathComponent("other").path), ReplyMotion(),
                        "no add-on defaults and no choice keeps calm and 15 seconds")
+    }
+
+    /// A pick in the menu keeps only what the owner chose: picking a stay
+    /// leaves the motion following the add-on, even when a later refine
+    /// changes the add-on's motion.
+    func testAPickKeepsOnlyTheKeyTheOwnerChose() throws {
+        let home = scratch.appendingPathComponent("home").path
+        var picked = ReplyMotion.load(home: home, defaults: FloaterLook.parse("motion = full").motionDefaults)
+        picked.stay = 8
+        XCTAssertTrue(picked.save(home: home, keys: ["stay"]))
+        XCTAssertEqual(try String(contentsOfFile: ReplyMotion.path(home: home), encoding: .utf8), "stay=8\n",
+                       "a stay pick keeps the stay alone")
+
+        let later = ReplyMotion.load(home: home, defaults: FloaterLook.parse("motion = off\nstay = 30").motionDefaults)
+        XCTAssertEqual(later.style, .off, "the motion the owner never picked follows the add-on")
+        XCTAssertEqual(later.stay, 8, "the stay the owner picked still wins")
+
+        var moved = later.with(style: .calm)
+        moved.stay = 60
+        XCTAssertTrue(moved.save(home: home, keys: ["motion", "last"]))
+        let kept = ReplyMotion.load(home: home)
+        XCTAssertEqual(kept.style, .calm)
+        XCTAssertEqual(kept.stay, 8, "a motion pick leaves the kept stay as it was")
     }
 
     /// The settings come from the add-on bin/fm-addon.sh names for the home,

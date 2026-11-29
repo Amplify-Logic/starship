@@ -135,9 +135,9 @@ The floater's colours and its reply defaults can be your own without changing it
 The file holds `key = value` lines; blank lines and lines starting with `#` are ignored, and so is anything the floater does not read, so an odd line keeps the built-in look.
 
 - Colours take one `#rrggbb` for both light and dark, or two, light then dark: `paper`, `ink`, `soft`, `line`, `wash` and `warn` for the card, `accent` for Talk at rest, offers and badges, `stop` for Stop, and `alert` for the muted voice and warning badges.
-- `motion` (`off`, `calm` or `full`) and `stay` (seconds, 3 to 600) are defaults: they count until you pick a motion or a stay in the right-click menu, and that choice then wins.
+- `motion` (`off`, `calm` or `full`) and `stay` (seconds, 3 to 600) are defaults, and your latest choice wins whichever way you made it: a pick of a motion or a stay in the right-click menu counts over the file and keeps only what you picked, and a refine that sets `motion` or `stay` here clears your earlier pick of that one.
 
-The floater reads the file when it starts and again about every 10 seconds, so a change shows without a restart.
+The floater reads the file when it starts; a refine that changes it restarts a running floater, so the change shows at once.
 `desk-floater/Sources/FloaterLook.swift` owns the keys and how they are read.
 The Windows floater does not read this file.
 

@@ -15,12 +15,13 @@ import Foundation
 ///   accent                               Talk at rest, offers and badges
 ///   stop                                 the Stop button
 ///   alert                                the muted voice and warning badges
-/// Behaviour defaults, used until the owner picks one in the right-click menu,
-/// whose choice in state/desk-voice/reply-motion then wins:
+/// Behaviour defaults, used for each key the owner has not picked in the
+/// right-click menu, whose pick in state/desk-voice/reply-motion then wins
+/// until a refine sets that key here again (bin/fm-refine.sh):
 ///   motion   off, calm or full (ReplyMotion.Style)
 ///   stay     seconds an unexpanded reply stays up, 3 to 600
-/// The floater reads the file at launch and again every few seconds, so a new
-/// entry shows without a restart.
+/// The floater reads the file at launch; a refine that changes it restarts a
+/// running floater.
 struct FloaterLook: Equatable {
     struct Pair: Equatable {
         let light: NSColor
@@ -37,7 +38,7 @@ struct FloaterLook: Equatable {
     /// home's own choice so that choice wins.
     var motionDefaults = ""
 
-    /// The look every view draws with; FloaterModel keeps it current.
+    /// The look every view draws with; FloaterModel sets it at launch.
     nonisolated(unsafe) static var current = FloaterLook()
 
     static func parse(_ text: String) -> FloaterLook {

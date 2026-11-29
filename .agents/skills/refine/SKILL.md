@@ -39,6 +39,7 @@ That is also how the owner keeps a choice when an update brings one they do not 
      On `refine: not here: <reason>`, edit nothing there and go to the last item of this list.
   2. Run `bin/fm-refine.sh land "<one plain line saying what changed>"`.
      It commits the change in the add-on, relinks the add-on's skills and saves the commit to the add-on's own private origin.
+     A change to `desk-floater/settings` also restarts a running desk floater, which reads them only at launch, and a `motion` or `stay` line clears the owner's earlier menu pick of it, so the refine takes effect.
      When it prints `refine: kept on this machine only: <reason>`, say so in your one line; the change still works here.
   `bin/fm-refine.sh --help` owns its guards and output.
 - **A change that has no place on the owner's layer**, because it needs the shared Starship code itself and nothing above can hold it, or because `bin/fm-refine.sh ready` said why the add-on cannot take it: say so in one plain line and offer the pull request instead.
