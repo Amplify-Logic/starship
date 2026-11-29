@@ -787,6 +787,30 @@ def date_words(date: str) -> str:
     return "%s %s" % (time.strftime("%a", time.gmtime(epoch)), day_words(date)) if epoch is not None else date
 
 
+def waits_words(record: Dict[str, Any]) -> str:
+    """What the stopped and failed jobs the second sentence counts wait on, as its closing words.
+
+    A stopped job (the overview's `lost_list`) says what its row says it waits
+    on (its `wait`): paused on an outside wait, or the owner; every other
+    stopped job, and every one that hit a problem, waits on Starship. Nothing
+    here says Starship is on them, since nothing is working on them.
+    """
+    counts = record.get("counts") or {}
+    lost, failed = counts.get("lost") or 0, counts.get("failed") or 0
+    waits = {job["id"]: job.get("wait") for fac in record.get("factories") or [] for job in fac.get("jobs") or []}
+    named = [waits.get(ident) for ident in (counts.get("lost_list") or [])][:lost]
+    outside, you = named.count("outside"), named.count("you")
+    groups = [(number, one, many) for number, one, many in (
+        (outside, "is paused on an outside wait", "are paused on an outside wait"),
+        (you, "waits on you", "wait on you"),
+        (lost + failed - outside - you, "waits on Starship", "wait on Starship")) if number]
+    if len(groups) == 1:
+        _number, one, many = groups[0]
+        return ", and it %s" % one if lost + failed == 1 else ", and they %s" % many
+    parts = ["%d %s" % (number, one if number == 1 else many) for number, one, many in groups]
+    return ": %s and %s" % (", ".join(parts[:-1]), parts[-1])
+
+
 def sentences(record: Dict[str, Any], now: int) -> List[Dict[str, str]]:
     """The three sentences at the top of both screens, in place of rows of counts.
 
@@ -825,8 +849,7 @@ def sentences(record: Dict[str, Any], now: int) -> List[Dict[str, str]]:
         if counts.get("failed"):
             trouble.append("%d hit a problem" % counts["failed"])
         if trouble:
-            many = len(trouble) > 1 or (counts.get("lost") or 0) + (counts.get("failed") or 0) > 1
-            second += " %s, and Starship is on %s." % (" and ".join(trouble), "them" if many else "it")
+            second += " %s%s." % (" and ".join(trouble), waits_words(record))
         if counts.get("reading") == "past":
             second = second[:-1] + " (%s)." % age_words(counts.get("age") or 0)
     news = record.get("news") or {}
@@ -1102,6 +1125,46 @@ def status_events(path: Optional[str]) -> List[Dict[str, Any]]:
         events.append({"verb": match.group(1), "at": int(at) if at.isdigit() else None,
                        "key": tags.get("key"), "text": match.group(3)})
     return events
+
+
+UNTIL_RE = re.compile(r"\buntil (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z)", re.I)
+
+
+def declared_wait(path: Optional[str], now: int) -> Tuple[bool, Optional[Tuple[Optional[int], str]]]:
+    """Whether a worker's last word is a declared wait, and, while that wait still counts, its `until` and reason.
+
+    The wait is the worker's trailing `paused:` lines, read past `resolved`
+    lines for other keys as bin/fm-classify-lib.sh's status_declared_wait_line
+    does. Its date is the latest `until <YYYY-MM-DDTHH:MM[:SS]Z>` those lines
+    record, so a later pause that names none, such as the worker being
+    stopped, does not clear the wait it was already in; its reason is that
+    line's text. It stops counting as the library's does: once that date has
+    passed, or, with none, once the latest pause is older than
+    FM_PAUSE_UNDATED_MAX_SECS.
+    """
+    pauses, resolved = [], set()
+    for event in reversed(status_events(path)):
+        if event["verb"] == "resolved":
+            resolved.add(event["key"])
+            continue
+        if event["verb"] != "paused" or event["key"] in resolved:
+            break
+        pauses.append(event)
+    if not pauses:
+        return False, None
+    dated = [(until, event) for event in pauses for found in [UNTIL_RE.search(event["text"])]
+             for until in [parse_iso(found.group(1)) if found else None] if until is not None]
+    if dated:
+        until, event = dated[0]
+        live = now < until
+    else:
+        until, event = None, pauses[0]
+        undated_max = os.environ.get("FM_PAUSE_UNDATED_MAX_SECS", "")
+        undated_max = int(undated_max) if undated_max.isdigit() and int(undated_max) else 86400
+        at = event["at"] if event["at"] is not None and event["at"] <= now else mtime(path or "")
+        live = at is not None and now - at <= undated_max
+    reason = re.sub(r"[\s,;:-]*" + UNTIL_RE.pattern, "", event["text"], flags=re.I).strip(" ,;:-.")
+    return True, ((until, clip_words(reason, 60)) if live else None)
 
 
 def busy_ts(home: str, task_id: str) -> Optional[int]:
@@ -1843,7 +1906,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
                                "started": started_at(meta), "doing": None, "doing_from": None,
                                "last_sign_of_life": None, "sign_of_life_from": None, "quiet": False,
                                "until": None, "pr": (task.get("pr") or {}).get("url"), "queue": None,
-                               "parked_until": None, "look": None,
+                               "parked_until": None, "look": None, "wait": None, "waits_for": None,
                                "routine": routine_kind(by_id[fid]["routine"], title),
                                "read": read_sources(home, task["id"], ((row or {}).get("hold_reason"),))}
         if task["id"] in merge_ids:
@@ -1889,7 +1952,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
             job.update(state="finished" if "PR merged" in detail else "with Starship")
         elif bucket == "paused":
             job.update(state="waiting")
-            found = re.search(r"\buntil (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)", detail)
+            found = UNTIL_RE.search(detail)
             job["until"] = parse_iso(found.group(1)) if found else None
         elif bucket == "attention":
             if state.get("state") == "failed":
@@ -1908,6 +1971,21 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
             needs.append(hold_need(row, fid))
             if job["state"] in ("stopped", "no reading", "with Starship", "ready to merge", "needs a look"):
                 job["state"] = "decision for you"
+        if job["state"] in ("stopped", "needs a look"):
+            # What a job nothing is working on waits on, from its own records:
+            # a wait its worker declared last is an outside one while it still
+            # counts, unless the worker's own question is still open, which
+            # Starship has passed to the owner; anything else waits on Starship.
+            paused, outside = declared_wait(
+                ((task.get("paths") or {}).get("status_log") or {}).get("path"), now)
+            if paused and bucket == "decision" and state.get("source") == "status-log":
+                job["wait"] = "you"
+            elif outside:
+                job.update(wait="outside", until=outside[0], waits_for=outside[1] or None)
+            else:
+                job["wait"] = "Starship"
+        elif job["state"] == "decision for you":
+            job["wait"] = "you"
         if job["state"] != "needs a look":
             job["look"] = None   # what it waits on Starship for is said only while it does
         if job["state"] == "busy":
@@ -2064,7 +2142,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
                 continue
             base = {"at": at, "date": None, "actor": by_id[fid]["name"], "factory": fid, "job": task_id}
             if verb == "failed":
-                feed.append(dict(base, word="failed", title=title, text="%s failed; Starship is on it." % title))
+                feed.append(dict(base, word="failed", title=title, text="%s failed; it waits on Starship." % title))
             elif verb == "done":
                 done_rows.append((dict(base, title=title, line=event),
                                   task.get("kind") or meta.get("kind") or "ship", meta))
@@ -2862,11 +2940,12 @@ STATE_COLOUR = {"busy": "amber", "decision for you": "red", "ready to merge": "g
 # or that the work is finished. The record keeps the state word, which the
 # count line and the status bar count by (docs/status-bar.md).
 STATE_WORDS = {"needs a look": "waiting on Starship", "with Starship": "finished, now with Starship",
-               "stopped": "stopped, Starship is on it"}
+               "stopped": "stopped, waiting on Starship"}
 # What a `needs a look` job's row says, by what it waits on Starship for (the job's `look`).
-LOOK_WORDS = {"checks": "stopped: its checks raised a question, Starship is on it",
-              "question": "stopped: it asked Starship a question, Starship is on it",
-              "stuck": "stopped: it is stuck, Starship is on it"}
+# No row says Starship is on it: only a busy job is being worked on.
+LOOK_WORDS = {"checks": "waiting on Starship: its checks raised a question",
+              "question": "waiting on Starship: it asked a question",
+              "stuck": "waiting on Starship: it is stuck"}
 # A factory's New on the overview: the outcomes it tells, each led by its word, and how many it shows.
 NEW_LABELS = {"went live": "Went live", "report ready": "Report ready", "settled": "Settled",
               "PR ready": "PR ready", "finished": "Finished", "failed": "Failed", "closed": "Closed"}
@@ -3386,11 +3465,19 @@ class View:
             return "waiting · tries again %s" % clock(job["until"]), "", False
         if job["state"] == "with Starship" and job.get("kind") == "scout":
             return "finished, Starship is reading the report", "", False
+        # A job nothing is working on says what it waits on (its `wait`).
+        if job["state"] in ("stopped", "needs a look") and job.get("wait") == "outside":
+            reason = job.get("waits_for") or "waiting on something outside"
+            if job.get("until") and job["until"] > now:
+                return "paused until %s: %s" % (day_words(iso(job["until"])[:10]), reason), "", False
+            return "paused: %s" % reason, "", False
+        if job["state"] in ("stopped", "needs a look") and job.get("wait") == "you":
+            return "waiting on you", "", False
         if job["state"] == "needs a look" and job.get("look") in LOOK_WORDS:
             return LOOK_WORDS[job["look"]], "", False
         # Only a job the overview counts stopped, the one the top sentence and
-        # the strip count, says Starship is on it; one whose window or worktree
-        # is gone without that reading reads plain stopped.
+        # the strip count, says it waits on Starship; one whose window or
+        # worktree is gone without that reading reads plain stopped.
         if job["state"] == "stopped" and job["id"] not in (self.record["counts"].get("lost_list") or []):
             return "stopped", "", False
         return STATE_WORDS.get(job["state"], job["state"]), "", False
@@ -3502,7 +3589,7 @@ class View:
         if word == "settled":
             text = event["text"]
         elif word == "failed":
-            text = "%s. Starship is on it." % title.rstrip(".")
+            text = "%s. It waits on Starship." % title.rstrip(".")
         elif word == "closed":
             text = "%s, with no change or report on record." % title.rstrip(".")
         else:

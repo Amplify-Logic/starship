@@ -595,7 +595,7 @@ test_the_plain_screen_is_the_record_as_text() {
   assert_equals "$(FM_TERMINAL_THEME=dark python3 "$FACTORY" --plain --width 92)" "$out" "dark leaves plain output unchanged"
   assert_contains "$(printf '%s\n' "$out" | sed -n 1p)" " STARSHIP  │  3 things need you." "the wordmark leads the first sentence"
   assert_contains "$(printf '%s\n' "$out" | sed -n 1,5p | sed 's/Sat 08:00//' | tr '\n' ' ' | tr -s ' ')" \
-    "3 things need you. 1 older question is still open, and 1 more is put off to a date. 2 jobs are running. 1 hit a problem, and Starship is on it. 1 change went live in the last 12 hours." \
+    "3 things need you. 1 older question is still open, and 1 more is put off to a date. 2 jobs are running. 1 hit a problem, and it waits on Starship. 1 change went live in the last 12 hours." \
     "the three sentences"
   assert_equals "$(printf '%s\n' "$out" | grep -F ' ▸ ● ' | tr -s ' ')" \
     " ▸ ● Harvest chart first up · Garden Journal · waiting 3 h" "the cursor starts on the first question"
@@ -608,13 +608,13 @@ test_the_plain_screen_is_the_record_as_text() {
   has_line "$out" " YOUR FACTORIES new in the last 12 hours" "the factories part says since when New tells"
   has_line "$out" " Sample Shop 1 needs you" "a factory's head says how many things there need you, and nothing of who steers"
   has_line "$out" " now ● Search that forgives typos 47 min" "Now leads with what runs"
-  has_line "$out" " ● Sharper cup photos stopped: it is stuck, Starship is on it" "a blocked job"
+  has_line "$out" " ● Sharper cup photos waiting on Starship: it is stuck" "a blocked job"
   has_line "$out" " ● Print shipping labels waiting · tries again 09:30" "a waiting job"
   has_line "$out" " next Gift wrap at checkout, then 2 more lined up" "next in line"
   has_line "$out" " Recipe Box" "a factory with nothing that needs you has no badge"
-  has_line "$out" " ● Search recipes stopped: it asked Starship a question, Starship is on it" \
+  has_line "$out" " ● Search recipes waiting on Starship: it asked a question" \
     "a job stopped on its question shows in Now though nothing runs"
-  has_line "$out" " new 07:20 Failed: Garden reminders. Starship is on it." "New leads with its word and its time"
+  has_line "$out" " new 07:20 Failed: Garden reminders. It waits on Starship." "New leads with its word and its time"
   has_line "$out" " 06:11 PR ready: Share a garden page as a picture" "a PR ready row"
   has_line "$out" " new today Went live: Calmer start screen" "a change that went live"
   assert_not_contains "$out" "Finished: Calmer start screen" "work that went live is told twice"
@@ -1301,13 +1301,13 @@ PY
     "recipe-search=question shop-coupons=checks shop-images=stuck" \
     "the record does not keep what each job that needs a look waits on Starship for"
   out=$(python3 "$FACTORY" --plain --width 100 --factory sample-shop) || fail "--plain --factory failed"
-  has_line "$out" " ● Sharper cup photos stopped: it is stuck, Starship is on it" \
-    "a blocked job does not say it stopped and Starship is on it"
-  has_line "$out" " ● Gift cards at checkout stopped: its checks raised a question, Starship is on it" \
+  has_line "$out" " ● Sharper cup photos waiting on Starship: it is stuck" \
+    "a blocked job does not say it waits on Starship"
+  has_line "$out" " ● Gift cards at checkout waiting on Starship: its checks raised a question" \
     "a question the checks put to Starship reads as the owner's"
   has_line "$out" " · Why the cart is slow finished, Starship is reading the report" \
     "a finished report does not say Starship is reading it"
-  has_line "$(python3 "$FACTORY" --plain --width 100)" " ● Search recipes stopped: it asked Starship a question, Starship is on it" \
+  has_line "$(python3 "$FACTORY" --plain --width 100)" " ● Search recipes waiting on Starship: it asked a question" \
     "a worker's own question to Starship does not say so"
   assert_equals "$(printf '%s\n' "$out" | grep -A2 -F 'Free shipping banner' | tail -n 1 | tr -s ' ')" " just started" \
     "a job two minutes old with no step named does not read just started"
@@ -1317,7 +1317,7 @@ PY
   assert_not_contains "$out" "no step reported" "a row still reads as if a step were missing"
   assert_equals "$(python3 "$FACTORY" --screen | jq -r '[.factories[] | select(.id == "sample-shop") | (.page.now + .page.next)[]
       | select(.id | test("shop-(why|images|banner|cart)$")) | "\(.id)=\(.state): \(.words)"] | sort | join("; ")')" \
-    "shop-banner=busy: just started; shop-cart=busy: at work; shop-images=needs a look: stopped: it is stuck, Starship is on it; shop-why=with Starship: finished, Starship is reading the report" \
+    "shop-banner=busy: just started; shop-cart=busy: at work; shop-images=needs a look: waiting on Starship: it is stuck; shop-why=with Starship: finished, Starship is reading the report" \
     "a second screen is not handed the same words beside each state"
   pass "factory pane: a job's row says whose turn it is, that finished work is finished, and that a new job just started"
 }
@@ -1914,7 +1914,7 @@ test_the_screen_as_data_says_what_the_plain_screen_shows() {
   plain=$(python3 "$FACTORY" --plain --width 100) || fail "--plain failed"
   assert_equals "$(s .schema)" "fm-factory-screen.v1" "schema"
   assert_equals "$(s '[.sentences[] | "\(.to): \(.words)"] | join(" | ")')" \
-    "needs: 3 things need you. 1 older question is still open, and 1 more is put off to a date. | factories: 2 jobs are running. 1 hit a problem, and Starship is on it. | factories: 1 change went live in the last 12 hours." \
+    "needs: 3 things need you. 1 older question is still open, and 1 more is put off to a date. | factories: 2 jobs are running. 1 hit a problem, and it waits on Starship. | factories: 1 change went live in the last 12 hours." \
     "the three sentences, each with the part it speaks for"
   assert_contains "$(printf '%s\n' "$plain" | sed -n 1,5p | sed 's/Sat 08:00//' | tr '\n' ' ' | tr -s ' ')" \
     "$(s '[.sentences[].words] | join(" ")')" "the sentences are the plain screen's"
@@ -1941,7 +1941,7 @@ test_the_screen_as_data_says_what_the_plain_screen_shows() {
     "Sample Shop: 1 needs you||false, Starship steers; Garden Journal: 2 need you|Nothing is running.|false, Starship steers; Recipe Box: |Nothing is running.|false, Starship steers" \
     "each factory's head and Now"
   assert_equals "$(s '.factories[0].jobs | map("\(.title)=\(.words)/\(.elapsed)/\(.step)") | join("; ")')" \
-    "Search that forgives typos=running the search tests: 41 of 58 passed/47 min/1; Pay with a saved card=waiting for the online checks/1 h 52 min/2; Sharper cup photos=stopped: it is stuck, Starship is on it//1; Gift cards at checkout=stopped: its checks raised a question, Starship is on it//1; Print shipping labels=waiting · tries again 09:30//1; Old banner swap=stopped//1" \
+    "Search that forgives typos=running the search tests: 41 of 58 passed/47 min/1; Pay with a saved card=waiting for the online checks/1 h 52 min/2; Sharper cup photos=waiting on Starship: it is stuck//1; Gift cards at checkout=waiting on Starship: its checks raised a question//1; Print shipping labels=waiting · tries again 09:30//1; Old banner swap=stopped//1" \
     "the overview's jobs: what a busy one is doing, how long, on which step; else its state"
   assert_equals "$(s '.steps | join(", ")')" "planning, building, checking, ready to merge" "the four steps"
   assert_equals "$(s '.factories[0].next | "\(.title) then \(.then)\(.words)"')" \
@@ -1949,7 +1949,7 @@ test_the_screen_as_data_says_what_the_plain_screen_shows() {
   has_line "$plain" " next $(s '.factories[0].next | "\(.title)\(.words)"')" "Next is the plain screen's"
   assert_equals "$(s '.factories_heading')" "new in the last 12 hours" "since when New tells"
   assert_equals "$(s '.factories[1].new | map("\(.when) \(.label): \(.text)") | join(" / ")')" \
-    "07:20 Failed: Garden reminders. Starship is on it. / 06:11 PR ready: Share a garden page as a picture" \
+    "07:20 Failed: Garden reminders. It waits on Starship. / 06:11 PR ready: Share a garden page as a picture" \
     "a factory's New, newest first, with their times"
   has_line "$plain" " 06:11 PR ready: Share a garden page as a picture" "that row on the plain screen"
   # A factory's page: its whole queue, the jobs it shows and folds, its rules.
@@ -2112,18 +2112,184 @@ test_a_stopped_job_says_so_and_who_is_on_it() {
   assert_equals "$(jq -r '.stopped[0] | "\(.id) \(.factory)"' <<<"$screen")" "shop-coupons sample-shop" \
     "the screen does not name the stopped job first"
   assert_equals "$(jq -r '.sentences[1].words' <<<"$screen")" \
-    "2 jobs are running. 1 has stopped and 1 hit a problem, and Starship is on them." "the second sentence"
+    "2 jobs are running. 1 has stopped and 1 hit a problem, and they wait on Starship." "the second sentence"
   flat=$(FM_FLEET_STATE_PROBE=$probe overview_cached python3 "$FACTORY" --plain --width 100 | tr -s ' ')
-  assert_contains "$flat" " ● Gift cards at checkout stopped, Starship is on it" "the stopped job does not say so and who is on it"
+  assert_contains "$flat" " ● Gift cards at checkout stopped, waiting on Starship" "the stopped job does not say so and who is on it"
   # Old banner swap lost its worktree, which the overview does not count as
-  # stopped: no sentence counts it, so its row does not claim Starship is on it
+  # stopped: no sentence counts it, so its row does not claim it waits on Starship
   # and the screen does not name it among the stopped jobs.
   assert_contains "$flat" " ● Old banner swap stopped" "the uncounted job no longer reads stopped"
-  assert_not_contains "$flat" "Old banner swap stopped, Starship is on it" \
-    "a job the top sentence does not count says Starship is on it"
+  assert_not_contains "$flat" "Old banner swap stopped, waiting on Starship" \
+    "a job the top sentence does not count says it waits on Starship"
   assert_equals "$(jq -r '[.stopped[].id] | join(",")' <<<"$screen")" "shop-coupons" \
     "the screen names a stopped job the top sentence does not count"
   pass "factory pane: the job the strip counts stopped says so and who is on it, and the screen names it"
+}
+
+# On 2026-11-29 seven fix workers stopped on purpose, each with a paused line
+# naming an outside wait, read `stopped, Starship is on it`, and a scout waiting
+# on the owner's board marks read `stopped: it asked Starship a question,
+# Starship is on it`, as if something were working on them. A job now says what
+# it waits on from its own records: a declared outside wait reads paused, with
+# its date when one is recorded; a question the worker has since declared a wait
+# on reads waiting on you; only work nothing has declared reads waiting on
+# Starship; and no row claims Starship is on it.
+test_a_job_that_is_not_working_says_honestly_what_it_waits_on() {
+  reset_case
+  write_registry
+  write_world
+  python3 - "$HOME_FIX" "$NOW" <<'PY'
+import json, os, sys
+home, now = sys.argv[1], int(sys.argv[2])
+state, path = os.path.join(home, "state"), os.path.join(home, "snapshot.json")
+world = json.load(open(path))
+
+def task(tid, title, cs, detail, lines, kind="ship"):
+    meta = os.path.join(state, tid + ".meta")
+    open(meta, "w").write("kind=%s\nmode=no-mistakes\nyolo=off\nspawn_gen=s%d.1.1\nwindow=tmux:fm-%s\n"
+                          % (kind, now - 7200, tid))
+    status = os.path.join(state, tid + ".status")
+    open(status, "w").write("\n".join(lines) + "\n")
+    os.utime(status, (now - 3600, now - 3600))
+    world["tasks"].append({"id": tid, "kind": kind, "project": "/projects/sample-shop",
+                           "current_state": {"state": cs[0], "source": cs[1], "detail": detail,
+                                             "raw": "state: %s · source: %s · %s" % (cs[0], cs[1], detail)},
+                           "paths": {"meta": {"path": meta}, "status_log": {"path": status}},
+                           "hints": {"open_decisions": []}, "pr": {"url": None}})
+    world["backlog"]["records"].append({
+        "id": tid, "title": title, "repo": "sample-shop", "state": "in_flight", "structured": True, "kind": kind,
+        "captain_actionable": False, "hold_kind": None, "hold_bucket": None, "hold_reason": None, "hold_set": None,
+        "hold_until": None, "unresolved_blocker_ids": [], "since": "2026-11-14",
+        "completion": {"verb": None, "date": None}, "pr_url": None})
+
+# Stopped on purpose: its checks wait on an outside limit until a date, and its
+# worker was then stopped with a second paused line that names no date.
+task("shop-paint", "Paint the cup previews", ("unknown", "run-step"), "run cancelled: no verdict",
+     ["needs-decision [at=%d] [key=nm-r9-ci]: ask-user findings=ci-1" % (now - 9000),
+      "resolved [key=nm-r9-ci] [at=%d]: answered: no code fix, the checks wait on the limit" % (now - 8800),
+      "paused [at=%d]: PR open; its checks wait for the hosted checks limit, until 2026-11-17T00:00Z" % (now - 8700),
+      "paused [at=%d]: worker stopped to free memory; relaunch when the checks return" % (now - 600)])
+# Stopped on purpose with no date recorded.
+task("shop-fonts", "Larger fonts", ("unknown", "run-step"), "run cancelled: no verdict",
+     ["paused [at=%d]: worker stopped to free memory; relaunch when the checks return" % (now - 600)])
+# A scout whose question went to the owner and the builders, who mark a board:
+# its live worker declared that it waits for their marks.
+board = "Mark the board: 12 questions, In / Off / Only if"
+task("shop-vision", "Shop vision draft", ("parked", "status-log"), board,
+     ["done [at=%d]: draft ready" % (now - 9000),
+      "needs-decision [at=%d] [key=board-review]: %s" % (now - 8000, board),
+      "paused [at=%d]: board re-armed, waiting for the builders' marks, decision board-review stays open" % (now - 600)],
+     kind="scout")
+json.dump(world, open(path, "w"), indent=1)
+PY
+  # The window of Gift cards at checkout and of the two stopped on purpose is
+  # gone; the scout's worker is still there.
+  printf 'window=tmux:fm-shop-coupons\n' >> "$HOME_FIX/state/shop-coupons.meta"
+  local probe="$TMP_ROOT/case$CASE/probe" screen flat shop='.factories[] | select(.id == "sample-shop") | .jobs[]'
+  cat > "$probe" <<'SH'
+#!/usr/bin/env bash
+case "$2" in *shop-vision*) echo alive ;; *) echo dead ;; esac
+SH
+  chmod +x "$probe"
+  FM_FLEET_STATE_PROBE=$probe overview_cached data > "$TMP_ROOT/case$CASE/record.json" || fail "--data failed"
+  assert_equals "$(q '.counts.lost_list | join(",")')" "shop-coupons,shop-fonts,shop-paint" \
+    "the overview does not count the three jobs whose workers are gone"
+  assert_equals "$(q "[$shop | select(.id | test(\"shop-(paint|fonts|vision|coupons|search)\$\")) | \"\(.id)=\(.wait)\"] | sort | join(\" \")")" \
+    "shop-coupons=Starship shop-fonts=outside shop-paint=outside shop-search=null shop-vision=you" \
+    "the record does not say what each job that is not working waits on"
+  flat=$(FM_FLEET_STATE_PROBE=$probe overview_cached python3 "$FACTORY" --plain --width 120 --factory sample-shop | tr -s ' ')
+  assert_contains "$flat" " ● Paint the cup previews paused until 17 Nov: PR open; its checks wait for the hosted checks limit" \
+    "a job stopped on an outside wait with a date does not say it is paused until then, on what its dated pause says"
+  assert_contains "$flat" " ● Larger fonts paused: worker stopped to free memory; relaunch when the checks…" \
+    "a job stopped on an outside wait with no date does not say it is paused, on what its pause says"
+  assert_contains "$flat" " ● Shop vision draft waiting on you" \
+    "a question the worker waits on the owner for does not say it waits on you"
+  assert_contains "$flat" " ● Gift cards at checkout stopped, waiting on Starship" \
+    "a stopped job nothing declared does not say it waits on Starship"
+  assert_contains "$flat" " ● Sharper cup photos waiting on Starship: it is stuck" \
+    "a stuck worker does not say it waits on Starship"
+  assert_contains "$flat" "running the search tests: 41 of 58 passed" "the job at work does not say what it is doing"
+  assert_not_contains "$flat" "Starship is on" "a job nothing is working on claims Starship is on it"
+  screen=$(FM_FLEET_STATE_PROBE=$probe overview_cached python3 "$FACTORY" --screen) || fail "--screen failed"
+  assert_equals "$(jq -r '.sentences[1].words' <<<"$screen")" \
+    "2 jobs are running. 3 have stopped and 1 hit a problem: 2 are paused on an outside wait and 2 wait on Starship." \
+    "the second sentence does not say what the stopped jobs wait on"
+  assert_not_contains "$(python3 "$FACTORY" --plain --width 100 | tr -s ' ')" "Starship is on" \
+    "the overview still claims Starship is on work nothing is working on"
+  pass "factory pane: a job that is not working says honestly what it waits on, and only work at work reads at work"
+}
+
+# A worker appends `paused:` before its own pipeline run too, so a worker that
+# died mid-run leaves one behind. A stopped job reads paused only while its
+# declared wait still counts as bin/fm-classify-lib.sh counts it: until its
+# date passes or, with none, for FM_PAUSE_UNDATED_MAX_SECS (a day by default).
+# The wait is read past a `resolved` line for another key, and its date may
+# carry seconds. The row names what the pause says it waits on.
+test_a_stopped_job_reads_paused_only_while_its_declared_wait_counts() {
+  reset_case
+  write_registry
+  write_world
+  python3 - "$HOME_FIX" "$NOW" <<'PY'
+import json, os, sys
+home, now = sys.argv[1], int(sys.argv[2])
+state, path = os.path.join(home, "state"), os.path.join(home, "snapshot.json")
+world = json.load(open(path))
+
+def task(tid, title, lines):
+    meta = os.path.join(state, tid + ".meta")
+    open(meta, "w").write("kind=ship\nmode=no-mistakes\nyolo=off\nspawn_gen=s%d.1.1\nwindow=tmux:fm-%s\n"
+                          % (now - 7200, tid))
+    status = os.path.join(state, tid + ".status")
+    open(status, "w").write("\n".join(lines) + "\n")
+    os.utime(status, (now - 3600, now - 3600))
+    world["tasks"].append({"id": tid, "kind": "ship", "project": "/projects/sample-shop",
+                           "current_state": {"state": "unknown", "source": "run-step", "detail": "run cancelled",
+                                             "raw": "state: unknown · source: run-step · run cancelled"},
+                           "paths": {"meta": {"path": meta}, "status_log": {"path": status}},
+                           "hints": {"open_decisions": []}, "pr": {"url": None}})
+    world["backlog"]["records"].append({
+        "id": tid, "title": title, "repo": "sample-shop", "state": "in_flight", "structured": True, "kind": "ship",
+        "captain_actionable": False, "hold_kind": None, "hold_bucket": None, "hold_reason": None, "hold_set": None,
+        "hold_until": None, "unresolved_blocker_ids": [], "since": "2026-11-14",
+        "completion": {"verb": None, "date": None}, "pr_url": None})
+
+task("shop-lapsed", "Lapsed wait", ["paused [at=%d]: checks wait on the limit until 2026-11-13T00:00Z" % (now - 90000)])
+task("shop-dead", "Dead mid-run", ["paused [at=%d]: running my pipeline" % (now - 90000)])
+task("shop-secs", "Wait with seconds",
+     ["paused [at=%d] [key=ci]: waiting on GitHub minutes until 2026-12-01T00:00:00Z" % (now - 900),
+      "resolved [key=other] [at=%d]: answered: another decision" % (now - 600)])
+task("shop-bare", "Bare pause", ["paused [at=%d]:" % (now - 600)])
+task("shop-word", "Word until", ["paused [at=%d]: waiting until the limit resets" % (now - 600)])
+task("shop-both", "Both untils", ["paused [at=%d]: holding until the limit resets until 2026-12-01T00:00Z" % (now - 600)])
+task("shop-own", "Own key resolved",
+     ["paused [at=%d] [key=ci]: waiting on GitHub minutes until 2026-12-01T00:00Z" % (now - 900),
+      "resolved [key=ci] [at=%d]: answered: the minutes are back" % (now - 600)])
+json.dump(world, open(path, "w"), indent=1)
+PY
+  local probe="$TMP_ROOT/case$CASE/probe" flat shop='.factories[] | select(.id == "sample-shop") | .jobs[]'
+  printf '#!/usr/bin/env bash\necho dead\n' > "$probe"
+  chmod +x "$probe"
+  FM_FLEET_STATE_PROBE=$probe overview_cached data > "$TMP_ROOT/case$CASE/record.json" || fail "--data failed"
+  assert_equals "$(q "[$shop | select(.id | test(\"shop-(lapsed|dead|secs|bare|own)\$\")) | \"\(.id)=\(.wait)\"] | sort | join(\" \")")" \
+    "shop-bare=outside shop-dead=Starship shop-lapsed=Starship shop-own=Starship shop-secs=outside" \
+    "the record counts a wait the supervisors no longer count, or drops one they still count"
+  flat=$(FM_FLEET_STATE_PROBE=$probe overview_cached python3 "$FACTORY" --plain --width 120 --factory sample-shop | tr -s ' ')
+  assert_contains "$flat" " ● Lapsed wait stopped, waiting on Starship" "a wait whose date has passed still reads paused"
+  assert_contains "$flat" " ● Dead mid-run stopped, waiting on Starship" "a day-old undated pause still reads paused"
+  assert_contains "$flat" " ● Wait with seconds paused until 1 Dec: waiting on GitHub minutes" \
+    "a wait dated with seconds, past another key's resolved line, does not read paused until its date with its reason"
+  assert_contains "$flat" " ● Bare pause paused: waiting on something outside" \
+    "a pause that gives no reason does not fall back to the generic words"
+  assert_contains "$flat" " ● Word until paused: waiting until the limit resets" \
+    "a reason that uses the word until loses words that are not its date"
+  assert_contains "$flat" " ● Both untils paused until 1 Dec: holding until the limit resets" \
+    "a dated reason that also uses the word until loses words that are not its date"
+  assert_contains "$flat" " ● Own key resolved stopped, waiting on Starship" "a wait its own key resolved still reads paused"
+  FM_PAUSE_UNDATED_MAX_SECS=100000 FM_FLEET_STATE_PROBE=$probe overview_cached data > "$TMP_ROOT/case$CASE/record.json" \
+    || fail "--data failed"
+  assert_equals "$(q "$shop | select(.id == \"shop-dead\") | .wait")" "outside" \
+    "an undated pause within FM_PAUSE_UNDATED_MAX_SECS does not read as an outside wait"
+  pass "factory pane: a stopped job reads paused only while its declared wait counts"
 }
 
 # act <json>: one action from a second screen; prints its answer.
@@ -3907,7 +4073,7 @@ test_since_you_last_looked_follows_the_owners_last_look() {
   out=$(python3 "$FACTORY" --plain --width 92) || fail "--plain failed"
   has_line "$out" " YOUR FACTORIES new since you looked at 06:30" "New names when the owner last looked"
   assert_not_contains "$out" "PR ready: Share a garden page" "an outcome from before the last look is still listed"
-  has_line "$out" " new 07:20 Failed: Garden reminders. Starship is on it." \
+  has_line "$out" " new 07:20 Failed: Garden reminders. It waits on Starship." \
     "an outcome after the last look is listed"
   # Coming back starts a new look; while it lasts the feed keeps its start.
   drive_keys DOWN
@@ -4245,7 +4411,7 @@ test_routine_runs_fold_into_one_line_and_stay_out_of_the_feed() {
   assert_not_contains "$out" "Reminder pass 0750" "the running pass folds into the routine line"
   assert_not_contains "$out" "Reminder pass 0600" "a finished pass is in the feed"
   has_line "$out" " ● Reminder pass 0715 failed" "a failed pass shows as usual"
-  has_line "$out" " 07:20 Failed: Reminder pass 0715. Starship is on it." \
+  has_line "$out" " 07:20 Failed: Reminder pass 0715. It waits on Starship." \
     "a failed pass is in its factory's New"
   pass "factory pane: routine runs fold into one line, and only a failed one reaches the feed"
 }
@@ -4438,6 +4604,8 @@ fm_test_run \
   test_an_older_question_can_be_brought_back_or_let_go \
   test_needs_you_is_most_pressing_first_and_the_strip_names_the_first \
   test_a_stopped_job_says_so_and_who_is_on_it \
+  test_a_job_that_is_not_working_says_honestly_what_it_waits_on \
+  test_a_stopped_job_reads_paused_only_while_its_declared_wait_counts \
   test_an_action_from_a_second_screen_says_what_went_and_refuses_what_cannot \
   test_a_factory_page_shows_its_rules_size_against_the_cap \
   test_the_whole_queue_is_counted_in_sight \
