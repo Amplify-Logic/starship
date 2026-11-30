@@ -597,8 +597,9 @@
 #   raw Pi command refuses. The pin is recorded as account= (and Pi's
 #   account_provider=) in the task record and on the spawned line. A local
 #   secondmate first checks config/secondmate-accounts/<id>/<runner>-account
-#   in this launching home, then falls back to its home-wide pin when absent.
-#   Pins are never inherited; remote per-mate overrides refuse locally.
+#   in this launching home, then config/secondmate-account-default/
+#   <runner>-account, then falls back to its home-wide pin when both are absent.
+#   Pins are never inherited; remote per-mate or default pins refuse locally.
 #   T3 Code refuses a pin because its provider instance owns the account.
 #   bin/fm-worker-account-lib.sh owns parsing, the check, and the shed list.
 # Declared account lists (config/claude-accounts, config/codex-accounts,

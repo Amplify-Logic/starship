@@ -71,8 +71,9 @@
 # recorded as account=, which a ship or scout relaunch reuses unless an
 # explicit --account moves it. config/claude-accounts replaces the home-wide
 # Claude pin, which must then be absent, and a local Claude secondmate's agent
-# never draws from it: it needs its own per-secondmate pin. Codex has no pin,
-# so a Codex secondmate's agent launches exactly as it would without the list.
+# never draws from it: it needs its own per-secondmate or every-secondmate
+# pin. Codex has no pin, so a Codex secondmate's agent launches exactly as it
+# would without the list.
 # Codex's sign-in check is `codex login status`, which exits 0 only when the
 # selected CODEX_HOME holds a login and ignores environment credentials.
 
@@ -162,24 +163,33 @@ fm_worker_account_read() {
 }
 
 # fm_worker_account_config <harness> <config-dir> [<secondmate-id>]
-# Prints the directory containing the applicable pin. Only a missing per-mate
-# file falls back to the home pin; unreadable or malformed files still select
-# the override so the ordinary parser refuses them. Non-pinnable runners and
-# ordinary workers keep the supplied directory unchanged.
+# Prints the directory containing the applicable pin. For a secondmate that is
+# config/secondmate-accounts/<id>/, then the every-secondmate default
+# config/secondmate-account-default/, then the home pin. The default lives
+# outside config/secondmate-accounts/ because any name there, dotted or not,
+# is a legal secondmate id. Only a missing file falls back to the next level;
+# unreadable or malformed files still select their level so the ordinary
+# parser refuses them. Non-pinnable runners and ordinary workers keep the
+# supplied directory unchanged.
 fm_worker_account_config() {
   local harness=$1 config=$2 mate=${3:-} file candidate rc
   if [ -z "$mate" ] || ! file=$(fm_worker_account_file "$harness"); then
     printf '%s\n' "$config"
     return 0
   fi
-  candidate="$config/secondmate-accounts/$mate"
-  fm_worker_account_read "$harness" "$candidate/$file" >/dev/null
-  rc=$?
-  case "$rc" in
-  3) printf '%s\n' "$config" ;;
-  4) return 1 ;;
-  *) printf '%s\n' "$candidate" ;;
-  esac
+  for candidate in "$config/secondmate-accounts/$mate" "$config/secondmate-account-default"; do
+    fm_worker_account_read "$harness" "$candidate/$file" >/dev/null
+    rc=$?
+    case "$rc" in
+    3) ;;
+    4) return 1 ;;
+    *)
+      printf '%s\n' "$candidate"
+      return 0
+      ;;
+    esac
+  done
+  printf '%s\n' "$config"
 }
 
 # fm_worker_account_resolve <harness> <config-dir> <setting>
@@ -464,7 +474,7 @@ fm_worker_account_select() {
     setting="config/$pin_file"
     [ "$selected_config" = "$config" ] || setting="$selected_config/$pin_file"
     if [ -n "$listed" ] && [ "$selected_config" = "$config" ]; then
-      echo "error: config/$list_file chooses accounts for ships and scouts only; secondmate $mate needs its own pin in config/secondmate-accounts/$mate/$pin_file" >&2
+      echo "error: config/$list_file chooses accounts for ships and scouts only; secondmate $mate needs its own pin in config/secondmate-accounts/$mate/$pin_file or config/secondmate-account-default/$pin_file" >&2
       return 1
     fi
     selection=$(fm_worker_account_resolve "$harness" "$selected_config" "$setting") || return 1

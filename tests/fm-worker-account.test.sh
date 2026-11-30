@@ -496,6 +496,67 @@ test_secondmate_account_refusals() {
   pass "unusable per-mate pins name the setting and refuse rather than use the primary's usable account"
 }
 
+test_secondmate_account_default() {
+  local out rc id=acct-sm-default harness file variable worker default root
+  for harness in claude pi pi-signed; do
+    new_case "secondmate-default-$harness" "$harness"
+    case "$harness" in
+    claude) file=claude-account; variable=CLAUDE_CONFIG_DIR; worker=claude ;;
+    *) file=pi-account; variable=PI_CODING_AGENT_DIR; worker=pi ;;
+    esac
+    for root in primary every-mate mate; do
+      signed_in_claude_root "$CASE/$root"
+    done
+    printf 'openai-codex\n' > "$CASE/primary/signed-in"
+    printf 'openai-codex\n' > "$CASE/every-mate/signed-in"
+    printf 'openai-codex\n' > "$CASE/mate/signed-in"
+    default="$HOME_DIR/config/secondmate-account-default/$file"
+    mkdir -p "$HOME_DIR/config/secondmate-account-default" "$HOME_DIR/config/secondmate-accounts/$id-own"
+    printf '%s\n' "$CASE/primary" > "$HOME_DIR/config/$file"
+    printf '%s\n' "$CASE/every-mate" > "$default"
+    printf '%s\n' "$CASE/mate" > "$HOME_DIR/config/secondmate-accounts/$id-own/$file"
+    if [ "$harness" != claude ]; then
+      printf 'openai-codex\n' >> "$HOME_DIR/config/$file"
+      printf 'openai-codex\n' >> "$default"
+      printf 'openai-codex\n' >> "$HOME_DIR/config/secondmate-accounts/$id-own/$file"
+    fi
+    out=$(spawn_account_secondmate "$id" --model openai-codex/gpt-5.5); rc=$?
+    expect_code 0 "$rc" "a $harness secondmate without its own pin should launch on the default: $out"
+    assert_contains "$out" "account=$CASE/every-mate" "the every-secondmate default must override the home pin"
+    run_pane
+    assert_grep "$variable=$CASE/every-mate" "$CASE/$worker-worker" "the mate must receive the default account"
+    out=$(spawn_account_secondmate "$id-own" --model openai-codex/gpt-5.5); rc=$?
+    expect_code 0 "$rc" "a $harness secondmate with its own pin should launch: $out"
+    assert_contains "$out" "account=$CASE/mate" "a per-mate pin must win over the default"
+    run_pane
+    assert_grep "$variable=$CASE/mate" "$CASE/$worker-worker" "the mate must receive its own account, not the default"
+    out=$(spawn_ship "$id-ship" --model openai-codex/gpt-5.5); rc=$?
+    expect_code 0 "$rc" "an ordinary worker must keep the home pin: $out"
+    run_pane
+    assert_grep "$variable=$CASE/primary" "$CASE/$worker-worker" "the every-secondmate default must not pin ordinary workers"
+    printf 'relative\n' > "$default"
+    [ "$harness" = claude ] || printf 'openai-codex\n' >> "$default"
+    out=$(spawn_account_secondmate "$id-bad" --model openai-codex/gpt-5.5); rc=$?
+    expect_code 1 "$rc" "a malformed every-secondmate default must refuse: $out"
+    assert_refused_before_launch "$id-bad" "$out" "$default"
+  done
+  pass "the every-secondmate default pins local Claude, Pi, and pi-signed secondmates without their own pin, refuses when malformed, and leaves ships alone"
+}
+
+test_remote_secondmate_account_default_refuses_locally() {
+  local out rc id=acct-remote-default
+  new_case remote-account-default claude
+  mkdir -p "$HOME_DIR/config/secondmate-account-default"
+  printf 'ordinary\n' > "$HOME_DIR/config/secondmate-account-default/claude-account"
+  printf -- '- %s - Remote fixture (host: account-test.invalid; root: /srv/firstmate; home: /srv/mate; scope: tests; projects: none; added 2026-10-17)\n' \
+    "$id" > "$HOME_DIR/data/secondmates.md"
+  out=$(fm_test_run_spawn "$HOME_DIR" "$WT" "$FAKEBIN" "$id" --secondmate); rc=$?
+  expect_code 1 "$rc" "a primary-side every-secondmate default must refuse a remote route"
+  assert_refused_before_launch "$id" "$out" "$HOME_DIR/config/secondmate-account-default/claude-account cannot pin remote secondmate"
+  assert_absent "$CASE/claude-checks" "a remote refusal must not inspect a local login"
+  pass "a remote route refuses the every-secondmate default instead of silently ignoring it"
+}
+
 test_remote_secondmate_account_override_refuses_locally() {
   local out rc id=acct-remote
   new_case remote-account claude
@@ -652,7 +713,12 @@ test_account_list_secondmate_needs_its_own_pin() {
   out=$(spawn_account_secondmate "$id"); rc=$?
   expect_code 0 "$rc" "a secondmate with its own pin should launch under a list: $out"
   assert_contains "$out" "account=$CASE/mate" "the secondmate should launch on its own pin"
-  pass "a list never chooses a secondmate's account: it needs its own pin and refuses --account"
+  mkdir -p "$HOME_DIR/config/secondmate-account-default"
+  printf '%s\n' "$CASE/mate" > "$HOME_DIR/config/secondmate-account-default/claude-account"
+  out=$(spawn_account_secondmate "$id-default"); rc=$?
+  expect_code 0 "$rc" "a secondmate covered by the every-secondmate default should launch under a list: $out"
+  assert_contains "$out" "account=$CASE/mate" "the secondmate should launch on the every-secondmate default"
+  pass "a list never chooses a secondmate's account: it needs its own or the every-secondmate pin and refuses --account"
 }
 
 # declare_codex_accounts <entry>...: the home's config/codex-accounts list.
@@ -762,7 +828,9 @@ test_codex_account_list_leaves_secondmates_alone() {
 
 test_secondmate_account_override
 test_secondmate_account_refusals
+test_secondmate_account_default
 test_remote_secondmate_account_override_refuses_locally
+test_remote_secondmate_account_default_refuses_locally
 test_remote_secondmate_refuses_account
 test_absent_pin_keeps_the_launch_unchanged
 test_claude_pin_selects_the_root_and_sheds_ambient_credentials

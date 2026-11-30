@@ -9,7 +9,7 @@ Each setting section keeps the heading it had in configuration.md, so its title 
 
 | What you want to configure | Start here |
 | --- | --- |
-| Worker permissions, accounts, or environment (this fork's additions) | [Worker command guard](#worker-command-guard-configcommand-guard), [worker outward actions](#worker-outward-actions-configoutward-permissions), [Claude concise prompt](#claude-concise-prompt-configclaude-concise-prompt), and [vendor account pinning](#vendor-account-pinning-configaccountsjson) |
+| Worker permissions, accounts, or environment (this fork's additions) | [Worker command guard](#worker-command-guard-configcommand-guard), [worker outward actions](#worker-outward-actions-configoutward-permissions), [Claude concise prompt](#claude-concise-prompt-configclaude-concise-prompt), [vendor account pinning](#vendor-account-pinning-configaccountsjson), and [one account for every secondmate](#per-secondmate-account-pins) |
 | Backlog, preferences, and memory (this fork's additions) | [Startup digest trim](#startup-digest-trim-configstartup-digest-trim) and [address and tone](#address-and-tone) |
 | Naming the factories the Factory pane shows | [Factory registry](#factory-registry-datafactoriesmd) |
 | Light (cream) or dark for the whole workspace in one switch | [Workspace theme](#workspace-theme-configworkspace-theme) |
@@ -146,6 +146,19 @@ In [several Claude accounts](configuration.md#several-claude-accounts-configclau
 
 The list is opt-in: without it, every launch, including the single pin above, behaves exactly as before, and `--account` keeps naming a [vendor account registry](#vendor-account-pinning-configaccountsjson) entry; a Claude `--account` with neither the list nor that registry refuses.
 Other runners ignore the list, and their `--account` keeps naming a vendor account registry entry, refusing where that registry has no account concept for them; in a home with the list and no `config/accounts.json`, their `--account` refuses because the list applies to Claude workers only.
+
+### Per-secondmate account pins
+
+In [per-secondmate account pins](configuration.md#per-secondmate-account-pins), one home-wide switch can also set the account for every local secondmate at once:
+
+To start every local secondmate's own agent on one account, create `config/secondmate-account-default/claude-account` or `config/secondmate-account-default/pi-account` in the primary home, in the same [file format](configuration.md#file-format-and-provider-selection), with the same sign-in checks and refusal rules as the other pins.
+It covers the runners a per-secondmate pin covers: Claude and Pi, with `pi` and `pi-signed` sharing `pi-account`.
+A secondmate's own `config/secondmate-accounts/<id>/` pin wins, then this default, then the home-wide worker pin or the unpinned launch.
+The default sits in its own directory because any name inside `config/secondmate-accounts/` is a legal secondmate identifier.
+An empty, malformed, unreadable, or unusable default refuses with its path rather than falling back to the home-wide pin.
+Ships and scouts never read it, and it also satisfies a Claude secondmate's own pin under [several Claude accounts](configuration.md#several-claude-accounts-configclaude-accounts).
+A remote route refuses it before launch, exactly as it refuses a per-secondmate pin.
+For example, when the first mate runs on the ordinary `~/.claude` login, `config/secondmate-account-default/claude-account` containing `ordinary` starts every local Claude secondmate without a pin of its own on that login, even while `config/claude-account` pins workers elsewhere.
 
 ### Home brief include
 
