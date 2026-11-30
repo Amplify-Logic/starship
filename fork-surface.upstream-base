@@ -1,4 +1,4 @@
-# upstream_base = 30dae608a56b8bb4b5324ba0ae0d3082cab3d679
+# upstream_base = 2d15e1b005b998ff67e5027ed51b91e0b443960c
 .agents/hooks.json
 .agents/skills/afk/SKILL.md
 .agents/skills/agent-skill-trigger-index/SKILL.md
