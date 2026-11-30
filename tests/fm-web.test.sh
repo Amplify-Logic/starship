@@ -774,6 +774,41 @@ SH
   pass "a direct-line mate is a second chat on the page, read and sent to only through the direct line"
 }
 
+# A mate spawned on a worker account pin writes its conversation only under
+# the Claude config directory its spawn recorded, which the direct-line list
+# names; the page reads it from there instead of showing it starting up.
+test_a_direct_line_mate_on_a_pinned_account_is_read() {
+  local home root port cookie mate crew out msession=99999999-8888-7777-6666-333333333333
+  home=$(make_home dlpin)
+  mate=$TMP_ROOT/dlpin-quick
+  crew=$TMP_ROOT/dlpin-crew
+  mkdir -p "$mate/state" "$crew/projects/-quick"
+  printf '%s\n' "$$" > "$mate/state/.lock"
+  printf '%s\n' "$msession" > "$mate/state/.lock-session"
+  printf '%s\n' '{"type":"user","uuid":"qu1","origin":{"kind":"human"},"message":{"role":"user","content":"Pinned question"}}' \
+    '{"type":"assistant","uuid":"qa1","message":{"id":"msg_q","role":"assistant","content":[{"type":"text","text":"A pinned answer."}]}}' \
+    > "$crew/projects/-quick/$msession.jsonl"
+  write_basic_transcript "$(transcript "$home")"
+  root=$(make_root "$home" "sent: tmux %1")
+  jq -cn --arg mate "$mate" --arg crew "$crew" '{schema:"fm-direct-line-mates.v1", mates:[
+    {id:"quick", home:$mate, remote:false, direct_line:true, claude_config_dir:$crew}]}' > "$home/dl.list"
+  cat > "$root/bin/fm-direct-line.sh" <<'SH'
+#!/usr/bin/env bash
+case "$1" in
+  list) cat "$FM_HOME/dl.list" ;;
+  *) exit 2 ;;
+esac
+SH
+  chmod +x "$root/bin/fm-direct-line.sh"
+  port=$(start_web "$home" "$root")
+  cookie=$(sign_in "$home" "$port")
+  out=$(curl -sS --cookie "$cookie" "http://127.0.0.1:$port/api/conversation?mate=quick")
+  assert_not_equals "$(jq -r '.state' <<<"$out")" "starting" "a live mate on a pinned account is not left starting up"
+  assert_contains "$(jq -r '[.items[].html] | join(" ")' <<<"$out")" "A pinned answer." \
+    "the mate's conversation is read from its recorded account"
+  pass "a direct-line mate on a pinned worker account is read from the account its spawn recorded"
+}
+
 # A direct-line send that stopped while typing (exit 4, state unknown) is never
 # typed again, so the page says it was not confirmed and keeps the draft; only a
 # send still under way (exit 4, state sending) is reported as reaching the mate.
@@ -2608,6 +2643,7 @@ test_send_uses_desk_voice_with_saved_images
 test_send_reports_typed
 test_a_long_paste_is_sent_and_the_limit_is_named
 test_a_direct_line_mate_is_a_second_chat_on_the_page
+test_a_direct_line_mate_on_a_pinned_account_is_read
 test_a_direct_line_mate_is_told_truly_and_forgotten_when_gone
 test_no_direct_line_mate_means_no_choice
 test_a_reply_links_files_under_the_home_and_serves_them_read_only

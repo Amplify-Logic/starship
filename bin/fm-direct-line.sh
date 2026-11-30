@@ -21,7 +21,8 @@
 #   list          fm-direct-line-mates.v1     every registered second mate:
 #                 id, summary, home, remote, direct_line, talking_with_owner,
 #                 talking_reason, talking_until, last_owner_message_at,
-#                 waiting_until (epochs, or null)
+#                 waiting_until (epochs, or null), claude_config_dir (the
+#                 Claude config directory the mate's spawn recorded, or null)
 #   send, delivery, answered
 #                 fm-direct-line-delivery.v1  mate, client_id, state, outcome,
 #                 detail, parent_copy, images, created_at, updated_at, and
@@ -31,6 +32,14 @@
 #                 fm-direct-line-talking.v1   mate, enabled, talking, reason,
 #                 until, last_owner_message_at, waiting_until
 #   conversation  fm-web-conversation.v1      bin/fm-web.py owns its fields
+#
+# CLAUDE CONFIG DIRECTORY. A mate spawned on a worker account pin
+# (config/claude-account, bin/fm-worker-account-lib.sh) runs Claude with that
+# CLAUDE_CONFIG_DIR, so its transcript lives only there. The directory is what
+# the spawn recorded in this home's state/<mate>.meta: harness=claude and an
+# account= that is an absolute, existing directory. `conversation` hands it to
+# bin/fm-web.py, and `list` names it for the web page; anything else (no pin,
+# `ordinary`, a named registry account, another harness) gives none.
 #
 # RESOLUTION. A mate is resolved only through this home's registry,
 # data/secondmates.md, and then asserted before anything is read or typed: the
@@ -143,6 +152,8 @@ command -v python3 >/dev/null 2>&1 || die "python3 is required"
 . "$SCRIPT_DIR/fm-parent-channel-lib.sh"
 # shellcheck source=bin/fm-direct-line-lib.sh
 . "$SCRIPT_DIR/fm-direct-line-lib.sh"
+# shellcheck source=bin/fm-backend.sh
+. "$SCRIPT_DIR/fm-backend.sh"
 
 CLIENT_ID_RE='^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$'
 TASK_ID_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
@@ -223,6 +234,15 @@ check_mate() {  # <id> <need-enabled>
   return 0
 }
 
+# The Claude config directory mate <id>'s spawn recorded, or nothing (header).
+mate_claude_dir() {  # <id>
+  local meta="$STATE/$1.meta" account
+  [ "$(fm_meta_get "$meta" harness)" = claude ] || return 0
+  account=$(fm_meta_get "$meta" account)
+  case "$account" in /*) [ -d "$account" ] && printf '%s\n' "$account" ;; esac
+  return 0
+}
+
 resolve_mate() {  # <id> [need-enabled, default 1]
   check_mate "$1" "${2:-1}" || refuse "$MATE_ERR"
   mate_env
@@ -250,7 +270,7 @@ talking_json() {
 }
 
 cmd_list() {
-  local line rows='' row enabled talking reason until last waiting id rc
+  local line rows='' row enabled talking reason until last waiting id rc claude_dir
   [ "$#" -eq 0 ] || refuse "usage: fm-direct-line.sh list"
   [ ! -L "$REGISTRY" ] || refuse "$(secondmate_registry_symlink_refusal "$REGISTRY")"
   if [ -f "$REGISTRY" ]; then
@@ -261,7 +281,7 @@ cmd_list() {
         --arg home "$SECONDMATE_REGISTRY_HOME" \
         --argjson remote "$([ "$SECONDMATE_REGISTRY_REMOTE" -eq 1 ] && echo true || echo false)" \
         '{id:$id, summary:$summary, home:$home, remote:$remote}')
-      enabled=false talking=false reason='' until='' last='' waiting='' rc=0
+      enabled=false talking=false reason='' until='' last='' waiting='' claude_dir='' rc=0
       check_mate "$id" 1 || rc=$?
       if [ "$rc" -eq 0 ]; then
         enabled=true
@@ -272,13 +292,15 @@ cmd_list() {
         fi
         last=$(fm_direct_line_last_owner_message "$STATE" "$MATE_ID")
         waiting=$(fm_direct_line_waiting_until "$MATE_HOME")
+        claude_dir=$(mate_claude_dir "$MATE_ID")
       fi
       row=$(jq -c --argjson direct "$enabled" --argjson talking "$talking" --arg reason "$reason" \
         --argjson until "$(json_epoch "$until")" --argjson last "$(json_epoch "$last")" \
-        --argjson waiting "$(json_epoch "$waiting")" \
+        --argjson waiting "$(json_epoch "$waiting")" --arg claude_dir "$claude_dir" \
         '. + {direct_line:$direct, talking_with_owner:$talking,
           talking_reason:(if $reason == "" then null else $reason end),
-          talking_until:$until, last_owner_message_at:$last, waiting_until:$waiting}' <<<"$row")
+          talking_until:$until, last_owner_message_at:$last, waiting_until:$waiting,
+          claude_config_dir:(if $claude_dir == "" then null else $claude_dir end)}' <<<"$row")
       rows="$rows$row"$'\n'
     done < "$REGISTRY"
   fi
@@ -636,7 +658,10 @@ cmd_talking() {
 cmd_conversation() {
   [ "$#" -eq 1 ] || refuse "usage: fm-direct-line.sh conversation <mate-id>"
   resolve_mate "$1"
-  "${MATE_ENV[@]}" python3 "$SCRIPT_DIR/fm-web.py" conversation --home "$MATE_HOME"
+  local claude_dir args=()
+  claude_dir=$(mate_claude_dir "$MATE_ID")
+  [ -z "$claude_dir" ] || args=(--claude-config-dir "$claude_dir")
+  "${MATE_ENV[@]}" python3 "$SCRIPT_DIR/fm-web.py" conversation --home "$MATE_HOME" ${args[@]+"${args[@]}"}
 }
 
 cmd_waiting() {
