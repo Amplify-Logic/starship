@@ -287,6 +287,7 @@ An add-on keeps this repository's layout, so a tool moves between the two by mov
 
 - Every skill in the add-on's `.agents/skills/` is linked into the home's checkout as an opt-in skill is, and replaces an opt-in skill of the same name.
 - Hooks in the add-on's `hooks/<point>/` run beside this repository's own built-in `hooks/<point>/`, in name order, and replace a built-in hook of the same name: `bootstrap` adds read-only startup checks, `session-start` adds standing instructions to the session-start digest, `sentinel` names work that keeps the host sentinel watching a home with no task in flight, `watcher` files are sourced into the watcher when it starts, `deck-staging` adds staging runs to the Action Deck, and `todo-admit`, `todo-verbs` and `todo-page` extend the daily to-do page (below).
+- A `desk-floater/settings` file sets the Mac desk floater's own colours and reply defaults ([Your own look](desk-floater.md#your-own-look)).
 - A `leak-words` file at the add-on's root adds its words to the home's [private leak words](#private-leak-words-configleak-words), so a private team add-on can carry that team's names to every teammate.
 
 `/updatefirstmate` ("update starship") fast-forwards the add-on from its origin with the same guards as the shared code and relinks its skills, and a remote second mate's home fast-forwards the add-on its own `config/addon` names.
@@ -294,6 +295,8 @@ An add-on keeps this repository's layout, so a tool moves between the two by mov
 Personal tools that serve one home only, such as glasses tools or device configuration staging, live in that home's own add-on rather than here.
 The add-on is never registered automatically: rebuilding the project registry from the clones under `projects/` skips the checkout `bin/fm-addon.sh root` names.
 Register the add-on as an ordinary project when workers should change it; that is how an owner builds their own changes into it, and first setup may register a new owner's add-on this way.
+An owner can also say `Refine: <what>`, and the first mate makes that change on the owner's own layer at once, in the add-on when it changes how the home works, and offers to share it as a pull request only afterwards ([`refine`](../.agents/skills/refine/SKILL.md)).
+`bin/fm-refine.sh` owns the guards on that write: the add-on must be the owner's own, on its default branch and clean, and the change lands as one commit saved to the add-on's own origin, so the next update keeps it.
 The add-on is home-local and is not inherited by secondmate homes, though its `leak-words` list reaches them inside the inherited word list.
 `bin/fm-addon.sh` owns the configuration, the hook points and their contract, and the install.
 

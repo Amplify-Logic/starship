@@ -129,6 +129,18 @@ The motion, the motion one click brings back and the stay are per home and survi
 The words for the eye come from the Stop hook that speaks Claude's reply (`bin/fm-claude-reply-speak.sh`, whose header owns the rule): the outcome is the first one or two sentences of the reply's opening paragraph, at most about 45 words, without any sentence that points at the screen, and the ask is the reply's last question.
 They are kept with the spoken line in the reply history, as its caption and its whole written reply, and read back with `bin/fm-speak.sh --caption` and `--full`; a reply with none, such as a line Firstmate spoke itself, shows its spoken line.
 
+### Your own look
+
+The floater's colours and its reply defaults can be your own without changing its code: they are read from `desk-floater/settings` in your home's [private add-on](fork-configuration.md#private-add-on-configaddon), which is where a `Refine:` about the floater lands ([`refine`](../.agents/skills/refine/SKILL.md)).
+The file holds `key = value` lines; blank lines and lines starting with `#` are ignored, and so is anything the floater does not read, so an odd line keeps the built-in look.
+
+- Colours take one `#rrggbb` for both light and dark, or two, light then dark: `paper`, `ink`, `soft`, `line`, `wash` and `warn` for the card, `accent` for Talk at rest, offers and badges, `stop` for Stop, and `alert` for the muted voice and warning badges.
+- `motion` (`off`, `calm` or `full`) and `stay` (seconds, 3 to 600) are defaults, and your latest choice wins whichever way you made it: a pick of a motion or a stay in the right-click menu counts over the file and keeps only what you picked, and a refine that sets `motion` or `stay` here clears your earlier pick of that one.
+
+The floater reads the file when it starts; a refine that changes it restarts a running floater, so the change shows at once.
+`desk-floater/Sources/FloaterLook.swift` owns the keys and how they are read.
+The Windows floater does not read this file.
+
 ### Do it
 
 When Firstmate offers to take a step on your screen, the bubble shows one line saying what will happen, with **Do it** and **Not now**.

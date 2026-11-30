@@ -1418,23 +1418,45 @@ struct ReplyMotion: Equatable {
         return motion
     }
 
+    static let keys = ["motion", "last", "stay"]
+
+    func line(_ key: String) -> String {
+        switch key {
+        case "motion": return "motion=\(style.rawValue)"
+        case "last": return "last=\(last.rawValue)"
+        default: return "stay=\(Int(stay))"
+        }
+    }
+
     var text: String {
-        "motion=\(style.rawValue)\nlast=\(last.rawValue)\nstay=\(Int(stay))\n"
+        Self.keys.map(line).joined(separator: "\n") + "\n"
     }
 
-    static func load(home: String) -> ReplyMotion {
-        guard let text = try? String(contentsOfFile: path(home: home), encoding: .utf8) else { return ReplyMotion() }
-        return parse(text)
+    /// The home's own choice, read over <defaults>: the owner's add-on
+    /// defaults (FloaterLook.motionDefaults), which count only where the home
+    /// has not chosen.
+    static func load(home: String, defaults: String = "") -> ReplyMotion {
+        let text = (try? String(contentsOfFile: path(home: home), encoding: .utf8)) ?? ""
+        return parse(defaults + "\n" + text)
     }
 
-    /// Keeps the setting; false when it could not be kept.
+    /// Keeps <keys> of the setting, the ones the owner just chose, and leaves
+    /// every other line of the home's file as it is, so a key the owner never
+    /// picked keeps following the add-on's default; false when it could not
+    /// be kept.
     @discardableResult
-    func save(home: String) -> Bool {
+    func save(home: String, keys: [String]) -> Bool {
         let file = Self.path(home: home)
         let dir = (file as NSString).deletingLastPathComponent
         guard (try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)) != nil else {
             return false
         }
+        let old = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+        let others = old.split(whereSeparator: \.isNewline).map(String.init).filter { line in
+            let key = line.split(separator: "=", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces) ?? ""
+            return !keys.contains(key)
+        }
+        let text = (others + keys.map(line)).joined(separator: "\n") + "\n"
         return (try? text.write(toFile: file, atomically: true, encoding: .utf8)) != nil
     }
 
@@ -1780,7 +1802,9 @@ final class FloaterModel: ObservableObject {
         offerFile = (fmHome as NSString).appendingPathComponent("state/desk-voice/offer.json")
         bubbleOn = Bubble.isOn(home: fmHome)
         quietOnStarship = Bubble.quietOnStarship(home: fmHome)
-        motion = ReplyMotion.load(home: fmHome)
+        let look = FloaterLook.load(repoRoot: repoRoot, fmHome: fmHome)
+        FloaterLook.current = look
+        motion = ReplyMotion.load(home: fmHome, defaults: look.motionDefaults)
         muteTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refreshMute()
@@ -2270,11 +2294,11 @@ final class FloaterModel: ObservableObject {
     /// across restarts. Off, the card simply appears and goes.
     func toggleMotion() {
         let next = motion.toggled()
-        keepMotion(next, saying: next.style == .off ? "Motion off" : "Motion \(next.style.title.lowercased())")
+        keepMotion(next, keys: ["motion", "last"], saying: next.style == .off ? "Motion off" : "Motion \(next.style.title.lowercased())")
     }
 
     func setMotionStyle(_ style: ReplyMotion.Style) {
-        keepMotion(motion.with(style: style),
+        keepMotion(motion.with(style: style), keys: ["motion", "last"],
                    saying: style == .off ? "Motion off" : "Motion \(style.title.lowercased())")
     }
 
@@ -2282,7 +2306,7 @@ final class FloaterModel: ObservableObject {
     func setCaptionStay(_ seconds: TimeInterval) {
         var next = motion
         next.stay = seconds
-        keepMotion(next, saying: "Replies stay \(Self.stayLabel(seconds))")
+        keepMotion(next, keys: ["stay"], saying: "Replies stay \(Self.stayLabel(seconds))")
     }
 
     nonisolated static func stayLabel(_ seconds: TimeInterval) -> String {
@@ -2290,9 +2314,9 @@ final class FloaterModel: ObservableObject {
             ? "\(Int(seconds / 60)) min" : "\(Int(seconds)) s"
     }
 
-    private func keepMotion(_ next: ReplyMotion, saying message: String) {
+    private func keepMotion(_ next: ReplyMotion, keys: [String], saying message: String) {
         motion = next
-        let kept = next.save(home: fmHome)
+        let kept = next.save(home: fmHome, keys: keys)
         if mode == .idle {
             flash(kept ? message : "Motion setting not kept")
         }
@@ -3092,27 +3116,40 @@ struct FloaterView: View {
         })
     }
 
-    private static let paper = adaptive(
-        light: NSColor(srgbRed: 1.0, green: 0.992, blue: 0.973, alpha: 1),
-        dark: NSColor(srgbRed: 0.129, green: 0.137, blue: 0.122, alpha: 1))
-    private static let ink = adaptive(
-        light: NSColor(srgbRed: 0.137, green: 0.129, blue: 0.114, alpha: 1),
-        dark: NSColor(srgbRed: 0.922, green: 0.910, blue: 0.882, alpha: 1))
-    private static let soft = adaptive(
-        light: NSColor(srgbRed: 0.420, green: 0.400, blue: 0.361, alpha: 1),
-        dark: NSColor(srgbRed: 0.635, green: 0.616, blue: 0.573, alpha: 1))
-    private static let line = adaptive(
-        light: NSColor(srgbRed: 0.890, green: 0.867, blue: 0.816, alpha: 1),
-        dark: NSColor(srgbRed: 0.200, green: 0.208, blue: 0.184, alpha: 1))
-    private static let wash = adaptive(
-        light: NSColor(srgbRed: 0.957, green: 0.941, blue: 0.914, alpha: 1),
-        dark: NSColor(srgbRed: 0.173, green: 0.184, blue: 0.165, alpha: 1))
-    private static let blue = Color(red: 0.16, green: 0.43, blue: 0.70)
-    private static let stopRed = Color(red: 0.72, green: 0.25, blue: 0.20)
-    private static let orange = Color(red: 0.90, green: 0.50, blue: 0.10)
-    private static let warnInk = adaptive(
-        light: NSColor(srgbRed: 0.70, green: 0.36, blue: 0.05, alpha: 1),
-        dark: NSColor(srgbRed: 1.0, green: 0.72, blue: 0.35, alpha: 1))
+    /// The colour the owner's add-on sets for <key> (FloaterLook), else the
+    /// built-in one.
+    private static func look(_ key: String, light: NSColor, dark: NSColor? = nil) -> Color {
+        let own = FloaterLook.current.colors[key]
+        return adaptive(light: own?.light ?? light, dark: own?.dark ?? dark ?? light)
+    }
+
+    private static var paper: Color {
+        look("paper", light: NSColor(srgbRed: 1.0, green: 0.992, blue: 0.973, alpha: 1),
+             dark: NSColor(srgbRed: 0.129, green: 0.137, blue: 0.122, alpha: 1))
+    }
+    private static var ink: Color {
+        look("ink", light: NSColor(srgbRed: 0.137, green: 0.129, blue: 0.114, alpha: 1),
+             dark: NSColor(srgbRed: 0.922, green: 0.910, blue: 0.882, alpha: 1))
+    }
+    private static var soft: Color {
+        look("soft", light: NSColor(srgbRed: 0.420, green: 0.400, blue: 0.361, alpha: 1),
+             dark: NSColor(srgbRed: 0.635, green: 0.616, blue: 0.573, alpha: 1))
+    }
+    private static var line: Color {
+        look("line", light: NSColor(srgbRed: 0.890, green: 0.867, blue: 0.816, alpha: 1),
+             dark: NSColor(srgbRed: 0.200, green: 0.208, blue: 0.184, alpha: 1))
+    }
+    private static var wash: Color {
+        look("wash", light: NSColor(srgbRed: 0.957, green: 0.941, blue: 0.914, alpha: 1),
+             dark: NSColor(srgbRed: 0.173, green: 0.184, blue: 0.165, alpha: 1))
+    }
+    private static var blue: Color { look("accent", light: NSColor(srgbRed: 0.16, green: 0.43, blue: 0.70, alpha: 1)) }
+    private static var stopRed: Color { look("stop", light: NSColor(srgbRed: 0.72, green: 0.25, blue: 0.20, alpha: 1)) }
+    private static var orange: Color { look("alert", light: NSColor(srgbRed: 0.90, green: 0.50, blue: 0.10, alpha: 1)) }
+    private static var warnInk: Color {
+        look("warn", light: NSColor(srgbRed: 0.70, green: 0.36, blue: 0.05, alpha: 1),
+             dark: NSColor(srgbRed: 1.0, green: 0.72, blue: 0.35, alpha: 1))
+    }
 
     // MARK: the resting card
 

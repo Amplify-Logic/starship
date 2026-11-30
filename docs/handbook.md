@@ -122,6 +122,7 @@ Some skills are commands you type:
 | `/fresh` | Save what this session learned, then start a clean first-mate session that picks up everything under way; the web page and the desk have the same Fresh session control |
 | `/updatefirstmate` | Pull the latest shared Starship and restart cleanly |
 | `/catchup` | Catch this home up with its own upstream, on demand or weekly once you opt in; stops for you to approve the merge |
+| `/refine` | Say `Refine: <what>` to change how your Starship works for you at once, on your own layer that updates keep; it only offers to share the change as a pull request afterwards |
 
 The [README](../README.md#built-in-skills) lists the rest of Firstmate's built-in skills; Starship adds `/outward-fine-print`, `/outward-broad` and `/outward-no-block`, which set how freely workers may act outward for you ([worker outward actions](fork-configuration.md#worker-outward-actions-configoutward-permissions)).
 Other skills load automatically: the first mate's instructions name the situation for each, such as before starting a worker or when a worker reports a pull request.

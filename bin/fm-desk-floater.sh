@@ -227,7 +227,7 @@ build() {
 needs_build() {
   [ ! -x "$RELEASE_BIN" ] && return 0
   [ ! -x "$APP_BIN" ] && return 0
-  [ "$PKG/Sources/DeskFloater.swift" -nt "$APP_BIN" ] && return 0
+  [ -n "$(find "$PKG/Sources" -name '*.swift' -newer "$APP_BIN" 2>/dev/null | head -n 1)" ] && return 0
   [ "$PKG/Package.swift" -nt "$APP_BIN" ] && return 0
   return 1
 }
