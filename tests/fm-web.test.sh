@@ -2028,6 +2028,7 @@ test_the_top_bar_folds_down_to_control_centre() {
   page=$(curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/")
   bar=$(sed -n '/<header class="top"/,/<\/header>/p' <<<"$page")
   assert_contains "$bar" 'id="barBtn"' "the switch sits in the top bar itself"
+  assert_contains "$bar" 'aria-pressed="false">Hide</button>' "the open bar's switch reads Hide"
   assert_contains "$bar" 'id="gear"' "Settings stays in the bar"
   assert_contains "$bar" '<div class="brand"><span>Starship</span></div>' "the Starship mark sits in the top bar"
   # The Starship mark stays at the top left however the bar is folded. Every
@@ -2110,6 +2111,21 @@ JS
   assert_equals "$out" 'a project tab, folded: hidden
 a project tab, whole: shown
 the Starship mark, folded: shown' "the folded bar hides the project tabs but keeps the Starship mark"
+  # The switch's own words, from the page's drawBar run with the bar folded and open.
+  out=$(node - "$home/page.html" <<'JS'
+const html = require('fs').readFileSync(process.argv[2], 'utf8');
+const start = html.indexOf('function drawBar(');
+if (start < 0) throw new Error('the page has no drawBar');
+let depth = 0, end = html.indexOf('{', start);
+for (; end < html.length; end++) { if (html[end] === '{') depth++; else if (html[end] === '}' && !--depth) break; }
+const drawBar = new Function('settings', '$', html.slice(start, end + 1) + '\nreturn drawBar;');
+const read = bar => { const b = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  drawBar({ bar }, id => (id === 'barBtn' ? b : null))(); return b.textContent + ' pressed=' + b.attrs['aria-pressed']; };
+console.log('folded: ' + read('min') + '\nopen: ' + read('full'));
+JS
+) || fail "the switch's words did not run: $out"
+  assert_equals "$out" 'folded: Show pressed=true
+open: Hide pressed=false' "the switch reads Show when the bar is folded and Hide when it is open, with no all"
   curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/settings.js" > "$home/settings.js"
   out=$(node - "$home/settings.js" <<'JS'
 const S = require(process.argv[2]);
