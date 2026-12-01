@@ -1668,6 +1668,68 @@ test_the_owners_line_breaks_show_and_the_paste_wrapper_does_not() {
   pass "the owner's line breaks show, and Claude's paste wrapper does not"
 }
 
+# A long paste stays tidy, as Claude Code keeps it: in the message box it folds
+# into one "[Pasted text #N +M lines]" placeholder that goes whole and is made
+# whole again on sending, a message too long to send says so plainly, and in the
+# chat a paste among the owner's words folds to one line that opens on it,
+# while a long message on its own folds by its length.
+test_a_long_paste_folds_in_the_box_and_in_the_chat() {
+  command -v node >/dev/null 2>&1 || { echo "skip: node not found"; return 0; }
+  local home out paste html
+  home=$(make_home foldpaste)
+  paste=$(python3 -c 'print("\n".join("Line %d of the video transcript" % i for i in range(120)), end="")')
+  {
+    jq -nc --arg p "$paste" '{type:"user",uuid:"u1",origin:{kind:"human"},message:{role:"user",content:("thoughts on this?\n\n<pasted_content id=\"42a5\">\n" + $p + "\n</pasted_content id=\"42a5\">\nand reply short")}}'
+    jq -nc --arg p "$paste" '{type:"user",uuid:"u2",origin:{kind:"human"},message:{role:"user",content:("\n\n<pasted_content id=\"e8e9\">\nthoughts?\n" + $p + "\n\n\n</pasted_content id=\"e8e9\">\n")}}'
+    jq -nc '{type:"user",uuid:"u3",origin:{kind:"human"},message:{role:"user",content:"merge it"}}'
+  } > "$(transcript "$home")"
+  serve_home "$home"
+  out=$(conversation "$home") || fail "conversation read failed"
+  html=$(jq -r '.items[0].html' <<<"$out")
+  assert_contains "$html" '<p>thoughts on this?</p><details class="paste" data-id="u1:paste0"><summary>Pasted text, 120 lines</summary><div class="pasted"><p>Line 0 of the video transcript<br>' \
+    "a paste among the owner's words folds to one line that opens on it"
+  assert_contains "$html" '</details><p>and reply short</p>' "the words after the paste show"
+  assert_equals "$(jq -r '.items[0].long' <<<"$out")" "false" "the owner's own words are short, so the message is not folded"
+  assert_contains "$(jq -r '.items[1].html' <<<"$out")" "<p>thoughts?<br>Line 0" "a message that is one paste shows its words"
+  assert_equals "$(jq -r '.items[1].long' <<<"$out")" "true" "and folds by its length"
+  assert_equals "$(jq -r '.items[2].long' <<<"$out")" "false" "a short message never folds"
+  curl -sS "http://127.0.0.1:$(cat "$home/web.test-port")/view.js" > "$home/view.js"
+  out=$(node - "$home/view.js" <<'JS'
+const V = require(process.argv[2]);
+const out = [];
+const long = Array.from({ length: 120 }, (_, i) => 'Line ' + i).join('\n');
+const line = 'word '.repeat(300).trim();
+out.push('folds: ' + [V.pasteFolds(long), V.pasteFolds(line), V.pasteFolds('a short\npaste'), V.pasteFolds('')].join(' '));
+out.push('labels: ' + V.pasteLabel(1, long) + ' ' + V.pasteLabel(2, line) + ' ' + V.pasteLabel(3, 'a\nb'));
+const pastes = { 1: { label: V.pasteLabel(1, long), text: long }, 2: { label: V.pasteLabel(2, line), text: line } };
+const box = 'see ' + pastes[1].label + ' and ' + pastes[2].label + ' and [Pasted text #9]';
+const sent = V.expandPastes(box, pastes);
+out.push('expanded whole: ' + (sent === 'see ' + long + ' and ' + line + ' and [Pasted text #9]'));
+out.push('a removed paste is not sent: ' + (V.expandPastes('just words', pastes) === 'just words'));
+const at = ('see ' + pastes[1].label).length;
+out.push('backspace: ' + JSON.stringify(V.dropPaste(box, at, pastes, true).value.slice(0, 9)) + ' caret ' + V.dropPaste(box, at, pastes, true).caret);
+out.push('delete: ' + JSON.stringify(V.dropPaste(box, 4, pastes, false).value.slice(0, 9)));
+out.push('elsewhere: ' + V.dropPaste(box, 2, pastes, true) + ' ' + V.dropPaste(box, at, pastes, false));
+out.push('fits: ' + V.tooLong('x'.repeat(200000), 200000));
+out.push('too long: ' + V.tooLong('x'.repeat(200001), 200000));
+console.log(out.join('\n'));
+JS
+) || fail "the paste rules did not run: $out"
+  assert_contains "$out" "folds: true true false false" "a long or many-line paste folds, a short one stays inline"
+  assert_contains "$out" "labels: [Pasted text #1 +119 lines] [Pasted text #2] [Pasted text #3 +1 line]" "placeholders read as Claude Code's"
+  assert_contains "$out" "expanded whole: true" "each placeholder in the box is sent as its whole text"
+  assert_contains "$out" "a removed paste is not sent: true" "a placeholder taken out of the box takes its paste with it"
+  assert_contains "$out" 'backspace: "see  and " caret 4' "Backspace just after a placeholder takes it all"
+  assert_contains "$out" 'delete: "see  and "' "Delete just before a placeholder takes it all"
+  assert_contains "$out" "elsewhere: null null" "keys away from a placeholder do as they always do"
+  assert_contains "$out" "fits: null" "a message at the limit is sent"
+  assert_contains "$out" "too long: Not sent: this message is 200,001 characters, and the most one message can hold is 200,000." \
+    "a message past the limit says so in plain words"
+  assert_contains "$(curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/")" \
+    'data-text-max="200000" data-mate-text-max="8000"' "the page knows the limits the server keeps"
+  pass "a long paste folds in the message box and in the chat, and a message too long says so"
+}
+
 # Opening the address without signing in shows what this is and how to get in;
 # the look, the icons and the manifest load for anyone on this Mac, nothing else does.
 test_the_address_without_a_sign_in_explains_itself() {
@@ -2651,6 +2713,7 @@ test_a_reply_links_files_under_the_home_and_serves_them_read_only
 test_notices_fold_away_and_pasted_pictures_show_as_pictures
 test_the_front_line_is_hidden_from_the_chat
 test_the_owners_line_breaks_show_and_the_paste_wrapper_does_not
+test_a_long_paste_folds_in_the_box_and_in_the_chat
 test_the_address_without_a_sign_in_explains_itself
 test_open_signs_in_once_with_a_link_that_is_not_the_token
 test_the_mirror_is_the_pane_and_the_strip_in_plain_words

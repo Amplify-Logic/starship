@@ -1601,6 +1601,28 @@ test_desk_voice_send_pastes_blank_lines_for_claude() {
   pass "fm-desk-voice send: a message with a blank line reaches Claude as one folded paste"
 }
 
+# A long paste, such as a video transcript, reaches a Claude primary whole and
+# quickly as one folded paste, with no blank line needed: typed, it outgrows
+# tmux's command size, and the proof that reads it back once took minutes.
+test_desk_voice_send_pastes_a_long_message_for_claude() {
+  local home out long start backend
+  long=$(python3 -c 'print("Thoughts on this?\n" + "\n".join("Line %d of a pasted video transcript with plenty of words in it" % i for i in range(300)), end="")')
+  for backend in herdr tmux; do
+    home=$(desk_send_fixture "send-long-$backend" "$backend") || { desk_send_skip "send-long-$backend"; continue; }
+    [ "$backend" = herdr ] || : > "$home/fixture/tmux-composer"
+    start=$(date +%s)
+    out=$(desk_send "$home" "$long") || fail "$backend: send failed: $out"
+    [ "$(( $(date +%s) - start ))" -le 20 ] || fail "$backend: a long send took $(( $(date +%s) - start ))s"
+    assert_contains "$out" "sent: $backend " "$backend: a long message is typed into the pane, not the mailbox"
+    [ "$(grep -c $'pane\037send-text' "$home/fixture/herdr.log")" = 1 ] || fail "$backend: the paste went in more than once"
+    grep -q $'\037\033\\[200~Thoughts on this?' "$home/fixture/herdr.log" || fail "$backend: the long message was not one bracketed paste"
+    cmp -s <(printf '%s\n' "$long") "$home/fixture/submitted" || fail "$backend: the long message was not submitted whole"
+    [ "$(inbox_count "$home")" = 0 ] || fail "$backend: a long message must not land in the mailbox"
+    desk_send_done "$home"
+  done
+  pass "fm-desk-voice send: a long message reaches Claude whole and quickly as one folded paste"
+}
+
 test_desk_voice_send_flattens_lines_for_other_harnesses() {
   local home out
   home=$(desk_send_fixture send-lines-codex herdr codex) || { desk_send_skip send-lines-codex; return 0; }
@@ -3437,6 +3459,7 @@ test_desk_voice_retries_run_one_at_a_time
 test_desk_voice_send_types_into_the_primary_pane
 test_desk_voice_send_keeps_line_breaks_for_claude
 test_desk_voice_send_pastes_blank_lines_for_claude
+test_desk_voice_send_pastes_a_long_message_for_claude
 test_desk_voice_send_flattens_lines_for_other_harnesses
 test_desk_voice_send_with_a_client_id_is_delivered_once
 test_desk_voice_send_client_id_never_resends_an_interrupted_send

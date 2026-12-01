@@ -300,6 +300,7 @@ So does a pane showing a selection dialog, such as a permission prompt, a questi
 The transcript is sent as the captain's plain words, with no label or marker other than the Front and Screenshots lines below.
 Control characters become spaces, so a transcript cannot submit early or press keys.
 Line breaks become spaces too, except for a Claude first mate, which keeps them: Claude takes a typed line feed as a new line, never as Enter, and a message with a blank line goes in as one pasted block, because a blank row in the chat box cannot be proven as text.
+A message over 1,000 characters goes to a Claude first mate as one pasted block too, because typed it outgrows tmux's command size and wraps past what the check that reads it back can see.
 Claude records that pasted block between `<pasted_content>` tags, which the web page does not show.
 
 ### The Front line

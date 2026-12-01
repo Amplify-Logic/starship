@@ -48,7 +48,11 @@ saved into state/desk-voice/shots/, goes through
 `bin/fm-desk-voice.sh send --source web --stdin`, which types into the
 primary's own chat only when that is safe and otherwise uses the durable
 mailbox. The words go on standard input, never as one argument, so a long
-paste is not refused by the 128 KiB single-argument limit on Linux.
+paste is not refused by the 128 KiB single-argument limit on Linux. In the
+message box a long paste folds into one "[Pasted text #N +M lines]"
+placeholder that the send makes whole again (VIEW_JS pasteFolds), and in the
+chat a folded paste among the owner's words, or a long message, stays folded
+(render_owner_words, USER_LONG_CHARS).
 
 A local second mate with the direct line on (docs/direct-line.md) is a second
 chat on the page: every conversation reading carries `mates`, each one that
@@ -180,6 +184,9 @@ SUMMARY_MAX = 140
 SEND_BODY_MAX = 24 * 1024 * 1024
 SEND_IMAGES_MAX = 8
 SEND_TEXT_MAX = 200000
+# An owner's message longer than this shows folded in the chat, with Show all.
+USER_LONG_CHARS = 1200
+USER_LONG_LINES = 12
 SEND_TIMEOUT_SECONDS = 90
 STOP_TIMEOUT_SECONDS = 20
 # How long a Stop waits for the conversation to show the turn ended.
@@ -991,6 +998,43 @@ def _unpasted(text: str) -> str:
     return PASTED_CONTENT_RE.sub(lambda m: m.group(1), text)
 
 
+def _lines_label(text: str) -> str:
+    count = text.count("\n") + 1
+    return f"Pasted text, {count:,} line" + ("" if count == 1 else "s")
+
+
+def render_owner_words(text: str, item_id: str) -> Tuple[str, str]:
+    """An owner's message as HTML, and the words it shows unfolded.
+
+    A paste Claude Code folded (between <pasted_content> tags) among the
+    owner's own words stays folded, as one "Pasted text, N lines" line that
+    opens on the text, as Claude Code shows it. A message that is one paste
+    and nothing else, as a long send from this page reaches the chat, is shown
+    as its words; the page then folds it by its length (USER_LONG_CHARS)."""
+    outside = PASTED_CONTENT_RE.sub("", text)
+    if not outside.strip():
+        words = _unpasted(text).strip()
+        return (render_markdown(words) if words else ""), words
+    parts: List[str] = []
+    shown: List[str] = []
+    at = 0
+    for index, match in enumerate(PASTED_CONTENT_RE.finditer(text)):
+        before = text[at:match.start()].strip()
+        if before:
+            parts.append(render_markdown(before))
+            shown.append(before)
+        pasted = match.group(1)
+        parts.append(f'<details class="paste" data-id="{html.escape(item_id, quote=True)}:paste{index}">'
+                     f"<summary>{html.escape(_lines_label(pasted))}</summary>"
+                     f'<div class="pasted">{render_markdown(pasted)}</div></details>')
+        at = match.end()
+    after = text[at:].strip()
+    if after:
+        parts.append(render_markdown(after))
+        shown.append(after)
+    return "".join(parts), "\n".join(shown)
+
+
 def _words(text: str) -> str:
     return " ".join(_unpasted(text).split())
 
@@ -1118,9 +1162,9 @@ class Conversation:
         return waiting
 
     def _render_user(self, item: Dict[str, Any], blobs: Optional[List[Tuple[str, str]]] = None) -> None:
-        text = _unpasted(item.pop("_text")).strip()
-        text, paths = owner_pictures(FRONT_LINE_RE.sub("", text, count=1), self.shots)
-        item["html"] = render_markdown(text) if text.strip() else ""
+        text, paths = owner_pictures(FRONT_LINE_RE.sub("", item.pop("_text"), count=1), self.shots)
+        item["html"], shown = render_owner_words(text, item["id"])
+        item["long"] = len(shown) > USER_LONG_CHARS or shown.count("\n") >= USER_LONG_LINES
         for index, (media, data) in enumerate(blobs or []):
             pid = picture_id(f"{item['id']}:{index}")
             self.pictures[pid] = ("data", media, data)
@@ -3449,6 +3493,14 @@ kbd,.kh{font:600 .68rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.1
 .bubble table{border-collapse:collapse;margin:.4em 0;font-size:.9em}
 .bubble th,.bubble td{border:1px solid var(--line);padding:.2rem .5rem;text-align:left;vertical-align:top}
 .chip{display:inline-block;font-size:.78rem;color:var(--ink-2);margin-top:.25rem}
+.bubble details.paste{margin:.2rem 0}
+.bubble details.paste summary{cursor:pointer;list-style:none;color:var(--ink-2);font-size:.86rem}
+.bubble details.paste summary::-webkit-details-marker{display:none}
+.bubble details.paste summary::before{content:"\25B8";display:inline-block;width:1em;transition:transform .15s}
+.bubble details.paste[open] summary::before{transform:rotate(90deg)}
+.bubble .pasted{max-height:24rem;overflow:auto;margin-top:.25rem;padding-left:.6rem;border-left:2px solid var(--line)}
+.bubble.clamped .words{max-height:10.5em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 65%,transparent);mask-image:linear-gradient(#000 65%,transparent)}
+.bubble .more{display:block;border:none;background:none;padding:0;margin-top:.2rem;font:inherit;font-size:.8rem;color:var(--ink-2);text-decoration:underline dotted;cursor:pointer}
 .pics{display:flex;gap:.375rem;flex-wrap:wrap;justify-content:flex-end}
 .bubble>.pics:not(:first-child){margin-top:.375rem}
 .pics a{display:block;line-height:0}
@@ -4424,7 +4476,49 @@ VIEW_JS = r"""
     return out;
   }
 
-  var api = { stepWords: stepWords, foldChat: foldChat, quietLabel: quietLabel, msgTime: msgTime, nowWords: nowWords, promptWords: promptWords, took: took, linkLabel: linkLabel,
+  /* A long paste folds in the message box into one placeholder, as Claude Code
+     folds it: "[Pasted text #N +M lines]", or "[Pasted text #N]" for one long
+     line. The send puts each placeholder's text back in its place. */
+  var PASTE_FOLD_CHARS = 800, PASTE_FOLD_LINES = 10;
+  function pasteFolds(text) {
+    text = String(text || '');
+    return text.length > PASTE_FOLD_CHARS || text.split('\n').length > PASTE_FOLD_LINES;
+  }
+  function pasteLabel(n, text) {
+    var breaks = String(text || '').replace(/\r\n?/g, '\n').split('\n').length - 1;
+    return '[Pasted text #' + n + (breaks ? ' +' + plural(breaks, 'line', 'lines') : '') + ']';
+  }
+  /* The box's words with every placeholder still in them made whole again. */
+  function expandPastes(value, pastes) {
+    var out = String(value || '');
+    Object.keys(pastes || {}).forEach(function (n) {
+      var p = pastes[n];
+      if (p && out.indexOf(p.label) !== -1) out = out.split(p.label).join(p.text);
+    });
+    return out;
+  }
+  /* A placeholder goes whole, as Claude Code's does: Backspace just after one,
+     or Delete just before one, takes it all out. Null when the caret touches none. */
+  function dropPaste(value, caret, pastes, back) {
+    value = String(value || '');
+    var keys = Object.keys(pastes || {});
+    for (var i = 0; i < keys.length; i++) {
+      var label = pastes[keys[i]].label, at = back ? caret - label.length : caret;
+      if (at >= 0 && value.substr(at, label.length) === label)
+        return { value: value.slice(0, at) + value.slice(at + label.length), caret: at };
+    }
+    return null;
+  }
+  /* Plain words for a message too long to send, or null when it fits. */
+  function tooLong(text, max) {
+    var size = Array.from(String(text || '')).length;
+    if (!max || size <= max) return null;
+    return 'Not sent: this message is ' + size.toLocaleString('en') + ' characters, and the most one message can hold is ' +
+      max.toLocaleString('en') + '. Shorten it, or save it as a file and send its path.';
+  }
+
+  var api = { pasteFolds: pasteFolds, pasteLabel: pasteLabel, expandPastes: expandPastes, dropPaste: dropPaste, tooLong: tooLong,
+              stepWords: stepWords, foldChat: foldChat, quietLabel: quietLabel, msgTime: msgTime, nowWords: nowWords, promptWords: promptWords, took: took, linkLabel: linkLabel,
               waitingWords: waitingWords, WAIT_LONG_MS: WAIT_LONG_MS,
               linkParts: linkParts, plainText: plainText, KEYS: KEYS, keyStrip: keyStrip,
               keyAction: keyAction, noteFor: noteFor, withLook: withLook, callMeta: callMeta, tabScroll: tabScroll, atEnd: atEnd, follows: follows, keepPlace: keepPlace };
@@ -4496,6 +4590,10 @@ const V=window.FMView,FS=window.FMSettings;
 const $=id=>document.getElementById(id);
 const log=$('log'),wrap=$('items'),input=$('input'),sendBtn=$('send'),thumbs=$('thumbs'),result=$('result'),stateEl=$('state');
 let version='',images=[],sending=false;
+/* Long pastes folded in the message box, by number: {label, text} (V.pasteFolds). */
+let pastes={},pasteSeq=0;
+/* Long messages in the chat the owner opened with Show all. */
+const unclamped=new Set();
 /* Claude's suggested next prompt, shown in the empty message box; Tab takes it. */
 const PLACEHOLDER=input.placeholder;let suggestion='';
 /* The live line: the last items, the turn's start, and when this page first saw it working. */
@@ -4571,7 +4669,14 @@ function render(items){
     if(item.kind==='user'||item.kind==='assistant'){
       const msg=el('div','msg '+item.kind);msg.dataset.id=item.id;const b=el('div','bubble');
       if(item.kind==='assistant'){const av=el('div','av');av.appendChild(ship());msg.appendChild(av);}
-      b.innerHTML=item.html||'';
+      if(item.kind==='user'&&item.long){
+        const body=el('div','words');body.innerHTML=item.html||'';b.appendChild(body);
+        const open=unclamped.has(item.id);b.classList.toggle('clamped',!open);
+        const more=el('button','more',open?'Show less':'Show all');more.type='button';
+        more.addEventListener('click',()=>{if(unclamped.has(item.id))unclamped.delete(item.id);else unclamped.add(item.id);
+          const now=unclamped.has(item.id);b.classList.toggle('clamped',!now);more.textContent=now?'Show less':'Show all';});
+        b.appendChild(more);
+      }else b.innerHTML=item.html||'';
       if(item.pictures&&item.pictures.length)b.appendChild(pictures(item));
       else if(item.images){b.appendChild(el('div','chip',item.images===1?'1 picture':item.images+' pictures'));}
       const at=V.msgTime(item.ts);
@@ -4744,15 +4849,17 @@ function drawThumbs(){
     t.appendChild(img);t.appendChild(x);thumbs.appendChild(t);});
 }
 async function send(){
-  const text=input.value.trim();
+  const text=V.expandPastes(input.value,pastes).trim();
   if(sending||(!text&&!images.length))return;
+  const big=V.tooLong(text,Number(document.body.dataset[talkTo?'mateTextMax':'textMax']));
+  if(big){result.className='failed';result.textContent=big;return;}
   sending=true;sendBtn.disabled=true;result.className='';result.textContent='Sending…';
   try{
     const r=await fetch('/api/send',{method:'POST',credentials:'same-origin',
       headers:{'Content-Type':'application/json','X-FM-CSRF':CSRF},
       body:JSON.stringify(talkTo?{text:text,images:images,mate:talkTo}:{text:text,images:images})});
     let data={};try{data=await r.json();}catch(e){}
-    if(r.ok){input.value='';images=[];drawThumbs();autosize();result.textContent=data.detail||'Sent.';}
+    if(r.ok){input.value='';images=[];pastes={};drawThumbs();autosize();result.textContent=data.detail||'Sent.';}
     else{result.className='failed';result.textContent=data.detail||('Not sent ('+r.status+')');}
   }catch(e){result.className='failed';result.textContent='Not sent: the page lost its connection.';}
   sending=false;sendBtn.disabled=false;input.focus();
@@ -4761,12 +4868,22 @@ function autosize(){input.style.height='auto';input.style.height=input.scrollHei
 input.addEventListener('input',autosize);
 input.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();return;}
+  if((e.key==='Backspace'||e.key==='Delete')&&input.selectionStart===input.selectionEnd&&!e.isComposing){
+    const gone=V.dropPaste(input.value,input.selectionStart,pastes,e.key==='Backspace');
+    if(gone){e.preventDefault();input.value=gone.value;input.setSelectionRange(gone.caret,gone.caret);autosize();return;}}
   if(e.key==='Tab'&&!e.shiftKey&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&suggestion&&!input.value){
     e.preventDefault();input.value=suggestion;autosize();input.setSelectionRange(input.value.length,input.value.length);}
 });
 sendBtn.addEventListener('click',send);
 input.addEventListener('paste',e=>{for(const item of (e.clipboardData||{}).items||[]){
-  if(item.kind==='file'){const f=item.getAsFile();if(f&&f.type.startsWith('image/')){e.preventDefault();addImage(f);}}}});
+  if(item.kind==='file'){const f=item.getAsFile();if(f&&f.type.startsWith('image/')){e.preventDefault();addImage(f);}}}
+  if(e.defaultPrevented)return;
+  /* A long paste folds into one placeholder, as Claude Code shows it; the send puts its text back. */
+  const text=(e.clipboardData||{getData:()=>''}).getData('text/plain');
+  if(!V.pasteFolds(text))return;
+  e.preventDefault();
+  const n=++pasteSeq,label=V.pasteLabel(n,text);pastes[n]={label:label,text:text};
+  input.setRangeText(label,input.selectionStart,input.selectionEnd,'end');autosize();});
 document.addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drag');});
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag');});
 document.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag');
@@ -5645,7 +5762,7 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
                    'title="What changed this week">This week</a>\n') if weekly else ""
     return head_html(nonce, "Starship") + f"""<script nonce="{nonce}" src="/view.js"></script><script nonce="{nonce}" src="/front.js"></script>
 </head>
-<body data-csrf="{html.escape(csrf, quote=True)}" data-build="{html.escape(BUILD, quote=True)}" data-front-beat="{FRONT_BEAT_SECONDS}">{ship_symbol()}
+<body data-csrf="{html.escape(csrf, quote=True)}" data-build="{html.escape(BUILD, quote=True)}" data-front-beat="{FRONT_BEAT_SECONDS}" data-text-max="{SEND_TEXT_MAX}" data-mate-text-max="{DIRECT_TEXT_MAX}">{ship_symbol()}
 <div class="app">
 <header class="top" id="top">
 <div class="brand"><span>Starship</span></div>
