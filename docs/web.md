@@ -236,7 +236,7 @@ The Settings button opens one small panel:
 - **Reduce motion**: turns off the page's few animations, as the system setting also does.
 - **Show key hints**: the small key letters on the buttons and the line of keys at the bottom.
 - **Put the panels back**: returns the line between Firstmate and Factories to where it started.
-- **Voice**, shown only when the home speaks its replies: the voice volume, from 0 to 200% of the computer's own volume, with Back to 100%; Mute the voice; and the recent replies, each as the desk floater's bubble shows it, with Hear again.
+- **Voice**, shown only when the home speaks its replies: the voice volume, from 0 to 200% of the computer's own volume, with Back to 100%; Mute the voice; and Recent replies, folded shut until opened, each reply as the desk floater's bubble shows it, with Hear again.
   These belong to the home rather than the browser: they are read and changed through `bin/fm-speak.sh` (`--volume`, `--mute`, `--unmute`, `--history`, `--caption`, `--replay`), so the floater's right-click menu and every browser see the same level ([desk-floater.md](desk-floater.md#controls)).
 - **Desk floater**: **Quiet while I'm on Starship**, on by default, keeps the desk floater's reply bubble quiet while this page or the first mate's chat is in front; off, replies show beside the floater there too.
   It belongs to the home as well: it is the same switch as the floater's right-click menu, kept in the same file ([desk-floater.md](desk-floater.md#reply-bubble)).
