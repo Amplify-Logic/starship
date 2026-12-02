@@ -1725,6 +1725,7 @@ test_the_voice_in_settings_is_the_homes_through_fm_speak() {
   : > "$home/speak.off"
   assert_equals "false" "$(curl -sS --cookie "$cookie" "$url" | jq -r .enabled)" "a home that does not speak says so"
   assert_contains "$(curl -sS --cookie "$cookie" "http://127.0.0.1:$port/")" 'id="voiceLevel"' "Settings carry the voice level"
+  assert_contains "$(curl -sS --cookie "$cookie" "http://127.0.0.1:$port/")" '<details class="replies-box" id="voiceRepliesBox"><summary' "recent replies start collapsed"
   pass "the voice in Settings is the home's, read and changed only through fm-speak.sh"
 }
 
