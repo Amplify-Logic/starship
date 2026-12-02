@@ -1336,6 +1336,11 @@ test_speak_falls_back_to_say_when_deepgram_fails() {
 
 # --- desk-voice mailbox -----------------------------------------------------
 
+# mailbox_reason: the one-line "reason" a mailbox record gives for landing there.
+mailbox_reason() {  # <record-path>
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("reason", ""))' "$1"
+}
+
 test_desk_voice_deliver_pending_drain() {
   local home path pending drained wake
   home=$(new_home mailbox)
@@ -1345,6 +1350,8 @@ test_desk_voice_deliver_pending_drain() {
       "$DESK" deliver --source test-suite "Merge the finances PR when green"
   ) || fail "deliver failed"
   [ -f "$path" ] || fail "deliver did not create $path"
+  [ "$(mailbox_reason "$path")" = "saved straight to the mailbox" ] \
+    || fail "a direct deliver must record why it is in the mailbox, got: $(mailbox_reason "$path")"
   pending=$(FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" "$DESK" pending) \
     || fail "pending failed"
   assert_contains "$pending" "$path" "pending lists the inbox file"
@@ -1738,6 +1745,8 @@ test_desk_voice_send_falls_back_without_a_live_primary() {
   path=${out#mailbox: }
   [ -f "$path" ] || fail "mailbox file missing: $path"
   assert_contains "$(cat "$path")" "Check the backlog" "mailbox keeps the transcript"
+  [ "$(mailbox_reason "$path")" = "the primary's chat pane could not be proven" ] \
+    || fail "the record must say no chat pane was found, got: $(mailbox_reason "$path")"
   assert_contains "$(cat "$home/state/.wake-queue")" "desk-voice" "mailbox delivery queues a wake"
   [ -z "$(herdr_calls "$home" pane send-text)" ] || fail "nothing may be typed without a lock holder"
   desk_send_done "$home"
@@ -2041,6 +2050,8 @@ test_ring_and_send_share_one_writer_lock() {
     [ "$out" = not-rung ] || fail "contending ring must leave its durable wake alone: $out"
     out=$(desk_send "$home" 'second message') || fail "contending send failed"
     case "$out" in mailbox:\ *) ;; *) fail "contending send must use its mailbox: $out" ;; esac
+    [ "$(mailbox_reason "${out#mailbox: }")" = "another writer was typing into the chat" ] \
+      || fail "the record must name the other writer, got: $(mailbox_reason "${out#mailbox: }")"
     [ "$(herdr_calls "$home" pane send-text | wc -l | tr -d ' ')" = 1 ] || fail "only the lock holder may type"
     : > "$home/fixture/release-send"
     wait "$pid" || fail "first writer failed"
@@ -2718,6 +2729,7 @@ test_desk_voice_send_screenshots_fall_back_to_the_mailbox() {
   case "$out" in mailbox:\ *) ;; *) fail "expected a mailbox delivery, got: $out" ;; esac
   path=${out#mailbox: }
   assert_contains "$(cat "$path")" "$shot" "the mailbox record lists the image"
+  assert_contains "$(mailbox_reason "$path")" "did not take the typed message" "the record says the chat box refused it"
   drained=$(FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" "$DESK" drain) || fail "drain failed"
   [ "$drained" = "Look at this
 Screenshots: $shot" ] || fail "unexpected mailbox message: $drained"
@@ -2743,6 +2755,7 @@ test_desk_voice_send_screenshots_alone_never_go_past_a_draft() {
     case "$out" in mailbox:\ *) ;; *) fail "$harness: expected a mailbox delivery, got: $out" ;; esac
     path=${out#mailbox: }
     assert_contains "$(cat "$path")" "Screenshots: $shot" "$harness: the mailbox record holds the screenshot"
+    assert_contains "$(mailbox_reason "$path")" "held a draft" "$harness: the record says a draft was in the way"
     [ -z "$(herdr_calls "$home" pane send-text)" ] || fail "$harness: nothing may be typed over a draft"
     [ -z "$(herdr_calls "$home" pane send-keys)" ] || fail "$harness: no key may reach a pane with a draft"
     [ "$(cat "$home/fixture/draft")" = 'What if we did 2. with 3. somehow' ] \

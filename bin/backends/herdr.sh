@@ -3715,7 +3715,8 @@ fm_backend_herdr_rendered_busy_state() {  # <target> [harness] -> busy|idle|unkn
 # (Enter only, never retyped) until native agent-state, a cleared composer, or
 # fm_composer_queued_enter_verdict confirms delivery. When native identity is
 # Claude, text is typed only into an empty composer and Enter is sent only
-# after the composer shows the payload (fm_composer_payload_shown).
+# after the composer shows the payload (fm_composer_payload_shown), read
+# repeatedly for up to about two seconds (fm_backend_herdr_payload_reads).
 # A missing read, a shorter suffix, or a paste placeholder followed by a
 # literal remainder does not press Enter: the composer is cleared back to
 # empty and the verdict is send-failed, or unknown when the clear cannot be
@@ -3845,21 +3846,47 @@ fm_backend_herdr_composer_content() {  # <target>
 # wrapped screen row per press, so a single-line leftover can need several
 # presses. The press count comes from fm_composer_proof_lines, which
 # sizes it from the payload length, not from the viewport read.
+# Each press is followed by FM_BACKEND_HERDR_CLEAR_SETTLE seconds (default
+# 0.2) before the read, and the composer counts as clear only after two empty
+# reads in a row, the same pause apart. A mid-turn Claude redraws slowly, and
+# one empty read taken during a redraw once reported a four-row leftover clear
+# after a single press, leaving three rows of the message in the composer.
 # 0 only when the composer is verified empty again.
 fm_backend_herdr_composer_clear() {  # <target> <text>
-  local target=$1 text=$2 presses i=0
+  local target=$1 text=$2 presses i=0 pause=${FM_BACKEND_HERDR_CLEAR_SETTLE:-0.2}
   presses=$(fm_composer_proof_lines "$text")
   while [ "$i" -lt "$presses" ]; do
     fm_backend_herdr_send_key "$target" C-u || return 1
     i=$((i + 1))
+    sleep "$pause"
+    [ "$(fm_backend_herdr_composer_state "$target")" = empty ] || continue
+    sleep "$pause"
     [ "$(fm_backend_herdr_composer_state "$target")" = empty ] && return 0
   done
   return 1
 }
 
+# fm_backend_herdr_payload_reads: how many composer reads the Claude payload
+# proof takes. The first read follows the caller's <settle>; further reads
+# come every FM_BACKEND_HERDR_PAYLOAD_INTERVAL seconds (default 0.2) until
+# FM_BACKEND_HERDR_PAYLOAD_WAIT seconds (default 2) after typing. A mid-turn
+# Claude can draw a long payload well after a half-second settle, and a single
+# early read then refused a message that had fully arrived. A wait at or below
+# <settle> gives the single read.
+fm_backend_herdr_payload_reads() {  # <settle>
+  awk -v s="${1:-0}" -v w="${FM_BACKEND_HERDR_PAYLOAD_WAIT:-2}" \
+    -v d="${FM_BACKEND_HERDR_PAYLOAD_INTERVAL:-0.2}" 'BEGIN {
+    s += 0; w += 0; d += 0
+    n = 1
+    if (d > 0 && w > s) n += int((w - s) / d + 0.0001)
+    printf "%d", n
+  }' 2>/dev/null || printf '1'
+}
+
 fm_backend_herdr_send_text_submit() {  # <target> <text> <retries> <enter-sleep> <settle>
   local target=$1 text=$2 retries=$3 sleep_s=$4 settle=$5 i=0 verdict baseline confirm_sleep
   local raw_status footer_baseline='' allow_rendered=0 enter_sent=0 identity proof=0 content busy_harness=''
+  local reads shown
   fm_backend_herdr_parse_target "$target" || { printf 'unknown'; return 0; }
   # Claude on Herdr is the live-verified truncation shape: Enter is withheld
   # unless the composer, empty before the send, shows this payload. A suffix
@@ -3876,8 +3903,19 @@ fm_backend_herdr_send_text_submit() {  # <target> <text> <retries> <enter-sleep>
   fm_backend_herdr_send_literal "$target" "$text" || { printf 'send-failed'; return 0; }
   sleep "$settle"
   if [ "$proof" = 1 ]; then
-    if ! content=$(fm_backend_herdr_composer_content "$target") \
-      || ! fm_composer_payload_shown "$text" "$content"; then
+    reads=$(fm_backend_herdr_payload_reads "$settle")
+    shown=0
+    while :; do
+      if content=$(fm_backend_herdr_composer_content "$target") \
+        && fm_composer_payload_shown "$text" "$content"; then
+        shown=1
+        break
+      fi
+      reads=$((reads - 1))
+      [ "$reads" -gt 0 ] || break
+      sleep "${FM_BACKEND_HERDR_PAYLOAD_INTERVAL:-0.2}"
+    done
+    if [ "$shown" = 0 ]; then
       if fm_backend_herdr_composer_clear "$target" "$text"; then
         printf 'send-failed'
       else

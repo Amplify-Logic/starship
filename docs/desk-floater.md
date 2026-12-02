@@ -346,6 +346,8 @@ When the chat pane cannot be reached, is not showing its chat input, or refuses 
 | `state/desk-voice/processed/` | After `bin/fm-desk-voice.sh drain` |
 | wake `check desk-voice` | Nudges the primary that something landed |
 
+Each mailbox record's `reason` field is one line saying why the message went to the mailbox instead of the chat, such as a chat box that did not take the typed message.
+
 A transcript reaches Firstmate one way only.
 Text that was typed and submitted, even when the submit could not be confirmed, is never also saved to the mailbox.
 The floater shows which way it went: `Sent`, `Sent, unconfirmed`, or `Saved for Firstmate` when it went to the mailbox, which stays on the status line a little longer so it is not mistaken for an unsent message.

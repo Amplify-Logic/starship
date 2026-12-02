@@ -160,6 +160,8 @@
 # deliver is the mailbox path. Transcripts land under
 #   $FM_HOME/state/desk-voice/inbox/<utc>-<id>.json
 # and a single wake is appended so the primary can see and drain them.
+# Each record's "reason" is one line saying why the message went to the
+# mailbox: send names what stopped the chat pane, and a direct deliver says so.
 # A wake alone reaches a busy primary only at its next turn end, minutes
 # later, so deliver also rings the primary, as a captain inbox note does: a
 # detached ring (ring above, with every one of its checks) of one labelled
@@ -295,6 +297,9 @@ FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$ROOT}}"
 STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
 INBOX="$STATE/desk-voice/inbox"
 PROCESSED="$STATE/desk-voice/processed"
+# Why a message went to the mailbox: one line send sets before deliver writes
+# the record's "reason" field.
+MAILBOX_REASON=''
 SHOTS="$STATE/desk-voice/shots"
 UNSENT="$STATE/desk-voice/unsent"
 
@@ -346,18 +351,19 @@ ensure_dirs() {
   chmod 700 "$STATE/desk-voice" "$INBOX" "$PROCESSED" 2>/dev/null || true
 }
 
-write_transcript_json() {  # <path> <stamp> <id> <source> <text> [<image>...]
-  python3 - "${@:1:4}" "${@:6}" 3< <(printf '%s' "$5") <<'PY'
+write_transcript_json() {  # <path> <stamp> <id> <source> <reason> <text> [<image>...]
+  python3 - "${@:1:5}" "${@:7}" 3< <(printf '%s' "$6") <<'PY'
 import json, os, sys
-path, stamp, rid, source = sys.argv[1:5]
+path, stamp, rid, source, reason = sys.argv[1:6]
 with os.fdopen(3, "rb") as fh:
     text = fh.read().decode(sys.getfilesystemencoding(), "surrogateescape")
-images = sys.argv[5:]
+images = sys.argv[6:]
 doc = {
     "schema": "fm-desk-voice-transcript.v1",
     "id": rid,
     "created_at": stamp,
     "source": source,
+    "reason": reason,
     "transcript": text,
 }
 if images:
@@ -493,7 +499,7 @@ deliver() {
   path="$INBOX/${stamp}-${id}.json"
   tmp=$(mktemp "$INBOX/.tmp.XXXXXX") || die "cannot create temp transcript"
 
-  if ! write_transcript_json "$tmp" "$stamp" "$id" "$source" "$text" ${ARG_IMAGES[@]+"${ARG_IMAGES[@]}"}; then
+  if ! write_transcript_json "$tmp" "$stamp" "$id" "$source" "${MAILBOX_REASON:-saved straight to the mailbox}" "$text" ${ARG_IMAGES[@]+"${ARG_IMAGES[@]}"}; then
     rm -f "$tmp"
     die "cannot write transcript JSON"
   fi
@@ -1229,13 +1235,25 @@ compact() (
   claude_compact_left "$(printf '%s\n' "$screen" | fm_composer_strip_ansi)" || true
 )
 
+# The mailbox reason for a chat box in composer state <state> that may not
+# take the line.
+composer_refusal() {  # <state>
+  case "$1" in
+    pending) printf 'the chat box held a draft, and a message of screenshots alone is typed only into an empty one' ;;
+    pending-unproven) printf 'the chat box showed text that could not be told apart from a draft' ;;
+    '') printf 'the chat box could not be read' ;;
+    *) printf 'the chat box could not be read as empty or a draft (%s)' "$1" ;;
+  esac
+}
+
 # Type <line> into the lock-holding primary's own pane and submit it. Prints
 # "<verdict><TAB><backend><TAB><target>" once the pane is proven to host the
 # primary and show its chat input. Returns 1 when the pane is not proven, or
 # with <app> and <tty> is not in front (see shown_in_front), or with --focused
 # is not in front (see shown_focused), and 2 when it is
 # proven but not showing its chat input, another writer owns it, or a ring
-# finds a stash; nothing was typed either way. PRIMARY_SUBMIT_COMPOSER lists
+# finds a stash; nothing was typed either way, and on 2 it prints
+# "refused<TAB><reason>", the mailbox reason send records. PRIMARY_SUBMIT_COMPOSER lists
 # the composer states that may take the line (default "empty pending"), and
 # PRIMARY_SUBMIT_RING=1 submits it the way ring does, and a non-empty
 # PRIMARY_SUBMIT_EXPECT_HOME counts the pane proven only when the lock holder
@@ -1251,23 +1269,23 @@ primary_submit() (  # <line> [<app> <tty> | --focused]
   elif [ "${2:-}" = --focused ]; then
     shown_focused "$backend" "$target" || return 1
   fi
-  fm_pane_writer_try_acquire "$STATE" || return 2
+  fm_pane_writer_try_acquire "$STATE" || { printf 'refused\tanother writer was typing into the chat\n'; return 2; }
   trap 'fm_lock_release "$writer_lock"' EXIT
   composer=$(fm_backend_composer_state "$backend" "$target" 2>/dev/null)
   case " ${PRIMARY_SUBMIT_COMPOSER:-empty pending} " in
     *" $composer "*) ;;
-    *) return 2 ;;
+    *) printf 'refused\t%s\n' "$(composer_refusal "$composer")"; return 2 ;;
   esac
   case "$composer" in
     empty) draft=0 ;;
     pending) draft=1 ;;
-    *) return 2 ;;
+    *) printf 'refused\t%s\n' "$(composer_refusal "$composer")"; return 2 ;;
   esac
-  ! shows_selection_dialog "$backend" "$target" || return 2
+  ! shows_selection_dialog "$backend" "$target" || { printf 'refused\ta question or permission prompt was on screen\n'; return 2; }
   # The captain's own line breaks reach only a Claude primary (plain_lines).
   [ -z "${PRIMARY_SUBMIT_LINES:-}" ] || [ "$claude" != 1 ] || typed=$PRIMARY_SUBMIT_LINES
   if [ "${PRIMARY_SUBMIT_RING:-0}" = 1 ]; then
-    ! shows_stash "$backend" "$target" || return 2
+    ! shows_stash "$backend" "$target" || { printf 'refused\ta stashed draft was waiting in the chat\n'; return 2; }
     verdict=$(submit_ring "$backend" "$target" "$1") || verdict=send-failed
   elif [ "$draft" = 1 ] && [ "$claude" = 1 ]; then
     verdict=$(send_past_draft "$backend" "$target" "$typed") || verdict=send-failed
@@ -1507,6 +1525,7 @@ send_once() {
   [ -n "$text" ] || composer=empty
   if [ "$mailbox_only" = 1 ]; then
     rc=1
+    MAILBOX_REASON='sent to the mailbox on request, behind a message still waiting there'
   else
     # A caller giving up on this send (TERM, INT, HUP) never leaves half a
     # message in the composer: the typing, its Enter, and any mailbox fallback
@@ -1528,6 +1547,7 @@ send_once() {
         ;;
       send-failed)
         note "the primary's chat pane refused the text; saving it to the mailbox instead"
+        MAILBOX_REASON="the chat box did not take the typed message, so it was not sent (send-failed on $backend)"
         ;;
       *)
         # Typed and Enter sent: a mailbox copy could deliver it twice.
@@ -1536,8 +1556,15 @@ send_once() {
         return 0
         ;;
     esac
+  elif [ "$rc" = 2 ]; then
+    note "the primary's chat pane is not reachable; saving to the mailbox instead"
+    MAILBOX_REASON='the chat pane could not take the message'
+    case "$result" in
+      refused$'\t'*) MAILBOX_REASON=${result#refused$'\t'} ;;
+    esac
   elif [ "$mailbox_only" = 0 ]; then
     note "the primary's chat pane is not reachable; saving to the mailbox instead"
+    MAILBOX_REASON="the primary's chat pane could not be proven"
   fi
   for image in ${ARG_IMAGES[@]+"${ARG_IMAGES[@]}"}; do
     image_args+=(--image "$image")
