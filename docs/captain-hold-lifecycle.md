@@ -40,7 +40,7 @@ It never reads report bodies, review artifacts, terminal output, or chat.
 | `open` | Read-only check of whether a row is still an open captain call. | [Cleanup never closes a captain call](#cleanup-never-closes-a-captain-call) |
 | `answers` | Channel-agnostic entry point for keyed answers. | [Answer-time resolution](#answer-time-resolution) |
 | `bind`, `unbind`, `binding` | Record that a captured-answer source feeds the keyed-answer intake. | [Source bindings](#source-bindings) |
-| `reconcile-requests` | Internal intake that records a reconcile request from a board selection, the Factory pane's `Already settled?` key, or the to-do page's `done` or `drop` on a held row. | [Reconcile](#reconcile-re-check-reality-never-a-blind-close) |
+| `reconcile-requests` | Internal intake that records a reconcile request from a board selection, the Factory pane's `Already settled?` key, the to-do page's `done` or `drop` on a held row, or a to-do pass that closes a held row on evidence. | [Reconcile](#reconcile-re-check-reality-never-a-blind-close) |
 | `reconcile close`, `reconcile note`, `reconcile list` | Retire or list pending reconcile requests. | [Verifying and retiring a request](#verifying-and-retiring-a-request) |
 | `diverged` | Read-only report of a call whose two records disagree. | [Record divergence](#record-divergence) |
 | `pr-policy`, `settle-pr` | Declare and apply opt-in forge settlement. | [PR settlement](#pr-settlement) |
@@ -65,6 +65,7 @@ Repeat and edge cases:
 - Re-holding an active hold with a reworded reason, or re-holding released work, starts a new timestamped lifecycle whose stamp is always later than the old one.
 - A closed task is refused rather than reopened.
 - `--until` stores the captain's own deferral date through tasks-axi's date gate.
+- `--source` records each place the ask itself lives on its own `Captain hold source:` body line, so the daily to-do can re-read the held line there (`bin/fm-todo.sh` owns that); a hold that names sources replaces the recorded set, and one that names none keeps it.
 - `--origin` resolves the backend origin identity before writing the hold-set stamp.
   The association lives on its own `Captain hold origin:` body line; [completion inventory checks](#recording-a-reviewed-inventory-complete) own how it is verified.
   The ordering above prevents an interrupted or refused backend hold from publishing the new association, even when an old captain hold is still active or date-expired.

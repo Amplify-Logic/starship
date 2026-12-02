@@ -26,7 +26,7 @@
 #
 # Usage:
 #   fm-captain-hold.sh hold <task-id> --reason <reason> \
-#     [--title <title>] [--repo <repo>] [--origin <origin-id>] [--until YYYY-MM-DD]
+#     [--title <title>] [--repo <repo>] [--origin <origin-id>] [--until YYYY-MM-DD] [--source <ref>]...
 #   fm-captain-hold.sh answer <task-id> --decision-file <path> [--summary <sentence>] [--release] [--expect-identity <identity>]
 #   fm-captain-hold.sh pr-policy <task-id> <PR-url> <merged|closed|terminal> <close|release>
 #   fm-captain-hold.sh settle-pr <task-id> <PR-url>
@@ -68,6 +68,11 @@
 # `--until` records the captain's own deferral date through `tasks-axi hold
 # --until`, so a "revisit later" answer is stored as a date instead of a live
 # card.
+# `--source` (repeatable) records where the ask itself lives - a ticket,
+# thread, tracker task or file URL, or another `system:ref` - as one
+# `Captain hold source: <ref>` body line each, one token with no whitespace.
+# A hold that passes any replaces the recorded set; one that passes none keeps
+# it. bin/fm-todo.sh owns what the daily to-do does with them.
 #
 # `answer` records the captain's exact words and resolves the call in the same
 # act. It requires a non-empty captain decision file of at most 8192 bytes.
@@ -160,7 +165,8 @@
 #
 # `reconcile` is the verify-then-decide half. Both outcomes require the pending
 # request created by the captain's board selection, the Factory pane key or the
-# to-do page's done/drop on a held row. `close` is the moot outcome:
+# to-do page's done/drop on a held row or a to-do pass's close of one.
+# `close` is the moot outcome:
 # it requires the evidence that made the call moot, writes a `reconciled` resolution record
 # under a `Reconciliation evidence:` label so it can never read as the
 # captain's words, and closes the task. `note` is the still-active outcome: it
@@ -1034,6 +1040,38 @@ write_hold_origin() {  # <task-id> <shown-body> <origin>
   rm -f -- "$tmp"
 }
 
+# The hold's source links sit right under its hold-set stamp, one
+# `Captain hold source:` line each, replacing any recorded before.
+write_hold_sources() {  # <task-id> <shown-body> <source>...
+  local id=$1 body=$2 stamp rest new_body tmp source
+  shift 2
+  body=$(decode_shown_value "$body") \
+    || fail "could not decode the existing body for $id"
+  stamp=$(printf '%s\n' "$body" | sed -n 1p)
+  [ -n "$(body_hold_set_timestamp "$body")" ] \
+    || fail "task $id lost its hold-set stamp before its sources were recorded"
+  rest=$(printf '%s\n' "$body" | sed 1d | awk '!/^Captain hold source: /' \
+    | awk 'NF || started { started = 1; print }')
+  new_body=$stamp
+  for source in "$@"; do
+    new_body=$(printf '%s\nCaptain hold source: %s' "$new_body" "$source")
+  done
+  if [ -n "$rest" ]; then
+    new_body=$(printf '%s\n\n%s' "$new_body" "$rest")
+  fi
+  tmp=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-captain-hold-source.XXXXXX") \
+    || fail "cannot stage the hold sources"
+  if ! printf '%s\n' "$new_body" > "$tmp"; then
+    rm -f -- "$tmp"
+    fail "cannot stage the hold sources for $id"
+  fi
+  if ! tasks_axi update "$id" --body-file "$tmp" >/dev/null; then
+    rm -f -- "$tmp"
+    fail "could not record the hold sources on $id"
+  fi
+  rm -f -- "$tmp"
+}
+
 # Best-effort restoration removes a refused hold attempt's stamp while
 # preserving the prior body; the new origin has not been published yet.
 # tasks-axi cannot write an empty body, and a task that began empty carries no
@@ -1246,7 +1284,8 @@ stamp_hold_set() {  # <task-id> <timestamp> <preserve-existing-0-or-1>
 command_hold() {
   local id=${1:-} title='' reason='' repo='' origin='' until='' show state existing_title body='' hold_kind hold_set occurrence
   local existing_hold_kind='' existing_held='' preserve_hold_set=0 reword=0 existing_reason
-  local stored_reason original_body='' hold_status=0
+  local stored_reason original_body='' hold_status=0 source
+  local -a sources=()
   [ "$#" -ge 1 ] || { usage >&2; exit 2; }
   shift
   while [ "$#" -gt 0 ]; do
@@ -1256,6 +1295,7 @@ command_hold() {
       --repo) shift; repo=${1:-} ;;
       --origin) shift; origin=${1:-} ;;
       --until) shift; until=${1:-} ;;
+      --source) shift; sources+=("${1:-}") ;;
       *) usage >&2; exit 2 ;;
     esac
     shift
@@ -1273,6 +1313,12 @@ command_hold() {
       *) fail "--until must be a YYYY-MM-DD date: $until" ;;
     esac
   fi
+  for source in ${sources[@]+"${sources[@]}"}; do
+    case "$source" in
+      ''|*[[:space:]]*) fail "--source must be one link or ref with no whitespace: $source" ;;
+    esac
+    [ "${#source}" -le 500 ] || fail "--source must be at most 500 characters"
+  done
   hold_set=${FM_CAPTAIN_HOLD_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
   case "$hold_set" in
     [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) : ;;
@@ -1352,6 +1398,10 @@ command_hold() {
     fail "could not hold task $id for the captain"
   fi
   [ "$reword" = 0 ] || stamp_hold_set "$id" "$hold_set" "$preserve_hold_set"
+  if [ "${#sources[@]}" -gt 0 ]; then
+    task_show_or_fail "$id" "task $id disappeared before recording its sources"
+    write_hold_sources "$id" "$(show_field "$show" body)" "${sources[@]}" || exit $?
+  fi
   task_show "$id" || fail "task $id disappeared while holding it"
   show=$TASK_SHOW_OUTPUT
   hold_kind=$(show_field_value "$show" hold_kind)
