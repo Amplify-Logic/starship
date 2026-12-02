@@ -3725,7 +3725,7 @@ details.news.settled .more b{font-weight:600}
 .replies li span{flex:1;min-width:0}
 .replies li time{color:var(--ink-2);font-variant-numeric:tabular-nums;flex:none}
 .replies li button{flex:none}
-.replies-box>summary{cursor:pointer}
+.replies-box>summary{cursor:pointer;font-size:.875rem;font-weight:600}
 .size-row{display:flex;align-items:center;gap:.625rem;margin-top:.45rem}
 .size-row .a{color:var(--ink-2);line-height:1}
 .size-row .a.s{font-size:.8rem}.size-row .a.l{font-size:1.45rem}
@@ -5487,7 +5487,7 @@ function drawVoice(v){
   $('voiceSet').hidden=!v||!v.enabled;if(!v||!v.enabled)return;
   $('voiceLevel').value=String(v.volume);$('voiceNow').textContent=v.volume+'%';
   $('voiceReset').hidden=v.volume===100;$('voiceMute').checked=!!v.muted;
-  const list=$('voiceReplies');list.textContent='';$('voiceCount').textContent=v.replies.length?' ('+v.replies.length+')':'';
+  const list=$('voiceReplies');list.textContent='';
   if(!v.replies.length)list.appendChild(el('li','',"Nothing spoken yet."));
   v.replies.forEach(r=>{const li=el('li');const t=el('time','',new Date(r.time*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
     const b=el('button','btn small','Hear again');b.type='button';b.disabled=!!v.muted;b.addEventListener('click',()=>voiceSend({replay:r.number}));
@@ -5726,7 +5726,7 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 <p class="hint">How loud Firstmate's voice is beside everything else on this computer; 100% is the system volume.</p>
 <button class="btn small" id="voiceReset" type="button">Back to 100%</button>
 <label class="switch"><input id="voiceMute" type="checkbox">Mute the voice</label>
-<details class="replies-box" id="voiceRepliesBox"><summary class="lbl">Recent replies<span class="now" id="voiceCount"></span></summary>
+<details class="replies-box" id="voiceRepliesBox"><summary class="lbl">Recent replies</summary>
 <ul class="replies" id="voiceReplies"></ul></details>
 <p class="hint" id="voiceSaid" role="status"></p></div>
 <div class="set"><div class="lbl">Desk floater</div>
