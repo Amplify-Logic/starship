@@ -333,6 +333,7 @@ Each outcome requires both the pending request and the operator input that suppo
   The distinct mode and label are what keep the record honest: it says the call dissolved against verified evidence, and it never claims the captain answered.
 - `reconcile note <task-id> --note-file <path>` is the still-active outcome.
   It appends one dated `Captain hold reconciled:` note to the task body, leaves the hold in place, and retires the request.
+  A daily to-do line closed on the call, by a pass's evidence or the page's `done` or `drop`, reopens so the call shows as waiting on the captain again (`bin/fm-todo.sh` owns that line).
   The call stays the captain's, now carrying what the re-check found.
   A marker bound to the request timestamp, provenance, and note digest lets a matching retry finish retirement without appending again.
   A later request with the same finding still receives its own dated note.

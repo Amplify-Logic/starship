@@ -202,8 +202,8 @@
 # bin/fm-captain-hold.sh reconcile-requests under the source id `todo-page`
 # (bound on first use), the same request the Factory pane's x key files, and
 # the result line says whether it was filed. Firstmate then settles the task
-# with `reconcile close` and its evidence, or `reconcile note` and `reopen`
-# when it is still live. FM_TODO_CAPTAIN_HOLD replaces the captain-hold
+# with `reconcile close` and its evidence, or `reconcile note` when it is
+# still live, which reopens the row. FM_TODO_CAPTAIN_HOLD replaces the captain-hold
 # command for tests. A line with no leading verb prints `TODO_CMD:
 # not-a-command` and changes nothing. Exit 1 when any line was refused.
 #

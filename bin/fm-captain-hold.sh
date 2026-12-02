@@ -170,8 +170,9 @@
 # it requires the evidence that made the call moot, writes a `reconciled` resolution record
 # under a `Reconciliation evidence:` label so it can never read as the
 # captain's words, and closes the task. `note` is the still-active outcome: it
-# appends one dated `Captain hold reconciled:` note and leaves the hold in
-# place. A normal answer also retires the request because the call is settled.
+# appends one dated `Captain hold reconciled:` note, leaves the hold in place,
+# and reopens a daily to-do line that was closed on the call. A normal answer
+# also retires the request because the call is settled.
 # `list` is the read-only enumeration.
 # docs/captain-hold-lifecycle.md owns the semantics.
 #
@@ -1021,7 +1022,7 @@ write_hold_origin() {  # <task-id> <shown-body> <origin>
   [ -n "$(body_hold_set_timestamp "$body")" ] \
     || fail "task $id lost its hold-set stamp before its origin was recorded"
   rest=$(printf '%s\n' "$body" | sed 1d | awk '!/^Captain hold origin: /' \
-    | awk 'NF || started { started = 1; print }')
+    | awk 'NF { started = 1; blank = 0; print; next } started && !blank++')
   new_body=$(printf '%s\nCaptain hold origin: %s' "$stamp" "$origin")
   if [ -n "$rest" ]; then
     new_body=$(printf '%s\n\n%s' "$new_body" "$rest")
@@ -1051,7 +1052,7 @@ write_hold_sources() {  # <task-id> <shown-body> <source>...
   [ -n "$(body_hold_set_timestamp "$body")" ] \
     || fail "task $id lost its hold-set stamp before its sources were recorded"
   rest=$(printf '%s\n' "$body" | sed 1d | awk '!/^Captain hold source: /' \
-    | awk 'NF || started { started = 1; print }')
+    | awk 'NF { started = 1; blank = 0; print; next } started && !blank++')
   new_body=$stamp
   for source in "$@"; do
     new_body=$(printf '%s\nCaptain hold source: %s' "$new_body" "$source")
@@ -2298,6 +2299,7 @@ reconcile_note() {
       reconcile_request_retire "$id" \
         || fail "could not retire the applied reconcile request for $id"
       command_open "$id" || fail "recording the reconcile note released captain-held task $id"
+      reopen_todo_lines "$id"
       printf 'still-open: %s\n' "$id"
       return 0
       ;;
@@ -2317,7 +2319,30 @@ reconcile_note() {
   reconcile_request_retire "$id" \
     || fail "could not retire the applied reconcile request for $id"
   command_open "$id" || fail "recording the reconcile note released captain-held task $id"
+  reopen_todo_lines "$id"
   printf 'still-open: %s\n' "$id"
+}
+
+# A call a note keeps live is the captain's again on the daily to-do, so a
+# line closed on it (by a pass's evidence or the page's done or drop) reopens.
+# Best-effort: a home with no to-do store or no such line changes nothing.
+reopen_todo_lines() {  # <task-id>
+  local id=$1 store="${FM_TODO_STORE_OVERRIDE:-$DATA/todo}" item
+  [ -d "$store/items" ] || return 0
+  python3 -c 'import json, sys
+from pathlib import Path
+for f in sorted(Path(sys.argv[1]).glob("*.json")):
+    try:
+        rec = json.loads(f.read_text())
+    except (OSError, ValueError):
+        continue
+    if rec.get("state") == "closed" and sys.argv[2] in (rec.get("aliases") or []):
+        print(rec.get("id") or "")' "$store/items" "firstmate-backlog:$id" 2>/dev/null \
+    | while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        bash "$SCRIPT_DIR/fm-todo.sh" reopen --item "$item" --actor firstmate \
+          --reason "reopened: a re-check of held decision $id found it still live" >/dev/null 2>&1 || true
+      done || true
 }
 
 command_complete() {

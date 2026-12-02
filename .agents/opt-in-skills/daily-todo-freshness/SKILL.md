@@ -44,7 +44,7 @@ A pass is not only an intake of new messages.
 Every `recheck:` line its claim prints is an open or waiting item to re-read at its source in that same pass, through the stage below that owns the source.
 The claim lists a rolling share, round robin from where the last claim stopped, so every line comes up at least once in three working days; a line waiting on someone else is re-read like any other, and one they have settled closes with that evidence.
 Record each outcome on the item: `bin/fm-todo.sh verify` when it is still open, `bin/fm-todo.sh close` with the evidence when it is discharged.
-A held decision is listed through the source links its hold recorded and closes the same way; the close files a re-check of the hold, which firstmate then settles with `bin/fm-captain-hold.sh reconcile close` and the same evidence, or `reconcile note` when it is still live.
+A held decision is listed through the source links its hold recorded and closes the same way; the close files a re-check of the hold, which firstmate then settles with `bin/fm-captain-hold.sh reconcile close` and the same evidence, or `reconcile note` when it is still live, which reopens the line.
 A `held-ask:` line is a hold whose date has come: ask the captain once in chat whether it is still live, then run `bin/fm-todo.sh ack` on it.
 `complete` reports the listed items left unread; that count is a miss to fix in the next pass, not a result.
 
