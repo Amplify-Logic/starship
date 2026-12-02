@@ -3725,6 +3725,7 @@ details.news.settled .more b{font-weight:600}
 .replies li span{flex:1;min-width:0}
 .replies li time{color:var(--ink-2);font-variant-numeric:tabular-nums;flex:none}
 .replies li button{flex:none}
+.replies-box>summary{cursor:pointer;font-size:.875rem;font-weight:600}
 .size-row{display:flex;align-items:center;gap:.625rem;margin-top:.45rem}
 .size-row .a{color:var(--ink-2);line-height:1}
 .size-row .a.s{font-size:.8rem}.size-row .a.l{font-size:1.45rem}
@@ -5725,8 +5726,8 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 <p class="hint">How loud Firstmate's voice is beside everything else on this computer; 100% is the system volume.</p>
 <button class="btn small" id="voiceReset" type="button">Back to 100%</button>
 <label class="switch"><input id="voiceMute" type="checkbox">Mute the voice</label>
-<div class="lbl">Recent replies</div>
-<ul class="replies" id="voiceReplies"></ul>
+<details class="replies-box" id="voiceRepliesBox"><summary class="lbl">Recent replies</summary>
+<ul class="replies" id="voiceReplies"></ul></details>
 <p class="hint" id="voiceSaid" role="status"></p></div>
 <div class="set"><div class="lbl">Desk floater</div>
 <label class="switch"><input id="floaterQuiet" type="checkbox">Quiet while I'm on Starship</label>
