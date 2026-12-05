@@ -2041,6 +2041,7 @@ tests/fm-desk.test.sh
 
 ```text
 ok - desk: after a restart, the first mate Herdr resumed plainly comes back through its profile on the same conversation
+ok - desk: a profile that refuses after a restart is named in a note, and the desk does not wait on Herdr
 ok - desk: a resumed first mate someone may be using is never stopped, only named in a note
 ```
 

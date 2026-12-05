@@ -758,9 +758,13 @@ def plan(layout: Dict[str, Any], found: Dict[str, Any],
                               session=seat["claude_session"]))
     elif profile and found.get("restarted") and seat["claude_session"] and \
             not any(p["argv"] and os.path.basename(p["argv"][0]) == "claude" for p in seat["procs"]):
-        # Just restarted: Herdr is about to resume the recorded conversation in this pane.
-        notes.append("Herdr has not resumed the first mate's conversation yet; nothing was started")
-        starting = True
+        if not found.get("replaced"):
+            # Just restarted: Herdr is about to resume the recorded conversation in this pane.
+            notes.append("Herdr has not resumed the first mate's conversation yet; nothing was started")
+            starting = True
+        elif any(bare_shell(c) for c in seat["cmdlines"]):
+            notes.append("the first mate did not start again through its profile (`%s --resume %s`); its pane "
+                         "shows why" % (layout["firstmate"], seat["claude_session"]))
     elif seat["idle"] and not layout["firstmate"]:
         notes.append("the first mate's pane is an idle shell; name its command as `firstmate =` in the layout")
     elif seat["free"]:
@@ -1203,10 +1207,11 @@ def fill(layout: Dict[str, Any], home: str, kinds: Optional[set] = None) -> Tupl
     pending: List[Dict[str, Any]] = []
     starting_until: Optional[float] = None
     taken_count = 0
-    restarted = False
+    restarted = replaced = False
     while True:
         found = survey(herdr, layout, home)
         found["restarted"] = restarted
+        found["replaced"] = replaced
         steps, notes, starting = plan(layout, found, read_sidebar())
         if kinds is not None:
             steps = [item for item in steps if step_kind(item) in kinds]
@@ -1233,6 +1238,7 @@ def fill(layout: Dict[str, Any], home: str, kinds: Optional[set] = None) -> Tupl
         item = fresh[0]
         execute(item, layout, herdr, found, home)
         restarted = restarted or item["kind"] == "start"
+        replaced = replaced or item["kind"] == "firstmate-resume"
         taken.add(item["key"])
         done.append(item)
         kept += item.get("kept", [])

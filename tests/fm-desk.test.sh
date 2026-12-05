@@ -140,7 +140,9 @@ elif cmd == "pane read":             # a pane's screen: its "screen", else a she
     sys.stdout.write(p.get("screen", "lars@mac ~ % \n\n" if p["cmd"][0].lstrip("-") in ("zsh", "bash") else "%s\n" % p["cmd"][0]))
 elif cmd == "pane run":
     p = find_pane(args[2])
-    p["cmd"] = [args[3]]; save(); out({"result": {}})
+    if not p.get("run_fails"):       # a command that refuses at once leaves the pane at its prompt
+        p["cmd"] = [args[3]]
+    save(); out({"result": {}})
 elif cmd == "pane close":
     for t in all_tabs():
         t["panes"] = [p for p in t["panes"] if p["pane_id"] != args[2]]
@@ -1207,6 +1209,28 @@ test_after_a_restart_the_first_mate_comes_back_through_its_profile() {
   pass "desk: after a restart, the first mate Herdr resumed plainly comes back through its profile on the same conversation"
 }
 
+test_a_profile_that_refuses_after_a_restart_is_named_without_waiting() {
+  new_case false
+  rebooted_session false
+  python3 - "$FAKE_HERDR_STATE" <<'PY'
+import json, sys
+st = json.load(open(sys.argv[1]))
+st["workspaces"][0]["tabs"][0]["panes"][0]["run_fails"] = True
+json.dump(st, open(sys.argv[1], "w"))
+PY
+  local out
+  out=$(desk open) || fail "open failed: $out"
+  assert_grep "pane run w1:p1 firstmate claude-opus --resume 1f0c-77aa" "$FAKE_HERDR_CALLS" \
+    "the first mate was not started through its profile on the same conversation"
+  assert_contains "$out" "note: the first mate did not start again through its profile (\`firstmate claude-opus --resume 1f0c-77aa\`); its pane shows why" \
+    "a profile that refused after the restart was not named"
+  assert_not_contains "$out" "Herdr has not resumed the first mate's conversation yet" \
+    "a profile that refused was reported as Herdr not having resumed yet"
+  [ "$(grep -c 'pane run w1:p1 ' "$FAKE_HERDR_CALLS")" -eq 1 ] || fail "the first mate's pane was typed into again after its profile refused"
+  assert_grep "terminal open" "$FAKE_HERDR_CALLS" "the views were not opened after the profile refused"
+  pass "desk: a profile that refuses after a restart is named in a note, and the desk does not wait on Herdr"
+}
+
 test_a_resumed_first_mate_someone_may_use_is_left_alone_with_a_note() {
   local out pid
   # Herdr was already running, so someone may have used it since.
@@ -1258,6 +1282,7 @@ fm_test_run \
   test_every_herdr_call_names_the_default_session \
   test_a_restored_session_gets_its_dead_panes_started_in_place \
   test_after_a_restart_the_first_mate_comes_back_through_its_profile \
+  test_a_profile_that_refuses_after_a_restart_is_named_without_waiting \
   test_a_resumed_first_mate_someone_may_use_is_left_alone_with_a_note \
   test_a_factory_pane_kept_hidden_stays_away \
   test_a_fresh_session_from_the_desk_asks_first \
