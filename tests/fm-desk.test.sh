@@ -51,6 +51,16 @@ def all_tabs():
     return [t for w in st["workspaces"] for t in w["tabs"]]
 def find_pane(pid):
     return next(p for t in all_tabs() for p in t["panes"] if p["pane_id"] == pid)
+def resumed(p):
+    """The real process standing in for an agent Herdr resumed in <p>, while it runs and Herdr shows it."""
+    proc = p.get("resumed")
+    if not proc or not proc.get("pid") or proc.get("hidden_reads", 0) > 0:
+        return None
+    try:
+        os.kill(proc["pid"], 0)
+    except OSError:
+        return None
+    return proc
 if session != st["session"]:
     sys.stderr.write("fake herdr: no session %s\n" % session); sys.exit(1)
 cmd = " ".join(args[:2])
@@ -59,7 +69,17 @@ if cmd == "session list":
                        "running": st["running"], "socket_path": "/fake/%s.sock" % st["session"]}]})
     sys.exit(0)
 if args[:1] == ["server"]:
-    st["running"] = True; save(); sys.exit(0)
+    st["running"] = True
+    # Herdr resumes each recorded agent itself once its server starts: a real
+    # process stands in for it, so the desk's signal reaches something real.
+    import subprocess
+    for t in all_tabs():
+        for p in t["panes"]:
+            if p.get("resumed") and not p["resumed"].get("pid"):
+                p["resumed"]["pid"] = subprocess.Popen(
+                    p["resumed"].get("process", ["sleep", "300"]), stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True).pid
+    save(); sys.exit(0)
 if not st["running"]:
     sys.stderr.write("fake herdr: server not running\n"); sys.exit(1)
 if cmd == "workspace list":
@@ -89,14 +109,24 @@ elif cmd == "pane list":
             entry = {"pane_id": p["pane_id"], "tab_id": t["tab_id"], "label": p.get("label")}
             if p.get("agent_session"):
                 entry["agent_session"] = p["agent_session"]
+            if p.get("agent_status"):
+                entry["agent_status"] = p["agent_status"]
             panes.append(entry)
     out({"result": {"panes": panes}})
 elif cmd == "pane process-info":
     p = find_pane(opt("--pane"))
+    proc = resumed(p)
+    if p.get("resumed", {}).get("hidden_reads", 0) > 0:   # Herdr has not typed the resume yet
+        p["resumed"]["hidden_reads"] -= 1; save()
+    if proc:
+        out({"result": {"process_info": {"foreground_processes": [
+            {"pid": proc["pid"], "argv": proc["argv"], "cmdline": " ".join(proc["argv"])}]}}})
+        sys.exit(0)
     # A shell whose startup file runs a command directly hands its foreground
     # to that command until the startup is done.
     cmds = [p["startup"]["cmd"]] if p.get("startup", {}).get("reads") else p["cmd"]
-    out({"result": {"process_info": {"foreground_processes": [{"cmdline": c} for c in cmds]}}})
+    out({"result": {"process_info": {"foreground_processes": [
+        {"cmdline": c, "argv": c.split()} for c in cmds]}}})
 elif cmd == "pane read":             # a pane's screen: its "screen", else a shell prompt
     p = find_pane(args[2])
     if p.get("startup", {}).get("reads"):  # still in its startup: nothing on screen for that many reads
@@ -105,10 +135,14 @@ elif cmd == "pane read":             # a pane's screen: its "screen", else a she
         p["screen"] = p["screens"].pop(0); save()
     elif p.get("screens"):
         p["screen"] = p["screens"][0]
+    if resumed(p):
+        sys.stdout.write("%s\n" % " ".join(resumed(p)["argv"])); sys.exit(0)
     sys.stdout.write(p.get("screen", "lars@mac ~ % \n\n" if p["cmd"][0].lstrip("-") in ("zsh", "bash") else "%s\n" % p["cmd"][0]))
 elif cmd == "pane run":
     p = find_pane(args[2])
-    p["cmd"] = [args[3]]; save(); out({"result": {}})
+    if not p.get("run_fails"):       # a command that refuses at once leaves the pane at its prompt
+        p["cmd"] = [args[3]]
+    save(); out({"result": {}})
 elif cmd == "pane close":
     for t in all_tabs():
         t["panes"] = [p for p in t["panes"] if p["pane_id"] != args[2]]
@@ -354,7 +388,7 @@ test_every_herdr_call_names_the_default_session() {
   new_case true
   layout
   desk open >/dev/null || fail "open failed"
-  local bad
+  local bad out
   bad=$(grep -v -E '^(--session default |bridge |factory-pane |factory-tab |terminal |_add-)' "$FAKE_HERDR_CALLS" || true)
   [ -z "$bad" ] || fail "a Herdr call did not name the session: $bad"
   : > "$FAKE_HERDR_CALLS"
@@ -362,6 +396,13 @@ test_every_herdr_call_names_the_default_session() {
     || fail "a run from inside another pane failed"
   bad=$(grep -v -E '^--session default ' "$FAKE_HERDR_CALLS" || true)
   [ -z "$bad" ] || fail "a run from inside another pane reached another session: $bad"
+  # The live guard's session seam takes only an isolated fm-lab- session.
+  local status=0
+  : > "$FAKE_HERDR_CALLS"
+  out=$(FM_DESK_SESSION=live desk open 2>&1) || status=$?
+  expect_code 2 "$status" "a session seam naming a session that is not fm-lab- was accepted"
+  assert_contains "$out" "FM_DESK_SESSION must name an fm-lab- Herdr session" "the session seam refusal was not said"
+  [ ! -s "$FAKE_HERDR_CALLS" ] || fail "a refused session seam still called Herdr"
   pass "desk: every Herdr call names the default session"
 }
 
@@ -1124,6 +1165,112 @@ test_onboard_starship_runs_onboarding_by_its_name() {
   pass "desk: onboard-starship runs onboarding, and a missing layout points at it"
 }
 
+# After a reboot Herdr brings the first mate back itself, as plain
+# `claude --resume <id>`: none of the profile the layout names, so Claude Code's
+# own permission mode and no status bar. A real process stands in for that
+# resumed session; Herdr shows it only after a few reads, as it types the resume
+# into the restored shell a moment after its server starts.
+rebooted_session() {  # <running:true|false> [agent status]
+  python3 - "$FAKE_HERDR_STATE" "$1" "${2:-idle}" <<'PY'
+import json, sys
+st = {"session": "default", "running": sys.argv[2] == "true", "n": 50, "workspaces": [
+ {"workspace_id": "w1", "label": "starship", "tabs": [
+  {"tab_id": "w1:t1", "label": "1", "panes": [
+   {"pane_id": "w1:p1", "tab_id": "w1:t1", "label": None, "cmd": ["-zsh"], "agent_status": sys.argv[3],
+    "agent_session": {"agent": "claude", "kind": "id", "value": "1f0c-77aa"},
+    "resumed": {"argv": ["claude", "--resume", "1f0c-77aa"], "hidden_reads": 2}},
+   {"pane_id": "w1:p2", "tab_id": "w1:t1", "label": "Starship bridge", "cmd": ["bash ../../bin/fm-bridge-strip.sh run"]},
+   {"pane_id": "w1:p3", "tab_id": "w1:t1", "label": "Factories", "cmd": ["bash ../../bin/fm-factory-pane.sh run"]}]}]}]}
+json.dump(st, open(sys.argv[1], "w"))
+PY
+  printf 'workspace = starship\nfirstmate = firstmate claude-opus\nview = Big Profile | 13\n' > "$FM_HOME/config/desk-layout"
+}
+
+resumed_pid() { state_query 'st["workspaces"][0]["tabs"][0]["panes"][0]["resumed"].get("pid") or ""'; }
+
+test_after_a_restart_the_first_mate_comes_back_through_its_profile() {
+  new_case false
+  rebooted_session false
+  local out pid run first_view
+  out=$(desk open) || fail "open failed: $out"
+  pid=$(resumed_pid)
+  [ -n "$pid" ] || fail "the fake Herdr did not resume the first mate when its server started"
+  assert_contains "$out" "done: start the first mate (firstmate claude-opus) again through its profile, carrying on its conversation" \
+    "the first mate Herdr resumed without its profile was not replaced"
+  assert_grep "pane run w1:p1 firstmate claude-opus --resume 1f0c-77aa" "$FAKE_HERDR_CALLS" \
+    "the first mate was not started through its profile on the same conversation"
+  ! kill -0 "$pid" 2>/dev/null || { kill "$pid" 2>/dev/null; fail "the plain resumed session was not asked to quit"; }
+  run=$(grep -n 'pane run w1:p1 ' "$FAKE_HERDR_CALLS" | head -1 | cut -d: -f1)
+  first_view=$(grep -n 'terminal open' "$FAKE_HERDR_CALLS" | head -1 | cut -d: -f1)
+  [ -n "$first_view" ] && [ "$run" -lt "$first_view" ] || fail "a view opened before the first mate was replaced"
+  : > "$FAKE_HERDR_CALLS"
+  out=$(desk open) || fail "second open failed: $out"
+  assert_contains "$out" "The desk was already open; nothing changed." "a second run after the restart changed something"
+  pass "desk: after a restart, the first mate Herdr resumed plainly comes back through its profile on the same conversation"
+}
+
+test_a_profile_that_refuses_after_a_restart_is_named_without_waiting() {
+  new_case false
+  rebooted_session false
+  python3 - "$FAKE_HERDR_STATE" <<'PY'
+import json, sys
+st = json.load(open(sys.argv[1]))
+st["workspaces"][0]["tabs"][0]["panes"][0]["run_fails"] = True
+json.dump(st, open(sys.argv[1], "w"))
+PY
+  local out
+  out=$(desk open) || fail "open failed: $out"
+  assert_grep "pane run w1:p1 firstmate claude-opus --resume 1f0c-77aa" "$FAKE_HERDR_CALLS" \
+    "the first mate was not started through its profile on the same conversation"
+  assert_contains "$out" "note: the first mate did not start again through its profile (\`firstmate claude-opus --resume 1f0c-77aa\`); its pane shows why" \
+    "a profile that refused after the restart was not named"
+  assert_not_contains "$out" "Herdr has not resumed the first mate's conversation yet" \
+    "a profile that refused was reported as Herdr not having resumed yet"
+  [ "$(grep -c 'pane run w1:p1 ' "$FAKE_HERDR_CALLS")" -eq 1 ] || fail "the first mate's pane was typed into again after its profile refused"
+  assert_grep "terminal open" "$FAKE_HERDR_CALLS" "the views were not opened after the profile refused"
+  pass "desk: a profile that refuses after a restart is named in a note, and the desk does not wait on Herdr"
+}
+
+test_a_resumed_first_mate_someone_may_use_is_left_alone_with_a_note() {
+  local out pid
+  # Herdr was already running, so someone may have used it since.
+  new_case false
+  rebooted_session false
+  python3 "$FAKE/bin/herdr" --session default server
+  python3 - "$FAKE_HERDR_STATE" <<'PY'
+import json, sys
+st = json.load(open(sys.argv[1]))
+st["workspaces"][0]["tabs"][0]["panes"][0]["resumed"]["hidden_reads"] = 0
+json.dump(st, open(sys.argv[1], "w"))
+PY
+  out=$(desk open) || fail "open failed: $out"
+  pid=$(resumed_pid)
+  kill -0 "$pid" 2>/dev/null || fail "a resumed first mate that may be in use was stopped"
+  kill "$pid" 2>/dev/null
+  assert_no_grep "pane run w1:p1 " "$FAKE_HERDR_CALLS" "a resumed first mate that may be in use was typed into"
+  assert_contains "$out" "note: the first mate came back as Herdr's plain resumed Claude Code session, without its profile (firstmate claude-opus), so it has Claude Code's own permission mode and no status bar; it was left alone because Herdr was already running when \`starship\` started, so someone may have used it since. To carry on the same conversation through the profile, quit it and run \`firstmate claude-opus --resume 1f0c-77aa\` in its pane" \
+    "the plain resumed first mate was not named in a note"
+  # Restarted by this run, but Herdr reports it busy.
+  new_case false
+  rebooted_session false working
+  out=$(desk open) || fail "open failed: $out"
+  pid=$(resumed_pid)
+  kill -0 "$pid" 2>/dev/null || fail "a busy resumed first mate was stopped"
+  kill "$pid" 2>/dev/null
+  assert_no_grep "pane run w1:p1 " "$FAKE_HERDR_CALLS" "a busy resumed first mate was typed into"
+  assert_contains "$out" "it was left alone because Herdr reports it busy" "a busy resumed first mate was not named"
+  # Restarted by this run, but a window already shows the desk.
+  new_case false
+  rebooted_session false
+  printf '7 1 ttys007 herdr --session default\n' > "$FAKE_PS"
+  out=$(desk open) || fail "open failed: $out"
+  pid=$(resumed_pid)
+  kill -0 "$pid" 2>/dev/null || fail "a resumed first mate a window shows was stopped"
+  kill "$pid" 2>/dev/null
+  assert_contains "$out" "it was left alone because a window already shows the desk" "a watched resumed first mate was not named"
+  pass "desk: a resumed first mate someone may be using is never stopped, only named in a note"
+}
+
 fm_test_run \
   test_an_empty_session_gets_the_whole_desk_in_order \
   test_onboard_brings_up_the_whole_desk_and_the_web_page_at_once \
@@ -1134,6 +1281,9 @@ fm_test_run \
   test_a_second_run_changes_nothing \
   test_every_herdr_call_names_the_default_session \
   test_a_restored_session_gets_its_dead_panes_started_in_place \
+  test_after_a_restart_the_first_mate_comes_back_through_its_profile \
+  test_a_profile_that_refuses_after_a_restart_is_named_without_waiting \
+  test_a_resumed_first_mate_someone_may_use_is_left_alone_with_a_note \
   test_a_factory_pane_kept_hidden_stays_away \
   test_a_fresh_session_from_the_desk_asks_first \
   test_a_session_that_is_not_running_is_started_before_any_view \

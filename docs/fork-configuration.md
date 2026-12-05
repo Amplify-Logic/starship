@@ -18,6 +18,7 @@ Each setting section keeps the heading it had in configuration.md, so its title 
 | What `starship` opens in Herdr: tabs, panes, Terminal or Ghostty windows and the sidebar | [Desk layout](#desk-layout-configdesk-layout) |
 | Keeping the Factory pane out of the desk | [Factory pane kept hidden](#factory-pane-kept-hidden-configfactory-pane) |
 | Starter settings for a new home: which model does which job, transcription words, and how hard the first mate thinks | [Starter settings](#starter-settings-first-launch), [crew dispatch profiles](configuration.md#crew-dispatch-profiles-configcrew-dispatchjson), [speech-to-text vocabulary](#speech-to-text-vocabulary-configstt-vocabulary), and [primary effort](#primary-effort-configprimary-effort) |
+| Whether the first mate runs in auto mode or skips permission checks | [Primary permission mode](#primary-permission-mode-configprimary-permission-mode) |
 | Spoken replies | [Desk voice-out](#desk-voice-out-configspeak) |
 | The call recorder | [Call recorder](#call-recorder-configcall-companion) |
 | The meeting intake | [Meeting intake](#meeting-intake-configmeetings) |
@@ -708,6 +709,7 @@ The desk always opens Herdr's default session.
   The desk never renames a tab that exists; it gives the label only to the first tab of a workspace it creates itself.
 - `sidebar` is `collapsed` or `open`; when set, the desk writes Herdr's `[ui] sidebar_start_collapsed` to match, and leaves Herdr's config alone otherwise.
 - `firstmate` is the command typed into the main tab's idle first-mate pane; without it the desk only notes an idle pane.
+  When it starts a profile through `firstmate` or `bin/fm-primary.sh`, the desk can also add `--resume <conversation>` to it after a restart ([desk.md](desk.md#after-a-restart)).
 - Each `tab` line names one tab besides the main tab, in order; `| factory <id>` makes it that factory's page, by its id in the [factory registry](#factory-registry-datafactoriesmd), and a tab without it is a plain shell.
   A factory tab is named after the factory in the registry; the desk finds it by the tab the Factory pane recorded for it, else by the label.
 - `terminal` is the app the views open in, `Terminal` (the default) or `Ghostty`; pick Ghostty where Terminal cannot show 24-bit color, as on macOS before 26.
@@ -1036,6 +1038,22 @@ To choose your own, write one word into the file and start the first mate again,
 When the file is present, its first line must trim to exactly one of `low`, `medium`, `high`, `xhigh`, or `max`.
 Any other content, including an empty token, refuses rather than falling back.
 The file is not inherited by secondmate homes.
+
+## Primary permission mode (config/primary-permission-mode)
+
+`config/primary-permission-mode` is an optional local, gitignored one-word file that chooses how freely a Claude first mate acts: the `claude-fable`, `claude-fable52` and `claude-opus` profiles read it.
+
+| Word | What the first mate runs with |
+| --- | --- |
+| `bypass` | Skips every permission check (`--dangerously-skip-permissions`): fewer guards, nothing to approve. This is the default when the file is absent. |
+| `auto` | Claude Code's auto mode (`--permission-mode auto`): a model reviewer checks each step first, so it is safer and stops more often. |
+
+To choose, write one word into the file and start the first mate again, for example `echo auto > config/primary-permission-mode`.
+`bin/fm-primary.sh` reads it only at launch and names the mode on its launch lines.
+Any other content, including an empty word, refuses rather than falling back.
+The other profiles do not read it, and it is separate from the workers' [Claude permission mode](configuration.md#claude-permission-mode-configclaude-permission-mode).
+The file is not inherited by secondmate homes.
+A first mate that Herdr brought back by itself after a restart runs without its profile, so in Claude Code's own mode; `starship` starts it again through the profile, as [desk.md](desk.md#after-a-restart) says.
 
 ## Primary Astra effort (config/astra-effort)
 
