@@ -1978,8 +1978,6 @@ test_claude_resume_carries_on_one_conversation() {
     assert_contains "$out" "'--name' 'FIRSTMATE' '--dangerously-skip-permissions' '--resume' '$id'" \
       "$profile --resume did not carry the conversation on through the profile"
   done
-  out=$(dry opus "--resume=$id" 2>&1)
-  assert_contains "$out" "'--resume' '$id'" "--resume=<id> was not accepted"
   for profile in pi codex astra opencode grok cursor-grok neon; do
     status=0
     out=$(dry "$profile" --resume "$id" 2>&1) || status=$?

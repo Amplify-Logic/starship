@@ -71,8 +71,8 @@ What `open` does, in this order, re-reading Herdr after every step:
      SIGTERM once its process info still reads exactly that command, waits for
      the shell prompt, and types `<firstmate> --resume <id>`. It does so only
      when this run started the server, no Herdr client shows the session and
-     Herdr does not report the agent working or blocked; otherwise, and for any
-     other Claude Code in that pane started without `--name`, it only notes it.
+     Herdr does not report the agent working or blocked; otherwise it only
+     notes it.
   5. Opens every missing tab; a factory tab opens through bin/fm-factory.py
      open-tab. An existing factory tab whose page pane is only an idle shell
      gets its page started again, its other panes that are only idle shells
@@ -594,13 +594,6 @@ def herdr_resumed_claude(pane: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                  if p["argv"] == ["claude", "--resume", session] and p["pid"] is not None), None)
 
 
-def plain_claude(pane: Dict[str, Any]) -> bool:
-    """True when <pane> runs Claude Code started some other way than a first-mate profile, which
-    always names the session (`--name`)."""
-    return any(p["argv"] and os.path.basename(p["argv"][0]) == "claude" and "--name" not in p["argv"]
-               for p in pane.get("procs") or [])
-
-
 def plain_resume_note(layout: Dict[str, Any], session: str, why: str) -> str:
     return ("the first mate came back as Herdr's plain resumed Claude Code session, without its profile "
             "(%s), so it has Claude Code's own permission mode and no status bar; it was left alone because "
@@ -768,10 +761,6 @@ def plan(layout: Dict[str, Any], found: Dict[str, Any],
         # Just restarted: Herdr is about to resume the recorded conversation in this pane.
         notes.append("Herdr has not resumed the first mate's conversation yet; nothing was started")
         starting = True
-    elif profile and plain_claude(seat):
-        notes.append("the first mate runs as a plain Claude Code session, not through its profile (%s), so it has "
-                     "Claude Code's own permission mode and no status bar; quit it and run `starship` again to "
-                     "start it through the profile" % layout["firstmate"])
     elif seat["idle"] and not layout["firstmate"]:
         notes.append("the first mate's pane is an idle shell; name its command as `firstmate =` in the layout")
     elif seat["free"]:

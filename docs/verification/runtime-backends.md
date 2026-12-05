@@ -2042,7 +2042,6 @@ tests/fm-desk.test.sh
 ```text
 ok - desk: after a restart, the first mate Herdr resumed plainly comes back through its profile on the same conversation
 ok - desk: a resumed first mate someone may be using is never stopped, only named in a note
-ok - desk: a first mate running without its profile is named in a note and left alone
 ```
 
 ### Claude background-task exit picker

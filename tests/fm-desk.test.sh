@@ -1247,34 +1247,6 @@ PY
   pass "desk: a resumed first mate someone may be using is never stopped, only named in a note"
 }
 
-test_a_first_mate_running_without_its_profile_is_named() {
-  new_case true
-  rebooted_session true
-  python3 - "$FAKE_HERDR_STATE" <<'PY'
-import json, sys
-st = json.load(open(sys.argv[1]))
-p = st["workspaces"][0]["tabs"][0]["panes"][0]
-del p["resumed"], p["agent_session"]
-p["cmd"] = ["claude --model claude-opus-5-5"]
-json.dump(st, open(sys.argv[1], "w"))
-PY
-  printf '7 1 ttys007 herdr\n' > "$FAKE_PS"
-  local out
-  out=$(desk open) || fail "open failed: $out"
-  assert_no_grep "pane run w1:p1 " "$FAKE_HERDR_CALLS" "a first mate running without its profile was typed into"
-  assert_contains "$out" "note: the first mate runs as a plain Claude Code session, not through its profile (firstmate claude-opus)" \
-    "a first mate running without its profile was not named"
-  python3 - "$FAKE_HERDR_STATE" <<'PY'
-import json, sys
-st = json.load(open(sys.argv[1]))
-st["workspaces"][0]["tabs"][0]["panes"][0]["cmd"] = ["claude --model claude-opus-5-5 --name FIRSTMATE --dangerously-skip-permissions"]
-json.dump(st, open(sys.argv[1], "w"))
-PY
-  out=$(desk open) || fail "open failed: $out"
-  assert_not_contains "$out" "plain Claude Code" "a first mate started through its profile was named as plain"
-  pass "desk: a first mate running without its profile is named in a note and left alone"
-}
-
 fm_test_run \
   test_an_empty_session_gets_the_whole_desk_in_order \
   test_onboard_brings_up_the_whole_desk_and_the_web_page_at_once \
@@ -1287,7 +1259,6 @@ fm_test_run \
   test_a_restored_session_gets_its_dead_panes_started_in_place \
   test_after_a_restart_the_first_mate_comes_back_through_its_profile \
   test_a_resumed_first_mate_someone_may_use_is_left_alone_with_a_note \
-  test_a_first_mate_running_without_its_profile_is_named \
   test_a_factory_pane_kept_hidden_stays_away \
   test_a_fresh_session_from_the_desk_asks_first \
   test_a_session_that_is_not_running_is_started_before_any_view \

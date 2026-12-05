@@ -21,7 +21,8 @@
 #                 bypass, the default when the file is absent, passes
 #                 --dangerously-skip-permissions; auto passes
 #                 --permission-mode auto. Any other content, including an
-#                 empty token, refuses. docs/configuration.md owns the setting.
+#                 empty token, refuses. docs/fork-configuration.md "Primary
+#                 permission mode" owns the setting.
 #                 claude-fable and claude-opus use the first trimmed line of local
 #                 gitignored config/primary-effort when that file exists,
 #                 otherwise the default for the signed-in Claude plan:
@@ -986,16 +987,11 @@ shift
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --preflight) PREFLIGHT=1; shift ;;
-    --resume|--resume=*)
+    --resume)
       [ "$RESUME_SET" -eq 0 ] || die "--resume may be given only once"
-      if [ "$1" = --resume ]; then
-        [ "$#" -ge 2 ] || die "--resume requires a session id"
-        RESUME_ID=$2
-        shift 2
-      else
-        RESUME_ID=${1#--resume=}
-        shift
-      fi
+      [ "$#" -ge 2 ] || die "--resume requires a session id"
+      RESUME_ID=$2
+      shift 2
       RESUME_SET=1
       [[ "$RESUME_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] \
         || die "--resume requires a session id of letters, digits, dots, dashes and underscores; got '$RESUME_ID'"
