@@ -26,7 +26,9 @@
 #   - the channel-intake ledger (data/channel-intake items/ and archive/);
 #   - the morning action sidecar .lavish/today-<date>.morning.json, whose
 #     schema bin/fm-todo-render.sh owns;
-#   - captain-held tasks in the markdown backlog, `(hold-kind: captain)`.
+#   - captain-held tasks in the markdown backlog, `(hold-kind: captain)`,
+#     with the `Captain hold source:` links bin/fm-captain-hold.sh hold
+#     --source recorded in the task's body.
 # Every render runs `sync` first, so the morning sweep and the intake passes
 # during the day update the same items instead of the page being re-scraped.
 #
@@ -86,8 +88,12 @@
 # ROLLING RE-CHECK. `recheck` prints one `recheck:` line per open or waiting
 # item that names an external source to re-read: id, revision, state, source
 # label, its source refs (the item's `source:ref` aliases, never a ledger key,
-# a held decision or a Firstmate-internal line), link and title,
-# tab-separated. It lists a rolling share, round robin in id order, so every
+# a held decision or a Firstmate-internal line, plus a held decision's
+# recorded source links), link and title, tab-separated. A held decision with
+# no recorded source link is not listed, nor is one deferred to a later hold
+# date. A `close` of a held decision files a re-check request for the hold
+# itself, as done or drop on its row does (PAGE COMMANDS), and prints one
+# more `TODO_ITEMS:` line saying whether it was filed. It lists a rolling share, round robin in id order, so every
 # such line is re-read at least once in three working days without any one
 # pass re-reading them all: the share is at least five lines, at least the
 # lines over three working days of passes (--passes-per-day, default 16), and
@@ -101,6 +107,16 @@
 # these and the pass answers each with `verify` or `close`. `recheck --since EPOCH ID ...`
 # prints one `TODO_RECHECK:` line counting the listed ids still open or
 # waiting with no verification at or after EPOCH, and names them.
+#
+# A HOLD DATE ASKS ONCE. A held decision whose hold date (`--until`) has come
+# does not turn live again: the first sync on or after that day hands it to
+# firstmate as a pending ask, so it leaves "waiting on you", and `recheck`
+# prints one `held-ask:` line for it (id, revision, held task, hold date,
+# title, tab-separated) ahead of the share. Firstmate asks the captain once in
+# chat whether it is still live and then runs `ack`, which moves it to waiting
+# on firstmate and ends the line. Each hold date asks once; a hold re-dated or
+# re-held without a date comes back to the captain's lane, to ask again on its
+# new date.
 #
 # TITLES CARRY NO RELATIVE TIME. "today", "yesterday" and the days of a
 # waiting or age phrasing ("WAITING N DAYS", "N days ago", "(N days)") rot the
@@ -186,8 +202,8 @@
 # bin/fm-captain-hold.sh reconcile-requests under the source id `todo-page`
 # (bound on first use), the same request the Factory pane's x key files, and
 # the result line says whether it was filed. Firstmate then settles the task
-# with `reconcile close` and its evidence, or `reconcile note` and `reopen`
-# when it is still live. FM_TODO_CAPTAIN_HOLD replaces the captain-hold
+# with `reconcile close` and its evidence, or `reconcile note` when it is
+# still live, which reopens the row. FM_TODO_CAPTAIN_HOLD replaces the captain-hold
 # command for tests. A line with no leading verb prints `TODO_CMD:
 # not-a-command` and changes nothing. Exit 1 when any line was refused.
 #
@@ -342,39 +358,67 @@ run_items() {
     --about-patterns "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/todo-about" ${args[@]+"${args[@]}"}
 }
 
-[ "$cmd" = command ] || { run_items; exit; }
-
-out=$(run_items) && code=0 || code=$?
-
-# done or drop on a held decision asks for it to be re-checked through the
-# captain-hold reconcile intake, the path the Factory pane's x key takes, under
-# this store's own source id; the result line says whether it was filed.
-HELD_TASK_RE='s/^TODO_CMD: (already )?(done|drop) [^ ]+ \[([^]]* )?firstmate-backlog:([A-Za-z0-9._-]+)( [^]]*)?\].*/\4/p'
-held_tasks=$(printf '%s\n' "$out" | sed -nE "$HELD_TASK_RE" | sort -u)
-reconciled=''
-if [ -n "$held_tasks" ]; then
+# File a re-check request for each held task (one per line) through the captain-hold
+# reconcile intake, the path the Factory pane's x key takes, under this store's
+# own source id; RECONCILED keeps the intake's answer.
+file_reconcile_requests() {  # <tasks> <provenance>
+  local -a hold_cmd
+  local binding
   if [ -n "${FM_TODO_CAPTAIN_HOLD:-}" ]; then
     read -r -a hold_cmd <<<"$FM_TODO_CAPTAIN_HOLD"
   else
     hold_cmd=(bash "$SCRIPT_DIR/fm-captain-hold.sh")
   fi
-  # Typing done or drop on a held row is this store's opt-in to the intake.
+  # Closing a held row is this store's opt-in to the intake.
   binding=$(FM_HOME="$FM_HOME" "${hold_cmd[@]}" binding "$TODO_SOURCE_ID" 2>/dev/null) || binding=''
   [ -n "$binding" ] || FM_HOME="$FM_HOME" "${hold_cmd[@]}" bind "$TODO_SOURCE_ID" >/dev/null 2>&1 || true
-  reconciled=$(printf '%s\n' "$held_tasks" | FM_HOME="$FM_HOME" "${hold_cmd[@]}" reconcile-requests \
-    --source-id "$TODO_SOURCE_ID" --source "the to-do page's done or drop command" 2>&1) || true
+  RECONCILED=$(printf '%s\n' "$1" | FM_HOME="$FM_HOME" "${hold_cmd[@]}" reconcile-requests \
+    --source-id "$TODO_SOURCE_ID" --source "$2" 2>&1) || true
+}
+
+# What the intake said about one task, as a note for its result line.
+reconcile_note() {  # <task>
+  local task=$1 why
+  if printf '%s\n' "$RECONCILED" | grep -qxF "reconcile: $task"; then
+    printf 'held decision %s: re-check requested; settle it with fm-captain-hold.sh reconcile close or note' "$task"
+    return 0
+  fi
+  why=$(printf '%s\n' "$RECONCILED" | grep -F "refused: $task (" | head -n 1 | sed -E 's/^refused: [^ ]+ \((.*)\)$/\1/')
+  [ -n "$why" ] || why=$(printf '%s\n' "$RECONCILED" | grep -v '^reconcile-requests:' | sed -n '$p')
+  printf 'held decision %s: re-check not requested: %s' "$task" "${why:-no answer from fm-captain-hold.sh}"
+}
+
+RECONCILED=''
+
+# A pass that closes a held decision on evidence asks for the hold itself to
+# be re-checked the same way, so the backlog follows the line it closed.
+if [ "$cmd" = close ]; then
+  out=$(run_items) || exit $?
+  printf '%s\n' "$out"
+  held_task=$(python3 -c 'import json, sys
+for a in json.load(open(sys.argv[1])).get("aliases", []):
+    if a.startswith("firstmate-backlog:"):
+        print(a.split(":", 1)[1])' "$STORE/items/$item.json" 2>/dev/null | head -n 1) || held_task=''
+  [ -n "$held_task" ] || exit 0
+  file_reconcile_requests "$held_task" "a to-do pass closed it on evidence"
+  printf 'TODO_ITEMS: %s\n' "$(reconcile_note "$held_task")"
+  exit 0
+fi
+
+[ "$cmd" = command ] || { run_items; exit; }
+
+out=$(run_items) && code=0 || code=$?
+
+# done or drop on a held decision asks for it to be re-checked through the
+# reconcile intake; the result line says whether it was filed.
+HELD_TASK_RE='s/^TODO_CMD: (already )?(done|drop) [^ ]+ \[([^]]* )?firstmate-backlog:([A-Za-z0-9._-]+)( [^]]*)?\].*/\4/p'
+held_tasks=$(printf '%s\n' "$out" | sed -nE "$HELD_TASK_RE" | sort -u)
+if [ -n "$held_tasks" ]; then
+  file_reconcile_requests "$held_tasks" "the to-do page's done or drop command"
   noted=''
   while IFS= read -r result_line; do
     task=$(printf '%s\n' "$result_line" | sed -nE "$HELD_TASK_RE")
-    if [ -z "$task" ]; then
-      :
-    elif printf '%s\n' "$reconciled" | grep -qxF "reconcile: $task"; then
-      result_line="$result_line (held decision $task: re-check requested; settle it with fm-captain-hold.sh reconcile close or note)"
-    else
-      why=$(printf '%s\n' "$reconciled" | grep -F "refused: $task (" | head -n 1 | sed -E 's/^refused: [^ ]+ \((.*)\)$/\1/')
-      [ -n "$why" ] || why=$(printf '%s\n' "$reconciled" | grep -v '^reconcile-requests:' | sed -n '$p')
-      result_line="$result_line (held decision $task: re-check not requested: ${why:-no answer from fm-captain-hold.sh})"
-    fi
+    [ -z "$task" ] || result_line="$result_line ($(reconcile_note "$task"))"
     noted="$noted$result_line"$'\n'
   done <<<"$out"
   out=${noted%$'\n'}
