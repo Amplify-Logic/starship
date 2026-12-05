@@ -988,6 +988,15 @@ A missing or failing channel logs and falls through to the next, never crashing 
 A tool in a home's private add-on may append and remove its own sentinel-delimited block here while it needs an extra channel, keeping `auto` beside its `command:` directive.
 See [`wedge-alarm.md`](wedge-alarm.md) for the channel reference and macOS verification evidence, and [`examples/wedge-alarm`](examples/wedge-alarm) for a copyable config.
 
+## Claude login lapse alert
+
+When a Claude login reaches its time limit, every Claude turn after it ends with "Please run /login" and the work stops until someone signs in again on the machine.
+`bin/fm-login-lapse.sh` turns the first such turn end into one alert per lapse, for each Claude account, and clears the lapse at the next normal turn end on that account; its header owns detection, records and delivery.
+The primary registers it in the tracked `.claude/settings.json`, and `bin/fm-spawn.sh` adds it to every Claude worker launch, so the first mate's turns and every worker's feed the same record.
+The alert goes through the [supervision active alert channels](#supervision-active-alert-channels-configwedge-alarm) above, titled `firstmate: CLAUDE LOGIN LAPSED`, so it needs no setting of its own.
+With no `config/wedge-alarm` it is a macOS banner on the machine; to reach a phone, add a `command:` directive beside `auto`, which receives the alert text on `$1` and stdin and the title in `FM_WEDGE_ALARM_TITLE`.
+`bin/fm-login-lapse.sh status` lists any open lapse.
+
 ## Context window
 
 Every Firstmate session and every Claude or Codex worker is launched with its auto-compaction window capped at 500,000 tokens, so an orchestrator compacts itself instead of being managed by hand (captain's order, 2026-09-13).
