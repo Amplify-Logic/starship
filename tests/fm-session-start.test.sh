@@ -1132,15 +1132,14 @@ lock_concurrency_barrier() {  # <dir> <count>
 }
 
 test_session_lock_concurrent_single_winner() {
-  local rec root home fakebin ready completed winners pids i pid count
+  local rec root home fakebin ready winners harnesses harness_pid pids i pid count
   rec=$(new_world lock-concurrency)
   IFS='|' read -r root home fakebin <<EOF
 $rec
 EOF
   ready="$home/ready"
-  completed="$home/done"
   winners="$home/winners"
-  mkdir -p "$ready" "$completed"
+  mkdir -p "$ready"
   : > "$winners"
   cat > "$fakebin/ps" <<'SH'
 #!/usr/bin/env bash
@@ -1172,12 +1171,19 @@ esac
 SH
   chmod +x "$fakebin/ps"
 
+  # Each contender's harness is a process this test owns and keeps alive until
+  # every contender has finished. A winner whose harness died would leave a
+  # legitimately stale lock for a later contender to reclaim, so tying harness
+  # lifetime to a timed barrier counted extra winners on a slow host.
+  harnesses=
   pids=
   i=1
   while [ "$i" -le 40 ]; do
+    sleep 3600 &
+    harness_pid=$!
+    harnesses="$harnesses $harness_pid"
+    : > "$home/state/harness-$harness_pid"
     (
-      harness_pid=$(sh -c 'printf "%s\n" "$PPID"')
-      : > "$home/state/harness-$harness_pid"
       : > "$ready/$i"
       lock_concurrency_barrier "$ready" 40
       if FM_HOME="$home" FM_FAKE_LOCK_STATE="$home/state" \
@@ -1185,13 +1191,15 @@ SH
         "$ROOT/bin/fm-lock.sh" >/dev/null 2>&1; then
         printf '%s\n' "$harness_pid" >> "$winners"
       fi
-      : > "$completed/$i"
-      lock_concurrency_barrier "$completed" 40
     ) &
     pids="$pids $!"
     i=$((i + 1))
   done
   for pid in $pids; do
+    wait "$pid" 2>/dev/null || true
+  done
+  for pid in $harnesses; do
+    kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
   count=$(awk 'NF { count++ } END { print count + 0 }' "$winners")
