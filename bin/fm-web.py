@@ -78,10 +78,12 @@ The server restarts itself in place when its own code on disk changes
 (watch_code), so an update reaches a running page; every conversation reading
 carries the code it runs as `build`, and the page reloads on a new one.
 
-`fm-web.py conversation --home <home>` prints the same reading as one JSON
-document (schema fm-web-conversation.v1), for another page that shows a
-home's conversation without this server: the Deck reads every local crew home
-this way. Its fields are schema, home, generated_at, session, state (busy,
+`fm-web.py conversation --home <home> [--claude-config-dir <dir>]` prints
+the same reading as one JSON document (schema fm-web-conversation.v1), for
+another page that shows a home's conversation without this server: the Deck
+reads every local crew home this way. --claude-config-dir is the Claude config
+directory the home's primary was spawned on, searched first (a second mate on
+a worker account pin; bin/fm-direct-line.sh passes it). Its fields are schema, home, generated_at, session, state (busy,
 idle, starting or offline), since (when the turn under way began, while busy and known), note,
 older, version, items and waiting (the owner's messages still queued), each
 item exactly as the page receives it, so its html is already escaped and safe
@@ -437,13 +439,16 @@ def derive(token: str, purpose: str) -> str:
 # --- transcript resolution -------------------------------------------------
 
 
-def claude_config_dirs(home: Path) -> List[Path]:
+def claude_config_dirs(home: Path, recorded: Optional[Path] = None) -> List[Path]:
     """Where a Claude primary's transcripts can live, most specific first.
 
-    CLAUDE_CONFIG_DIR, this home's pinned accounts under data/accounts/claude/,
-    then ~/.claude.
+    The config directory its spawn recorded (a second mate on a worker
+    account pin, which bin/fm-direct-line.sh passes in), CLAUDE_CONFIG_DIR,
+    this home's pinned accounts under data/accounts/claude/, then ~/.claude.
     """
     dirs: List[Path] = []
+    if recorded is not None:
+        dirs.append(recorded)
     env_dir = os.environ.get("CLAUDE_CONFIG_DIR")
     if env_dir:
         dirs.append(Path(env_dir))
@@ -489,7 +494,7 @@ def lock_pid_alive(home: Path) -> Optional[bool]:
     return True
 
 
-def live_session_id(home: Path) -> Optional[str]:
+def live_session_id(home: Path, recorded: Optional[Path] = None) -> Optional[str]:
     """The session id the live lock holder's Claude process records now.
 
     The lock's pid is the Claude model-loop process, and Claude Code keeps
@@ -499,7 +504,7 @@ def live_session_id(home: Path) -> Optional[str]:
     pid = lock_pid(home)
     if pid is None or not lock_pid_alive(home):
         return None
-    for base in claude_config_dirs(home):
+    for base in claude_config_dirs(home, recorded):
         try:
             record = json.loads((base / "sessions" / f"{pid}.json").read_text(encoding="utf-8"))
         except (OSError, ValueError, UnicodeDecodeError):
@@ -512,10 +517,10 @@ def live_session_id(home: Path) -> Optional[str]:
     return None
 
 
-def find_transcript(home: Path, session: str) -> Optional[Path]:
+def find_transcript(home: Path, session: str, recorded: Optional[Path] = None) -> Optional[Path]:
     best: Optional[Path] = None
     best_mtime = -1.0
-    for base in claude_config_dirs(home):
+    for base in claude_config_dirs(home, recorded):
         projects = base / "projects"
         if not projects.is_dir():
             continue
@@ -560,7 +565,7 @@ def agy_session(home: Path) -> Optional[Tuple[str, Path]]:
     return session, candidate
 
 
-def resolve_transcript(home: Path) -> Tuple[Optional[str], Optional[Path], str]:
+def resolve_transcript(home: Path, recorded: Optional[Path] = None) -> Tuple[Optional[str], Optional[Path], str]:
     """The session, its transcript and which harness wrote it ("claude" or "agy").
 
     A live agy holder's own record first. Then, for Claude, the live session,
@@ -572,9 +577,9 @@ def resolve_transcript(home: Path) -> Tuple[Optional[str], Optional[Path], str]:
     if agy is not None:
         session, path = agy
         return session, (path if path.is_file() and not path.is_symlink() else None), "agy"
-    sessions = [s for s in (live_session_id(home), lock_session_id(home)) if s]
+    sessions = [s for s in (live_session_id(home, recorded), lock_session_id(home)) if s]
     for session in sessions:
-        path = find_transcript(home, session)
+        path = find_transcript(home, session, recorded)
         if path is not None:
             return session, path, "claude"
     return (sessions[0] if sessions else None), None, "claude"
@@ -1443,9 +1448,11 @@ def read_tail(path: Path, shots: Optional[str] = None, want_items: int = TAIL_IT
 
 
 class TranscriptCache:
-    def __init__(self, home: Path, link_files: bool = False, name: str = "firstmate") -> None:
+    def __init__(self, home: Path, link_files: bool = False, name: str = "firstmate",
+                 claude_dir: Optional[Path] = None) -> None:
         self.home = home
         self.name = name
+        self.claude_dir = claude_dir
         # Only this server serves /api/file/, so only its reading links files;
         # the conversation command's reader shows the paths as plain words.
         self.link = file_linker(home) if link_files else None
@@ -1483,7 +1490,7 @@ class TranscriptCache:
         return data, PICTURE_TYPES[ext]
 
     def get(self) -> Dict[str, Any]:
-        session, path, harness = resolve_transcript(self.home)
+        session, path, harness = resolve_transcript(self.home, self.claude_dir)
         alive = lock_pid_alive(self.home)
         if path is None:
             title = f"{self.name[:1].upper()}{self.name[1:]}"
@@ -1582,9 +1589,12 @@ class Crew:
             if not isinstance(row, dict) or row.get("direct_line") is not True or row.get("remote") is not False:
                 continue
             mate_id, mate_home = row.get("id"), row.get("home")
+            claude_dir = row.get("claude_config_dir")
             if isinstance(mate_id, str) and MATE_ID_RE.match(mate_id) and isinstance(mate_home, str) \
                     and mate_home.startswith("/"):
-                mates.append({"id": mate_id, "label": mate_label(mate_id), "home": mate_home})
+                mates.append({"id": mate_id, "label": mate_label(mate_id), "home": mate_home,
+                              "claude_dir": claude_dir if isinstance(claude_dir, str)
+                              and claude_dir.startswith("/") else ""})
         with self.lock:
             self.mates, self.read_at = mates, time.monotonic()
             return list(mates)
@@ -1599,8 +1609,10 @@ class Crew:
             return None
         with self.lock:
             cache = self.caches.get(mate_id)
-            if cache is None or str(cache.home) != found["home"]:
-                cache = self.caches[mate_id] = TranscriptCache(Path(found["home"]), name=found["label"])
+            claude_dir = Path(found["claude_dir"]) if found["claude_dir"] else None
+            if cache is None or str(cache.home) != found["home"] or cache.claude_dir != claude_dir:
+                cache = self.caches[mate_id] = TranscriptCache(Path(found["home"]), name=found["label"],
+                                                               claude_dir=claude_dir)
             return cache
 
     def picture(self, pid: str) -> Optional[Tuple[bytes, str]]:
@@ -5851,11 +5863,17 @@ def command_serve(home: Path, root: Path, port: int) -> None:
 CONVERSATION_SCHEMA = "fm-web-conversation.v1"
 
 
-def command_conversation(home: Path) -> None:
-    """Print one read of <home>'s conversation as versioned JSON."""
+def command_conversation(home: Path, claude_dir: Optional[str] = None) -> None:
+    """Print one read of <home>'s conversation as versioned JSON.
+
+    <claude_dir> is the Claude config directory the home's primary was
+    spawned on, when its spawn recorded one (bin/fm-direct-line.sh).
+    """
     if not home.is_dir():
         fail(f"not a home directory: {home}")
-    payload = TranscriptCache(home).get()
+    if claude_dir is not None and not claude_dir.startswith("/"):
+        fail(f"not an absolute Claude config directory: {claude_dir}")
+    payload = TranscriptCache(home, claude_dir=Path(claude_dir) if claude_dir else None).get()
     document = {
         "schema": CONVERSATION_SCHEMA,
         "home": str(home),
@@ -5886,6 +5904,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     code.add_argument("--home", required=True)
     conv = sub.add_parser("conversation")
     conv.add_argument("--home", required=True)
+    conv.add_argument("--claude-config-dir")
     args = parser.parse_args(argv)
     if args.command == "serve":
         command_serve(Path(args.home), Path(args.root), args.port)
@@ -5894,7 +5913,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     elif args.command == "signin-code":
         print(make_signin_code(Path(args.home)))
     elif args.command == "conversation":
-        command_conversation(Path(args.home))
+        command_conversation(Path(args.home), args.claude_config_dir)
 
 
 if __name__ == "__main__":

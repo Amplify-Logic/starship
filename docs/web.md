@@ -282,7 +282,7 @@ Each home runs its own server against its own `FM_HOME`, on its own port.
 
 The page reads the transcript of the session that holds this home's session lock, from a Claude Code or an Antigravity (agy) first mate.
 For Claude, the session id is the one the live lock holder's Claude process records in `sessions/<pid>.json` under the Claude config directory, which follows `/clear`; without it, `state/.lock-session`.
-The transcript is found under the Claude config directory: `CLAUDE_CONFIG_DIR`, the home's pinned accounts under `data/accounts/claude/`, then `~/.claude`.
+The transcript is found under the Claude config directory: for a second mate, the one its spawn recorded on a worker account pin (`bin/fm-direct-line.sh` names it), then `CLAUDE_CONFIG_DIR`, the home's pinned accounts under `data/accounts/claude/`, then `~/.claude`.
 For agy, `bin/fm-agy-session-hook.sh`, which agy runs before every model call, records the conversation id and transcript path agy hands its hooks in `state/.agy-session`, with the lock holder's pid; the page uses that record only while the same holder still has the lock.
 agy's transcript holds one entry per finished step, which the page folds into the same messages, steps, compaction summaries and notices; a failed model call shows as a quiet notice and ends the turn.
 agy writes nothing when Esc stops a turn, so a turn stopped in the middle of a step reads as working until the next message.

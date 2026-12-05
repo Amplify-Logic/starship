@@ -417,6 +417,42 @@ test_list_and_conversation_reads_are_versioned() {
   pass "fm-direct-line list and conversation: versioned JSON reads"
 }
 
+# A mate the parent spawned on a worker account pin runs Claude with that
+# config directory, so its conversation is written only there. The read finds
+# it through the account the spawn recorded, not only the reader's own Claude
+# directories; a non-Claude mate's recorded account is never searched.
+test_conversation_reads_a_mate_on_a_pinned_worker_account() {
+  local mate parent crew session=12345678-1234-1234-1234-123456789abc out
+  mate=$(new_home pinned-mate)
+  parent=$(make_parent pinned-parent music "$mate")
+  seed_mate "$mate" music "$parent"
+  crew="$TMP_ROOT/pinned-crew-claude"
+  mkdir -p "$crew/projects/-pinned-mate"
+  live_primary "$mate" >/dev/null
+  printf '%s\n' "$session" > "$mate/state/.lock-session"
+  printf '%s\n' '{"type":"user","uuid":"pu1","timestamp":"2026-11-30T10:00:00Z","origin":{"kind":"human"},"message":{"role":"user","content":"Which key is the bridge in?"}}' \
+    '{"type":"assistant","uuid":"pa1","message":{"id":"msg_p","role":"assistant","content":[{"type":"text","text":"D minor."}]}}' \
+    '{"type":"system","subtype":"turn_duration","uuid":"ps1","durationMs":10}' \
+    > "$crew/projects/-pinned-mate/$session.jsonl"
+  printf 'kind=secondmate\nharness=claude\nhome=%s\naccount=%s\n' "$mate" "$crew" > "$parent/state/music.meta"
+  out=$(env -u CLAUDE_CONFIG_DIR FM_HOME="$parent" "$DL" conversation music) \
+    || fail "conversation failed: $out"
+  assert_equals idle "$(jq -r .state <<<"$out")" "a live mate on a pinned account is read, not left starting up"
+  assert_contains "$(jq -r '[.items[].html] | join(" ")' <<<"$out")" "D minor." "the mate's own conversation is read"
+  out=$(env -u CLAUDE_CONFIG_DIR FM_HOME="$parent" "$DL" list) || fail "list failed: $out"
+  assert_equals "$crew" "$(jq -r '.mates[] | select(.id == "music") | .claude_config_dir' <<<"$out")" \
+    "the list names the Claude directory the mate was spawned on"
+  printf 'kind=secondmate\nharness=pi\nhome=%s\naccount=%s\n' "$mate" "$crew" > "$parent/state/music.meta"
+  out=$(env -u CLAUDE_CONFIG_DIR FM_HOME="$parent" "$DL" list) || fail "list failed: $out"
+  assert_equals null "$(jq -r '.mates[] | select(.id == "music") | .claude_config_dir' <<<"$out")" \
+    "a non-Claude mate's account is not a Claude directory"
+  out=$(env -u CLAUDE_CONFIG_DIR FM_HOME="$parent" "$DL" conversation music) \
+    || fail "conversation failed: $out"
+  assert_equals starting "$(jq -r .state <<<"$out")" "a non-Claude mate's account is not searched"
+  stop_live_primaries
+  pass "fm-direct-line conversation: a mate on a pinned worker account is read from that account"
+}
+
 test_control_plane_refuses_a_talking_mate() {
   local mate parent out holder
   mate=$(new_home control-mate)
@@ -585,6 +621,7 @@ test_typed_send_follows_an_undrained_mailbox
 test_chat_answer_closes_the_held_call
 test_talking_holds_back_every_nudge
 test_list_and_conversation_reads_are_versioned
+test_conversation_reads_a_mate_on_a_pinned_worker_account
 test_control_plane_refuses_a_talking_mate
 test_ids_and_sizes_are_checked_whole
 test_parent_copy_is_one_clean_line
