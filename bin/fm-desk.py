@@ -38,6 +38,17 @@ Usage:
                                 answer's words; a refusal exits 3, and with no
                                 terminal to ask and no --yes it starts nothing
                                 and exits 2
+  fm-desk.py repaint [--watch]  ask every Herdr client that shows the session in
+                                a macOS Terminal window to draw its whole
+                                screen again (SIGWINCH at an unchanged size),
+                                which clears the stray dark lines Terminal
+                                leaves across pane borders when it redraws only
+                                the rows that changed; with --watch, keep doing
+                                that every FM_DESK_REPAINT_EVERY seconds until
+                                no such client is left, one watch per home at a
+                                time (state/desk-repaint.lock). `open` and
+                                `onboard` start the watch in the background
+                                whenever a Terminal window shows the session
   fm-desk.py install-command    put `starship` and `onboard-starship` on PATH:
                                 each in ~/.local/bin becomes a link to this
                                 script, unless another command by that name is
@@ -92,6 +103,8 @@ What `open` does, in this order, re-reading Herdr after every step:
      process's environment minus what a Herdr pane hands down (HERDR_*,
      TERM_PROGRAM and the like), since a Herdr client that inherits it refuses
      to start as a nested Herdr.
+  7. Starts `repaint --watch` in the background when a Terminal window shows
+     the session (a second one exits at once).
 It never restarts or moves a pane, tab or workspace, never closes one except
 the leftover idle shells of a factory tab whose page it restarts, never renames
 one it did not just create, never starts anything in a pane that runs
@@ -126,6 +139,8 @@ Test seams:
                           Mac's; empty off macOS)
   FM_DESK_COMMAND_DIR     where install-command links the commands (default
                           ~/.local/bin)
+  FM_DESK_REPAINT_EVERY   seconds between two repaints of `repaint --watch`
+                          (default 3)
   FM_DESK_WAIT            seconds to wait for a started server, a new view, the
                           first mate Herdr resumes, or the prompt of a starting
                           shell the desk would type into or close (default 30)
@@ -138,6 +153,7 @@ error or an unreadable layout.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import platform
@@ -169,6 +185,8 @@ SINGLE_KEYS = ("workspace", "main", "sidebar", "firstmate", "terminal")
 TERMINALS = {"terminal": "Terminal", "ghostty": "Ghostty"}
 # Terminal shows 24-bit color only from this macOS major version on.
 TERMINAL_TRUECOLOR_MACOS = 26
+# Seconds between two repaints of the Terminal views (cmd_repaint).
+REPAINT_EVERY = 3.0
 
 
 class Failure(Exception):
@@ -478,6 +496,91 @@ def view_count() -> int:
             above_a_client.add(pid)
     waiting = [pid for pid, _ in ghostty_instances(procs) if pid not in above_a_client]
     return len(clients) + len(waiting)
+
+
+# --------------------------------------------------------------------------
+# Keeping Terminal views clean
+# --------------------------------------------------------------------------
+
+def terminal_app(word: str) -> bool:
+    """True for the command path of macOS Terminal itself."""
+    return word.endswith("/Terminal.app/Contents/MacOS/Terminal")
+
+
+def terminal_clients(procs: List[Tuple[str, str, str, List[str]]]) -> List[int]:
+    """pids of the Herdr clients showing the default session inside a macOS Terminal window."""
+    parent = {pid: ppid for pid, ppid, _, _ in procs}
+    command = {pid: words for pid, _, _, words in procs}
+    found = []
+    for pid in client_pids(procs):
+        seen = set()
+        above = parent.get(pid)
+        while above in parent and above not in seen:
+            seen.add(above)
+            if terminal_app(command[above][0]):
+                found.append(int(pid))
+                break
+            above = parent[above]
+    return found
+
+
+def repaint_every() -> float:
+    raw = os.environ.get("FM_DESK_REPAINT_EVERY", "")
+    try:
+        value = float(raw) if raw else REPAINT_EVERY
+    except ValueError:
+        value = REPAINT_EVERY
+    return value if value > 0 else REPAINT_EVERY
+
+
+def repaint(clients: List[int]) -> int:
+    """Ask each Herdr client to draw its whole screen again; how many were asked.
+
+    A Herdr client that gets SIGWINCH at an unchanged size rewrites every cell
+    of its screen without clearing it first, and the panes inside get no
+    signal, so nothing flickers and no program redraws.
+    """
+    asked = 0
+    for pid in clients:
+        try:
+            os.kill(pid, signal.SIGWINCH)
+            asked += 1
+        except (ProcessLookupError, PermissionError):
+            pass
+    return asked
+
+
+def cmd_repaint(watch: bool) -> int:
+    if not watch:
+        say("Asked %d Terminal view(s) to draw again." % repaint(terminal_clients(processes())))
+        return 0
+    state = os.path.join(home_dir(), "state")
+    try:
+        os.makedirs(state, exist_ok=True)
+        lock = open(os.path.join(state, "desk-repaint.lock"), "a")
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0  # another watch already keeps the views clean
+    while True:
+        clients = terminal_clients(processes())
+        if not clients:
+            return 0
+        repaint(clients)
+        time.sleep(repaint_every())
+
+
+def keep_repainted(home: str) -> None:
+    """Start the repaint watch in the background while a Terminal view shows the session."""
+    if not terminal_clients(processes()):
+        return
+    env = base_env()
+    env["FM_HOME"] = home
+    try:
+        subprocess.Popen([sys.executable, SCRIPT, "repaint", "--watch"], env=env, cwd="/",
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError as error:
+        say("  note: Terminal views will not be kept clean of stray lines: %s" % error)
 
 
 def bare_shell(cmdline: str) -> bool:
@@ -1256,6 +1359,7 @@ def cmd_open() -> int:
     home = home_dir()
     layout = load_layout(home)
     done, notes = fill(layout, home)
+    keep_repainted(home)
     for note in notes:
         say("  note: %s" % note)
     if done:
@@ -1484,6 +1588,7 @@ def cmd_onboard() -> int:
     notes = fill(layout, home, ONBOARD_DESK_KINDS)[1]
     open_web_page(home)
     notes += fill(layout, home)[1]
+    keep_repainted(home)
     for note in dict.fromkeys(notes):
         say("  note: %s" % note)
     write_layout(path, starter_text(layout))
@@ -1561,6 +1666,8 @@ def main(argv: List[str]) -> int:
             return cmd_install_command()
         if command == "onboard" and len(argv) == 1:
             return cmd_onboard()
+        if command == "repaint" and argv[1:] in ([], ["--watch"]):
+            return cmd_repaint(watch=len(argv) == 2)
         usage()
         return 2
     except Refused as error:
