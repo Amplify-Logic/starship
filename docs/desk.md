@@ -43,6 +43,7 @@ Each window is a full Herdr client of the same session, so they mirror each othe
 ## What it never does
 
 It never restarts or moves a pane, tab or workspace, never renames one it did not just create, and never touches another workspace, including the workers' own.
+The one agent it stops is the first mate Herdr resumed without its profile after a restart, under the rules in [After a restart](#after-a-restart).
 It closes only one kind of pane: an idle leftover shell in a factory tab whose page it is starting again after a restart; it never closes any other pane, tab or workspace.
 It starts something in a pane, or closes one, only when that pane is an idle shell: the shell itself is waiting there, Herdr records no agent in it, and the pane's last line is the shell's prompt with nothing typed after it.
 Such a pane still starting up, as every restored pane is just after a restart, gets up to 30 seconds (`FM_DESK_WAIT`) to reach its prompt, and no view opens meanwhile; panes the desk would neither start something in nor close are never waited for.
@@ -59,6 +60,12 @@ It checks first, asks `y/N`, and says each refusal in plain words; `starship fre
 
 When Herdr's server stops, as at a reboot, Herdr restores the saved layout itself but brings every pane back as a plain shell, except agent panes it resumes through its own agent integration, such as the first mate under Claude Code.
 The desk starts the server, then starts the bridge strip, the Factory pane and each factory page again inside their own panes, and starts the first mate only when its pane came back as an idle shell with no agent to resume.
+
+Herdr resumes the first mate as plain `claude --resume <conversation>`, without the profile the layout's `firstmate` names: no status bar, and Claude Code's own permission mode instead of the one the home chose ([primary permission mode](fork-configuration.md#primary-permission-mode-configprimary-permission-mode)).
+So when `firstmate` starts a profile (through `firstmate` or `bin/fm-primary.sh`), the desk waits for that resumed session, asks it to quit, and starts the layout's command again with `--resume <conversation>`, so the first mate carries on the same conversation through its profile.
+It does this only when nobody can have used the resumed session yet: this run of `starship` started Herdr, no window shows the desk, and Herdr does not report it busy.
+Otherwise it leaves the session running and says in a note why, with the command that carries the conversation on through the profile once you quit it.
+A first mate running as plain Claude Code for any other reason is named in a note too.
 In each factory tab whose page it starts again, it closes the other panes that came back as idle shells at an empty prompt, which are the live worker copies, and opens a fresh live copy of each worker still at work beside the page, through the Factory pane's own worker split (`docs/factory-pane.md` says which workers get one); any other pane in that tab is left open and named in a note.
 It starts the server before any view attaches, because a Herdr client attaching to an empty session makes a workspace of its own.
 

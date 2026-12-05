@@ -2011,6 +2011,40 @@ ok - claude's external CLAUDE.md imports dialog is named from its recorded struc
 ok - fm-claude-trust.sh: refuses to override a worktree's own declined external-imports consent
 ```
 
+### Desk restart brings the first mate back through its profile
+
+Measured 2026-12-05 against Herdr 0.9.5 and Claude Code 2.1.337 in an isolated `fm-lab-` session.
+
+A Claude Code first mate started through a profile (`--name FIRSTMATE --dangerously-skip-permissions`) and holding one message was recorded by Herdr's Claude integration as `agent_session` `{agent: claude, kind: id, value: <id>}`.
+After a guarded lab stop and re-provision, Herdr typed `claude --resume <id>` into the restored shell a few seconds after the server started; `pane process-info` reported that exact argv, and the session came back in the user's default permission mode instead of bypass.
+SIGTERM to that process made Claude Code quit cleanly back to the shell prompt, its MCP children with it.
+`claude --name FIRSTMATE --dangerously-skip-permissions --resume <id>` then carried on the same conversation in bypass mode, and Herdr recorded the same `<id>` again.
+A conversation with no message is not saved, so Herdr's resume of it prints "No conversation found" and Herdr drops the pane's agent record.
+`pane report-agent-session -- <argv>` cannot hand Herdr a profile resume command for Claude Code: it requires a plain command name and refuses with `resume_not_accepted` unless the reporter holds the pane through `pane report-agent`, which would take status authority away from Herdr's own Claude detection.
+
+Live guard:
+
+```sh
+FM_DESK_RESTART_LIVE=1 tests/fm-desk-restart-live-e2e.test.sh
+```
+
+```text
+ok - live desk restart: Claude Code (2.1.337 (Claude Code)) on herdr 0.9.5 resumes the first mate as plain claude --resume <id>, without its profile
+ok - live desk restart: after a restart the desk brings the first mate back through its profile on the same conversation (Claude Code (2.1.337 (Claude Code)) on herdr 0.9.5)
+```
+
+Portable regression for the desk's decision, with a real process standing in for the resumed session:
+
+```sh
+tests/fm-desk.test.sh
+```
+
+```text
+ok - desk: after a restart, the first mate Herdr resumed plainly comes back through its profile on the same conversation
+ok - desk: a resumed first mate someone may be using is never stopped, only named in a note
+ok - desk: a first mate running without its profile is named in a note and left alone
+```
+
 ### Claude background-task exit picker
 
 Measured 2026-10-05 against Claude Code 2.1.289 in an isolated tmux session.

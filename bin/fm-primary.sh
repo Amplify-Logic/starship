@@ -2,7 +2,7 @@
 # Launch a verified Firstmate primary profile from this tracked Starship root.
 #
 # Usage:
-#   fm-primary.sh <profile> [--account <name>] [--preflight]
+#   fm-primary.sh <profile> [--account <name>] [--resume <session-id>] [--preflight]
 #   fm-primary.sh --install-shim
 #   fm-primary.sh --help
 #
@@ -12,9 +12,16 @@
 #                 needed.
 #                 No context-window flag either: see "Context window" below.
 #   claude-fable  claude --model claude-fable-5-1 --effort <value> --name FIRSTMATE
-#                 --dangerously-skip-permissions
+#                 <permission flag>
 #   claude-opus   claude --model claude-opus-5-5 --effort <value> --name FIRSTMATE
-#                 --dangerously-skip-permissions
+#                 <permission flag>
+#                 Every Claude profile (claude-fable, claude-fable52,
+#                 claude-opus) takes its permission flag from the first trimmed
+#                 line of local gitignored config/primary-permission-mode:
+#                 bypass, the default when the file is absent, passes
+#                 --dangerously-skip-permissions; auto passes
+#                 --permission-mode auto. Any other content, including an
+#                 empty token, refuses. docs/configuration.md owns the setting.
 #                 claude-fable and claude-opus use the first trimmed line of local
 #                 gitignored config/primary-effort when that file exists,
 #                 otherwise the default for the signed-in Claude plan:
@@ -32,7 +39,7 @@
 #                 "Context window" below.
 #   claude-fable52
 #                 claude --model claude-fable-5-2 --effort medium --name FIRSTMATE
-#                 --dangerously-skip-permissions
+#                 <permission flag>
 #                 The same Claude launch as claude-fable in every other
 #                 respect: exports, role name, account pinning, preflight,
 #                 sign-in check, starter settings, FM_PRIMARY_HARNESS=claude
@@ -144,9 +151,14 @@
 # The Claude sign-in check runs only under --preflight: a live Claude launch
 # still opens Claude Code at its login screen, where the owner can sign in,
 # while the Codex and Cursor checks refuse a live launch too.
-# --account <name> is the only other argument a profile accepts; every other one
-# still refuses, because that refusal exists to keep resume arguments away from
-# the launched CLI.
+# --account <name> and --resume <session-id> are the only other arguments a
+# profile accepts; every other one still refuses, because that refusal exists to
+# keep arbitrary arguments away from the launched CLI.
+# --resume <session-id> carries on one exact earlier conversation through the
+# profile, appending `--resume <session-id>` to the Claude command line. Only
+# the Claude profiles accept it, and the id must be a bare token of letters,
+# digits, dots, dashes and underscores; the desk passes it when it replaces the
+# plain session Herdr resumed after a restart (docs/desk.md "After a restart").
 # It pins the launch to a NAMED VENDOR ACCOUNT: the Claude profiles take a claude
 # account, exported as CLAUDE_CONFIG_DIR, and the Codex-backed profiles codex and
 # astra take a codex account, exported as CODEX_HOME. A profile whose vendor has no account concept (pi,
@@ -494,6 +506,29 @@ resolve_claude_effort() {
     low|medium|high|xhigh|max) CLAUDE_EFFORT=$value ;;
     *) die "invalid effort in $file: '$value' (accepted: low medium high xhigh max)" ;;
   esac
+}
+
+# Resolve the Claude profiles' permission flag from local gitignored
+# config/primary-permission-mode (header "claude-opus" owns the values). Sets
+# CLAUDE_PERMISSION_MODE, CLAUDE_PERMISSION_SOURCE and CLAUDE_PERMISSION_ARGS.
+resolve_primary_permission_mode() {
+  local file value
+  file="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/primary-permission-mode"
+  if [ ! -f "$file" ]; then
+    value=bypass
+    CLAUDE_PERMISSION_SOURCE="the default; config/primary-permission-mode sets auto or bypass"
+  else
+    IFS= read -r value < "$file" || true
+    value=${value#"${value%%[![:space:]]*}"}
+    value=${value%"${value##*[![:space:]]}"}
+    CLAUDE_PERMISSION_SOURCE="from $file"
+  fi
+  case "$value" in
+    bypass) CLAUDE_PERMISSION_ARGS=(--dangerously-skip-permissions) ;;
+    auto) CLAUDE_PERMISSION_ARGS=(--permission-mode auto) ;;
+    *) die "invalid permission mode in $file: '$value' (accepted: auto bypass)" ;;
+  esac
+  CLAUDE_PERMISSION_MODE=$value
 }
 
 # Resolve a model-tier effort from a one-token local config file, for the
@@ -939,16 +974,32 @@ case "$PROFILE" in
     exit 0
     ;;
 esac
-# Account selection and read-only preflight ride alongside a profile. Every
-# other extra argument still refuses, because that refusal exists to stop resume
-# arguments reaching the launched CLI.
+# Account selection, an exact Claude resume, and read-only preflight ride
+# alongside a profile. Every other extra argument still refuses, because that
+# refusal exists to stop arbitrary arguments reaching the launched CLI.
 ACCOUNT_ARG=
 ACCOUNT_SET=0
 PREFLIGHT=0
+RESUME_ID=
+RESUME_SET=0
 shift
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --preflight) PREFLIGHT=1; shift ;;
+    --resume|--resume=*)
+      [ "$RESUME_SET" -eq 0 ] || die "--resume may be given only once"
+      if [ "$1" = --resume ]; then
+        [ "$#" -ge 2 ] || die "--resume requires a session id"
+        RESUME_ID=$2
+        shift 2
+      else
+        RESUME_ID=${1#--resume=}
+        shift
+      fi
+      RESUME_SET=1
+      [[ "$RESUME_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] \
+        || die "--resume requires a session id of letters, digits, dots, dashes and underscores; got '$RESUME_ID'"
+      ;;
     --account)
       [ "$ACCOUNT_SET" -eq 0 ] || die "--account may be given only once"
       [ "$#" -ge 2 ] || die "--account requires an account name"
@@ -975,6 +1026,10 @@ esac
 case "$PROFILE" in
   pi|claude-fable|claude-fable52|claude-opus|codex|astra|opencode|grok|cursor-grok|cursor-grok45|neon) ;;
   *) die "unknown or unverified primary profile '$PROFILE' (verified: pi claude-fable claude-fable52 claude-opus codex astra opencode grok cursor-grok cursor-grok45 neon)" ;;
+esac
+case "$PROFILE" in
+  claude-fable|claude-fable52|claude-opus) ;;
+  *) [ "$RESUME_SET" -eq 0 ] || die "--resume is accepted only by the Claude profiles (claude-fable claude-fable52 claude-opus), not '$PROFILE'" ;;
 esac
 
 # A launch from a task worker's shell must not attach to the home supervising
@@ -1057,8 +1112,12 @@ case "$PROFILE" in
     # never touched. The effective threshold is min(500000, the model's own
     # maximum window).
     export CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000
-    argv=(claude --model "$CLAUDE_MODEL" --effort "$CLAUDE_EFFORT" --name "$role" --dangerously-skip-permissions)
+    resolve_primary_permission_mode
+    argv=(claude --model "$CLAUDE_MODEL" --effort "$CLAUDE_EFFORT" --name "$role" "${CLAUDE_PERMISSION_ARGS[@]}")
+    [ "$RESUME_SET" -eq 0 ] || argv+=(--resume "$RESUME_ID")
     printf 'fm-primary: launching model %s at effort %s (%s)\n' "$CLAUDE_MODEL" "$CLAUDE_EFFORT" "$CLAUDE_EFFORT_SOURCE" >&2
+    printf 'fm-primary: permission mode %s (%s)\n' "$CLAUDE_PERMISSION_MODE" "$CLAUDE_PERMISSION_SOURCE" >&2
+    [ "$RESUME_SET" -eq 0 ] || printf 'fm-primary: carrying on conversation %s\n' "$RESUME_ID" >&2
     ;;
   codex)
     argv=(codex --dangerously-bypass-hook-trust --dangerously-bypass-approvals-and-sandbox -c model_auto_compact_token_limit=500000)

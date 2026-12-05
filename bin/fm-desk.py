@@ -64,6 +64,15 @@ What `open` does, in this order, re-reading Herdr after every step:
      shell (Herdr brings plugin panes back as plain shells after a restart).
      A Factory pane the home keeps hidden (config/factory-pane, set by
      bin/fm-factory-pane.sh hide) is neither shown nor started again.
+     After a restart Herdr resumes the first mate itself as plain
+     `claude --resume <id>`, without the layout's profile. When `firstmate`
+     starts a profile (`firstmate` or bin/fm-primary.sh), the desk waits for
+     that session (up to FM_DESK_WAIT, holding the views), sends its process
+     SIGTERM once its process info still reads exactly that command, waits for
+     the shell prompt, and types `<firstmate> --resume <id>`. It does so only
+     when this run started the server, no Herdr client shows the session and
+     Herdr does not report the agent working or blocked; otherwise, and for any
+     other Claude Code in that pane started without `--name`, it only notes it.
   5. Opens every missing tab; a factory tab opens through bin/fm-factory.py
      open-tab. An existing factory tab whose page pane is only an idle shell
      gets its page started again, its other panes that are only idle shells
@@ -86,8 +95,9 @@ What `open` does, in this order, re-reading Herdr after every step:
 It never restarts or moves a pane, tab or workspace, never closes one except
 the leftover idle shells of a factory tab whose page it restarts, never renames
 one it did not just create, never starts anything in a pane that runs
-something other than a shell, and never touches any other workspace. A pane
-counts as an idle shell only when the bare shell itself is in its foreground
+something other than a shell, and never touches any other workspace. The one
+process it stops is the plain first mate Herdr resumed, under step 4's rules.
+A pane counts as an idle shell only when the bare shell itself is in its foreground
 (a shell running a command is not) and Herdr records no agent in it. The desk
 types into, or closes, an idle shell only when its screen also shows the
 shell's prompt as the last line with nothing typed after it. It gives such a
@@ -116,9 +126,12 @@ Test seams:
                           Mac's; empty off macOS)
   FM_DESK_COMMAND_DIR     where install-command links the commands (default
                           ~/.local/bin)
-  FM_DESK_WAIT            seconds to wait for a started server, a new view, or
-                          the prompt of a starting shell the desk would type
-                          into or close (default 30)
+  FM_DESK_WAIT            seconds to wait for a started server, a new view, the
+                          first mate Herdr resumes, or the prompt of a starting
+                          shell the desk would type into or close (default 30)
+  FM_DESK_SESSION         an isolated fm-lab- Herdr session to use instead of
+                          the default one, for a live guard; any other name
+                          exits 2 before Herdr is touched
 Exit: 0 on success; 1 when a step fails, with the reason on stderr; 2 on a usage
 error or an unreadable layout.
 """
@@ -131,6 +144,7 @@ import platform
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -142,6 +156,14 @@ ME = "starship"
 ONBOARD = "onboard-starship"
 SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu"}
 SESSION = "default"
+# A test seam for a live guard: an isolated fm-lab- Herdr session in place of the
+# default one. Any other name stops the desk before it touches Herdr.
+_LAB_SESSION = os.environ.get("FM_DESK_SESSION", "")
+if _LAB_SESSION:
+    if not re.match(r"^fm-lab-[A-Za-z0-9][A-Za-z0-9_-]*$", _LAB_SESSION):
+        sys.stderr.write("fm-desk: FM_DESK_SESSION must name an fm-lab- Herdr session, not %r\n" % _LAB_SESSION)
+        sys.exit(2)
+    SESSION = _LAB_SESSION
 SINGLE_KEYS = ("workspace", "main", "sidebar", "firstmate", "terminal")
 # The apps a view can open in, by the lowercase name the layout may use.
 TERMINALS = {"terminal": "Terminal", "ghostty": "Ghostty"}
@@ -340,7 +362,7 @@ class Herdr:
     def session_entry(self) -> Optional[Dict[str, Any]]:
         data = self.call("session", "list", "--json", check=False) or {}
         for entry in data.get("sessions") or []:
-            if entry.get("default") or entry.get("name") == self.session:
+            if entry.get("name") == self.session or (self.session == "default" and entry.get("default")):
                 return entry
         return None
 
@@ -404,9 +426,9 @@ def processes() -> List[Tuple[str, str, str, List[str]]]:
 
 
 def attaches(words: List[str]) -> bool:
-    """True for a Herdr client command line that shows the default session."""
+    """True for a Herdr client command line that shows the desk's session (bare `herdr` is the default one)."""
     return os.path.basename(words[0]) == "herdr" and \
-        words[1:] in ([], ["--session", SESSION], ["session", "attach", SESSION])
+        words[1:] in ([["--session", SESSION], ["session", "attach", SESSION]] + ([[]] if SESSION == "default" else []))
 
 
 def client_pids(procs: List[Tuple[str, str, str, List[str]]]) -> Dict[str, str]:
@@ -488,16 +510,24 @@ def classify(pane: Dict[str, Any], info: Any) -> Dict[str, Any]:
     prompt is showing is read separately, see with_screen.
     """
     process_info = ((info or {}).get("result") or {}).get("process_info") if info is not None else None
-    cmdlines = [str(proc.get("cmdline") or "") for proc in (process_info or {}).get("foreground_processes") or []
-                if isinstance(proc, dict)]
+    foreground = [proc for proc in (process_info or {}).get("foreground_processes") or [] if isinstance(proc, dict)]
+    cmdlines = [str(proc.get("cmdline") or "") for proc in foreground]
+    procs = [{"pid": proc.get("pid"), "argv": [str(word) for word in proc.get("argv") or []]} for proc in foreground]
     has_agent = bool(pane.get("agent") or pane.get("agent_session"))
+    recorded = pane.get("agent_session") if isinstance(pane.get("agent_session"), dict) else {}
     return {
         "id": pane.get("pane_id"),
         "tab": pane.get("tab_id"),
         "label": pane.get("label") or "",
         "cmdlines": cmdlines,
+        "procs": procs,
         "agent": has_agent,
         "idle": not has_agent and any(bare_shell(c) for c in cmdlines),
+        # The Claude Code conversation Herdr recorded for this pane, which it
+        # resumes itself after a restart.
+        "claude_session": str(recorded.get("value") or "")
+        if recorded.get("agent") == "claude" and recorded.get("kind") == "id" else "",
+        "status": str(pane.get("agent_status") or ""),
     }
 
 
@@ -528,6 +558,54 @@ def not_ready(pane: Dict[str, Any]) -> bool:
 
 def busy_note(what: str) -> str:
     return "%s's pane has input waiting or no prompt yet; it was left alone" % what
+
+
+def profile_launch(command: str) -> bool:
+    """True when <command> ends by starting a first-mate profile: its last simple command runs
+    `firstmate` or bin/fm-primary.sh, so `--resume <id>` can be added to it."""
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        words = list(lexer)
+    except ValueError:
+        return False
+    tail: List[str] = []
+    for word in words:
+        if word in ("&&", ";", "||"):
+            tail = []
+        elif word and set(word) <= set("&|;<>()"):
+            return False
+        else:
+            tail.append(word)
+    program = [w for w in tail if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w)]
+    return bool(program) and os.path.basename(program[0]) in ("firstmate", "fm-primary.sh") and \
+        not any(w == "--resume" or w.startswith("--resume=") for w in program)
+
+
+def herdr_resumed_claude(pane: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The process of the plain Claude Code session Herdr itself resumed in <pane> after a restart:
+    exactly `claude --resume <the conversation Herdr recorded for the pane>`, which carries none of
+    the first mate's profile (docs/desk.md "After a restart")."""
+    session = pane.get("claude_session") or ""
+    # Only a bare token is ever typed back into the pane, as bin/fm-primary.sh --resume also requires.
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", session):
+        return None
+    return next((p for p in pane.get("procs") or []
+                 if p["argv"] == ["claude", "--resume", session] and p["pid"] is not None), None)
+
+
+def plain_claude(pane: Dict[str, Any]) -> bool:
+    """True when <pane> runs Claude Code started some other way than a first-mate profile, which
+    always names the session (`--name`)."""
+    return any(p["argv"] and os.path.basename(p["argv"][0]) == "claude" and "--name" not in p["argv"]
+               for p in pane.get("procs") or [])
+
+
+def plain_resume_note(layout: Dict[str, Any], session: str, why: str) -> str:
+    return ("the first mate came back as Herdr's plain resumed Claude Code session, without its profile "
+            "(%s), so it has Claude Code's own permission mode and no status bar; it was left alone because "
+            "%s. To carry on the same conversation through the profile, quit it and run `%s --resume %s` in "
+            "its pane" % (layout["firstmate"], why, layout["firstmate"], session))
 
 
 def runs(pane: Dict[str, Any], marker: str, without: str = "") -> bool:
@@ -661,11 +739,39 @@ def plan(layout: Dict[str, Any], found: Dict[str, Any],
     factory = next((p for p in main_panes if is_factory_pane(p)), None)
     seat = next((p for p in main_panes if p is not bridge and p is not factory), None)
 
+    profile = profile_launch(layout["firstmate"])
+    resumed = herdr_resumed_claude(seat) if seat is not None and profile else None
     if not workspace:
         if layout["firstmate"]:
             steps.append(step("firstmate", "start the first mate (%s)" % layout["firstmate"], pane=None))
     elif seat is None:
         notes.append("the main tab of %s has no pane for the first mate; nothing was started" % label)
+    elif resumed is not None:
+        # Herdr resumed the first mate as plain Claude Code. It is replaced only when nobody can
+        # have used it yet: this run restarted Herdr, Herdr reports it neither working nor
+        # blocked, and no window shows the desk.
+        why = ""
+        if not found.get("restarted"):
+            why = "Herdr was already running when `starship` started, so someone may have used it since"
+        elif seat["status"] in ("working", "blocked"):
+            why = "Herdr reports it busy"
+        elif found["views"]:
+            why = "a window already shows the desk, so someone may be typing into it"
+        if why:
+            notes.append(plain_resume_note(layout, seat["claude_session"], why))
+        else:
+            steps.append(step("firstmate-resume", "start the first mate (%s) again through its profile, carrying "
+                              "on its conversation" % layout["firstmate"], pane=seat["id"], pid=resumed["pid"],
+                              session=seat["claude_session"]))
+    elif profile and found.get("restarted") and seat["claude_session"] and \
+            not any(p["argv"] and os.path.basename(p["argv"][0]) == "claude" for p in seat["procs"]):
+        # Just restarted: Herdr is about to resume the recorded conversation in this pane.
+        notes.append("Herdr has not resumed the first mate's conversation yet; nothing was started")
+        starting = True
+    elif profile and plain_claude(seat):
+        notes.append("the first mate runs as a plain Claude Code session, not through its profile (%s), so it has "
+                     "Claude Code's own permission mode and no status bar; quit it and run `starship` again to "
+                     "start it through the profile" % layout["firstmate"])
     elif seat["idle"] and not layout["firstmate"]:
         notes.append("the first mate's pane is an idle shell; name its command as `firstmate =` in the layout")
     elif seat["free"]:
@@ -991,6 +1097,31 @@ def tab_page_runs(herdr: Herdr, found: Dict[str, Any], home: str, wanted: Dict[s
                for p in panes if p.get("tab_id") == tab)
 
 
+def replace_resumed_first_mate(item: Dict[str, Any], layout: Dict[str, Any], herdr: Herdr) -> None:
+    """Stop the plain Claude Code session Herdr resumed in the first mate's pane, then start the
+    first mate through its profile on the same conversation.
+
+    The process is read again first and asked to quit only while it is still that exact
+    `claude --resume <id>`. Claude Code quits on SIGTERM and leaves the pane at its shell prompt;
+    one that does not is left running and the step fails, so nothing is forced.
+    """
+    pane, pid, session = item["pane"], item["pid"], item["session"]
+    current = pane_looks(herdr, pane)
+    if not any(p["pid"] == pid and p["argv"] == ["claude", "--resume", session] for p in current["procs"]):
+        return
+    try:
+        os.kill(int(pid), signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    except (OSError, ValueError) as error:
+        raise Failure("the plain Claude Code session in the first mate's pane could not be asked to quit: %s" % error)
+    if not settle(lambda: with_screen(herdr, pane_looks(herdr, pane))["free"]):
+        raise Failure("the plain Claude Code session in the first mate's pane did not quit within %d seconds; "
+                      "it was left running" % wait_limit())
+    herdr.call("pane", "run", pane, "%s --resume %s" % (layout["firstmate"], shlex.quote(session)))
+    settle(lambda: not pane_looks(herdr, pane).get("idle"), limit=min(wait_limit(), 5.0))
+
+
 def execute(item: Dict[str, Any], layout: Dict[str, Any], herdr: Herdr, found: Dict[str, Any], home: str) -> None:
     kind = item["kind"]
     tools = bin_dir()
@@ -1021,6 +1152,8 @@ def execute(item: Dict[str, Any], layout: Dict[str, Any], herdr: Herdr, found: D
             raise Failure("the new workspace has no pane yet")
         herdr.call("pane", "run", pane, layout["firstmate"])
         settle(lambda: not pane_looks(herdr, pane).get("idle"), limit=min(wait_limit(), 5.0))
+    elif kind == "firstmate-resume":
+        replace_resumed_first_mate(item, layout, herdr)
     elif kind == "plugin":
         # Run outside any pane, so install only links the plugin and shows nothing.
         _, script, what = PLUGINS[item["plugin"]]
@@ -1061,7 +1194,7 @@ def execute(item: Dict[str, Any], layout: Dict[str, Any], herdr: Herdr, found: D
 
 # Steps that change the layout inside the session; after any of them the desk
 # hands focus back to the main tab, since opening a tab focuses it.
-LAYOUT_KINDS = {"workspace", "firstmate", "bridge", "factory", "bridge-revive", "factory-revive",
+LAYOUT_KINDS = {"workspace", "firstmate", "firstmate-resume", "bridge", "factory", "bridge-revive", "factory-revive",
                 "page-revive", "factory-tab", "tab"}
 
 
@@ -1081,8 +1214,10 @@ def fill(layout: Dict[str, Any], home: str, kinds: Optional[set] = None) -> Tupl
     pending: List[Dict[str, Any]] = []
     starting_until: Optional[float] = None
     taken_count = 0
+    restarted = False
     while True:
         found = survey(herdr, layout, home)
+        found["restarted"] = restarted
         steps, notes, starting = plan(layout, found, read_sidebar())
         if kinds is not None:
             steps = [item for item in steps if step_kind(item) in kinds]
@@ -1108,6 +1243,7 @@ def fill(layout: Dict[str, Any], home: str, kinds: Optional[set] = None) -> Tupl
             raise Failure("the desk did not settle after 64 steps")
         item = fresh[0]
         execute(item, layout, herdr, found, home)
+        restarted = restarted or item["kind"] == "start"
         taken.add(item["key"])
         done.append(item)
         kept += item.get("kept", [])

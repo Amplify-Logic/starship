@@ -1505,7 +1505,7 @@ test_account_selection_and_refusals() {
   done
 
   # Every OTHER extra argument still refuses with the original message.
-  for extra in --resume -c --continue --account-ish nonsense; do
+  for extra in -c --continue --account-ish nonsense; do
     status=0
     out=$(dry claude-fable "$extra" 2>&1) || status=$?
     [ "$status" -ne 0 ] || fail "extra argument '$extra' was accepted"
@@ -1928,7 +1928,81 @@ test_neon_primary_profile() {
   pass "fm-primary: neon launches Gemini 4 Neon at the chosen effort with the 500K cap, and refuses bad effort, accounts, hooks, and models"
 }
 
+# The first mate's permission mode is a per-home choice for every Claude
+# profile: bypass (today's skip-permissions launch) unless the home writes auto.
+test_claude_permission_mode() {
+  local out status profile mode_file="$HOME_FIX/config/primary-permission-mode"
+  mkdir -p "$HOME_FIX/config"
+  rm -f "$mode_file"
+  for profile in claude-fable claude-fable52 claude-opus; do
+    out=$(dry "$profile" 2>&1)
+    assert_contains "$out" "'--name' 'FIRSTMATE' '--dangerously-skip-permissions'" \
+      "$profile without primary-permission-mode did not keep the skip-permissions launch"
+    assert_contains "$out" "permission mode bypass (the default" "$profile did not say its permission mode"
+  done
+
+  printf ' auto \n' > "$mode_file"
+  for profile in claude-fable claude-fable52 claude-opus; do
+    out=$(dry "$profile" 2>&1)
+    assert_contains "$out" "'--name' 'FIRSTMATE' '--permission-mode' 'auto'" \
+      "$profile with primary-permission-mode auto did not launch in auto mode"
+    assert_not_contains "$out" "--dangerously-skip-permissions" \
+      "$profile in auto mode still skipped permissions"
+  done
+  out=$(dry codex 2>&1)
+  assert_contains "$out" "'--dangerously-bypass-approvals-and-sandbox'" \
+    "primary-permission-mode reached a profile that is not Claude"
+
+  printf 'bypass\n' > "$mode_file"
+  out=$(dry claude-opus 2>&1)
+  assert_contains "$out" "'--dangerously-skip-permissions'" "primary-permission-mode bypass did not skip permissions"
+
+  for bad in skip '' AUTO; do
+    printf '%s\n' "$bad" > "$mode_file"
+    status=0
+    out=$(dry claude-opus 2>&1) || status=$?
+    [ "$status" -ne 0 ] || fail "primary-permission-mode '$bad' was accepted"
+    assert_contains "$out" "invalid permission mode in $mode_file: '$bad' (accepted: auto bypass)" \
+      "primary-permission-mode '$bad' was not refused by name"
+  done
+  rm -f "$mode_file"
+  pass "fm-primary: the Claude profiles take bypass or auto from primary-permission-mode, bypass by default, and refuse anything else"
+}
+
+# --resume carries one exact earlier conversation through a Claude profile, as
+# the desk does after a restart; it is refused everywhere else.
+test_claude_resume_carries_on_one_conversation() {
+  local out status profile id=1f0c77aa-3b2e-4c1d-9a0f-5e6d7c8b9a01
+  for profile in claude-fable claude-fable52 claude-opus; do
+    out=$(dry "$profile" --resume "$id" 2>&1)
+    assert_contains "$out" "'--name' 'FIRSTMATE' '--dangerously-skip-permissions' '--resume' '$id'" \
+      "$profile --resume did not carry the conversation on through the profile"
+  done
+  out=$(dry opus "--resume=$id" 2>&1)
+  assert_contains "$out" "'--resume' '$id'" "--resume=<id> was not accepted"
+  for profile in pi codex astra opencode grok cursor-grok neon; do
+    status=0
+    out=$(dry "$profile" --resume "$id" 2>&1) || status=$?
+    [ "$status" -ne 0 ] || fail "$profile accepted --resume"
+    assert_contains "$out" "--resume is accepted only by the Claude profiles" "$profile --resume was not refused by name"
+  done
+  status=0
+  out=$(dry claude-opus --resume 2>&1) || status=$?
+  [ "$status" -ne 0 ] || fail "--resume without a session id was accepted"
+  assert_contains "$out" "--resume requires a session id" "bare --resume lost its own message"
+  status=0
+  out=$(dry claude-opus --resume 'x; rm -rf ~' 2>&1) || status=$?
+  [ "$status" -ne 0 ] || fail "--resume accepted a session id that is not a bare token"
+  assert_contains "$out" "letters, digits, dots, dashes and underscores" "an unsafe session id was not refused by name"
+  status=0
+  out=$(dry claude-opus --resume a --resume b 2>&1) || status=$?
+  [ "$status" -ne 0 ] || fail "--resume was accepted twice"
+  pass "fm-primary: --resume carries one conversation on through a Claude profile and is refused everywhere else"
+}
+
 test_preflight_is_read_only_and_checks_accounts
+test_claude_permission_mode
+test_claude_resume_carries_on_one_conversation
 
 test_profiles_and_root
 test_neon_primary_profile
