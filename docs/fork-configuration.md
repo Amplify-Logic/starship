@@ -977,7 +977,7 @@ Beyond the durable alarm markers and the tmux status-line flash available to the
 In-harness turn-end and continuity guards write only the pending marker and return their own loud banner immediately; the independent scheduled host check exclusively owns external-channel delivery.
 `config/wedge-alarm` (local, gitignored) lists channel directives, one per non-empty, non-comment line; every listed non-`off` channel fires, best-effort.
 `FM_WEDGE_ALARM_CHANNEL` overrides the file with a single directive.
-Directives are `off` (a position-independent kill switch that disables every active alert), `auto`/`default`, `osascript` (macOS Notification Center banner), `herdr` (herdr UI notification), and `command:<cmd>` (run `<cmd>` via `sh -c`, summary on `$1` and stdin).
+[`wedge-alarm.md`](wedge-alarm.md#channels) owns the directive list, including the `off` kill switch and the `sound:off` banner preference.
 An absent file means `auto`, i.e. default-on on macOS: a supervision outage must not be silent.
 The injection alarm fires at most once per max-defer window after a genuine wedge, while one continuous watcher outage repeats after five minutes by default and then backs off exponentially to a one-hour cap.
 A watcher that recovers and is reaped again starts a new outage episode, which resets that backoff and alerts on the next host check.
