@@ -506,6 +506,10 @@ require_state_verified_backend() {  # <verb>
 # says what a person does next.
 refuse_blocking_prompt() {  # <dialog-name>
   local recovery=
+  case "$1" in
+    'Codex hook review picker'|'Codex hook browser')
+      die "task $ID is blocked on a prompt: $1. Refusing further input. Resolve the dialog in Codex, then retry '$VERB'." ;;
+  esac
   # The composer reads ran in command substitutions, so the shared library
   # they sourced is not loaded here yet.
   fm_backend_source "$BACKEND" >/dev/null 2>&1 || true

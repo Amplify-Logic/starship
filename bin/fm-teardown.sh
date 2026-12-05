@@ -4513,7 +4513,7 @@ rm -f "$STATE/$ID.turn-ended" "$STATE/$ID.progress" \
   "$STATE/$ID.review-park" "$STATE/.review-park-closed-$ID" \
   "$STATE/$ID.idle-park" "$STATE/.idle-park-reported-$ID" "$STATE/$ID.keep-alive" \
   "$STATE/$ID.pr-register-timed-out" \
-  "$STATE/.$ID.branch-outcome-index" "$STATE/$ID.steers" \
+  "$STATE/.$ID.branch-outcome-index" "$STATE/$ID.steers" "$STATE/.parked-gate-wake-$ID" \
   "$STATE/.secondmate-relaunch-$ID" "$STATE/.secondmate-relaunch-bound-$ID" \
   "$STATE/$ID.prime-ext.ts"
 rm -rf "$STATE/$ID.prime-agent-home"

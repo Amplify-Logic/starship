@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Shared scope predicates for tracked hooks: the marker-or-plain-checkout test
-# for a genuine firstmate primary home, and the session-lock ancestry test for
-# whether this hook's own harness session already acquired that home's lock.
+# Shared scope predicates for tracked hooks: the task-worker-exclusion and
+# marker-or-plain-checkout test for a genuine firstmate primary home, and the
+# session-lock ancestry test for whether this hook's own harness session already
+# acquired that home's lock.
 # This file is sourced by hook entrypoints and has no side effects on source.
 # fm_primary_root_matches is split out so a caller can confirm primary-home
 # identity before its gitignored state dir exists, such as to create it.
@@ -121,11 +122,12 @@ fm_clear_task_worker_env() {
 }
 
 # Return 0 when $1 is a genuine primary root, regardless of whether its state
-# dir exists yet. A valid secondmate marker force-includes a linked secondmate
-# home. Otherwise only a plain checkout is primary, never a linked task
-# worktree.
+# dir exists yet. A pane that FM_TASK_ID marks as a task worker never matches.
+# A valid secondmate marker force-includes a linked secondmate home. Otherwise
+# only a plain checkout is primary, never a linked task worktree.
 fm_primary_root_matches() {
   local root=$1 dirs git_dir git_common_dir
+  [ -z "${FM_TASK_ID:-}" ] || return 1
   if ! fm_root_is_secondmate_home "$root"; then
     # One git process prints both answers, one per line.
     dirs=$(git -C "$root" rev-parse --git-dir --git-common-dir 2>/dev/null) || return 1

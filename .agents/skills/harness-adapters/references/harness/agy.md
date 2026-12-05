@@ -1,6 +1,6 @@
 # Antigravity CLI
 
-Antigravity's `agy` TUI, verified end to end with agy 1.2.0+ on Linux through the Herdr backend.
+Antigravity's `agy` TUI, verified end to end with agy 1.2.0+ on Linux through the Herdr backend; on macOS only the agy 1.5.20 process name `antigravity` was observed.
 Verified as a full Firstmate harness (Primary, Secondmate, and Crewmate/Scout).
 `../../../../../docs/verification/agy.md` owns how every fact below was established and what is still unproven.
 
@@ -8,7 +8,7 @@ Verified as a full Firstmate harness (Primary, Secondmate, and Crewmate/Scout).
 
 | Fact | Value |
 |---|---|
-| Binary | Absolute `agy` from `PATH`, refused if absent; a Go-compiled single binary, so the live process name is exactly `agy` with `argv[0]=agy`. |
+| Binary | Absolute `agy` from `PATH`, refused if absent; the live process name is `agy` (agy 1.2.0 on Linux) or `antigravity` (agy 1.5.20 from Homebrew on macOS). |
 | Launch | `agy --prompt-interactive "<brief>" --model <id> --effort <level> --dangerously-skip-permissions`, with the resolved absolute binary; the brief auto-submits with no extra Enter. The spawn pre-registers the worktree in agy's trust store first, then waits for a busy turn (answering the folder-trust dialog if it renders anyway) before reporting success. |
 | Busy state | No hook or plugin writer, so nothing is armed and no record is seeded; on Herdr the native `working` status classifies busy, and everywhere else the `agy-regex` rendered-tail fallback in `../../../../../bin/fm-busy-lib.sh` does. |
 | Rendered tail | Busy status row carries `esc to cancel` on the left; the idle row shows `? for shortcuts` instead. The `Generating...` word beside the braille spinner is free-floating output and is not a signal. |
@@ -38,7 +38,7 @@ The unauthenticated failure mode was not observed, so treat any auth prompt or r
 
 ## Detection
 
-Detected by ancestry alone: `../../../../../bin/fm-harness.sh` matches the anchored process name `agy`, never `*agy*`.
+Detected by ancestry alone: `../../../../../bin/fm-harness.sh` matches the anchored process names `agy` and `antigravity`, never `*agy*` or `*antigravity*`.
 No environment marker is promoted: `AGENT=1` observed on a live TUI is an inherited launcher value, not an agy identity, and agy does not clear an inherited `CLAUDECODE` - but a structural agy ancestor now outranks that retained marker, which `../../../../../bin/fm-harness.sh` decides without depending on the spawn's own launch-boundary marker clearing.
 agy is included in the session-lock name vocabulary in `../../../../../bin/fm-session-lock-lib.sh`, allowing an agy session to hold a home session lock.
 
@@ -58,10 +58,10 @@ A PreToolUse handler that prints nothing allows the call, while a printed object
 SessionStart executes `bin/fm-sessionstart-agy.sh` to inject the session-start digest into model context.
 PreToolUse invokes `bin/fm-arm-pretool-check.sh --agy`, `bin/fm-cd-pretool-check.sh --agy`, `bin/fm-pr-text-pretool-check.sh --agy` (the PR text check), and `bin/fm-subagent-pretool-check.sh --agy`.
 Stop executes `bin/fm-turnend-guard-agy.sh`, which parks on a home-scoped watcher cycle through `bin/fm-watch-arm.sh` (or `bin/fm-supervision-host.sh park` on a home that runs the host) under the registered 28800s hook timeout and delivers actionable wake output; only an optional `FM_AGY_PARK_TIMEOUT` bound re-arms via `{"decision":"continue","reason":"..."}` with `[supervision-park]`, and `FM_AGY_TURNEND_LOOP_CEILING` (default 180) bounds hook-driven turns.
+A home that opts in to the background wake channel instead ends the turn at once and hands the cycle to a detached `bin/fm-agy-rewake.sh` rewaker; see `../../../../../docs/supervision-protocols/agy.md` for the default synchronous park and that opt-in channel.
 The Stop payload's `terminationReason` decides whether the hook parks: `NO_TOOL_CALL` (normal end), `TERMINAL_CUSTOM_HOOK` (agy 1.5.18 ends a `/compact` turn this way), and `ERROR` (a model or transport error, with the message in the payload's `error` field) park; every other value, including `USER_CANCELED`, passes through with `{}`, and an Esc interrupt runs no Stop hook at all (verified live on agy 1.5.18, `../../../../../docs/verification/agy.md`).
 Follow-ups after error ends are paced to one per `FM_AGY_ERROR_REWAKE_COOLDOWN` seconds (default 300) through `state/.agy-error-rewake`; the script header owns the mechanics.
 agy holds a message typed while a Stop hook runs until the hook returns, under either `Queued Messages` setting (`queuedMessages` in agy's `settings.json`: `queue`, the default, or `send-immediately`), so Send Immediately alone does not break the park and the launch leaves the setting to the owner; instead the park stands down as soon as owner input is waiting (agy's own background notices do not count), agy delivers it, and the next turn end parks again (verified live on agy 1.5.19; the script header's "Owner input yields" owns the signals). A Send Immediately message ends the park with `{}`; a Queue-mode prompt, seen only in agy's prompt history and possibly withdrawn unsent, ends it with a brief `{"decision":"continue","reason":"[owner-input] ..."}` so an idle first mate is never left without a park.
 A bounded 3-block repair nag is enforced via `bin/fm-turnend-guard.sh --agy` before failing open with `{}`.
 A `PreInvocation` entry listed first, `bin/fm-agy-session-hook.sh`, records the lock holder's conversation and transcript for the web page and prints `{}`; its header owns the record.
 A primary's plain-language reply check (`bin/fm-agy-plain-language.sh`) runs as a `stop` Stop entry listed before the park, because agy runs Stop hooks one after another, and as a `before-model` `PreInvocation` entry that injects the warning at the next model call; its header owns the contract.
-See `../../../../../docs/supervision-protocols/agy.md` for the complete supervision protocol.
