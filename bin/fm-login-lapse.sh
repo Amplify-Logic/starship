@@ -34,9 +34,9 @@
 #     hook below already reports to its launching home;
 #   - bin/fm-spawn.sh writes `hook --state <home state> --config <home config>`
 #     into every Claude crewmate, scout and secondmate launch, beside its busy
-#     hooks, so the worker reports into the home that launched it (a
-#     secondmate gets the StopFailure entry only, so the launching home's own
-#     normal turn ends on that account clear the lapse).
+#     hooks, on both Stop and StopFailure, so the worker reports into the
+#     home that launched it and its own normal turn ends, under whichever
+#     account it runs, clear what it recorded.
 # Both run as async hooks, so a slow notifier never holds a turn end.
 #
 # ONE ALERT PER LAPSE. A lapse is kept per Claude account: the account is the

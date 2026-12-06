@@ -7787,6 +7787,7 @@ BUSY_GEN=
         printf 'gen=%s\n' "$BUSY_GEN"
       } >"$WT/.fm-busy-stop"
       exclude_path '.fm-busy-stop'
+      stop_entry="\"Stop\":[{\"hooks\":[$lapse_hook]}],"
     else
       stop_turnend=
       if [ "$busy_notify_turnend" = true ]; then
