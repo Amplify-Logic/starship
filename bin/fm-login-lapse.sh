@@ -29,7 +29,9 @@
 #   - the primary's tracked .claude/settings.json runs `hook` with no options
 #     on Stop and StopFailure; it resolves the home from its own checkout and
 #     stays inert outside a genuine primary checkout, so a worker worktree of
-#     this repository, which loads the same file, does nothing there;
+#     this repository, which loads the same file, does nothing there, and it
+#     stands down in a secondmate home too, whose lapse the spawn-written
+#     hook below already reports to its launching home;
 #   - bin/fm-spawn.sh writes `hook --state <home state> --config <home config>`
 #     into every Claude crewmate, scout and secondmate launch, beside its busy
 #     hooks, so the worker reports into the home that launched it (a
@@ -170,6 +172,7 @@ run_hook() {
     # shellcheck source=bin/fm-hook-host-lib.sh
     . "$SCRIPT_DIR/fm-hook-host-lib.sh"
     fm_primary_scope_matches "$FM_ROOT" "$STATE" || return 0
+    fm_root_is_secondmate_home "$FM_ROOT" && return 0
     fm_hook_payload_is_foreign_host "$payload" && return 0
   fi
   [ -d "$STATE" ] || return 0

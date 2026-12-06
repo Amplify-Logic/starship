@@ -186,6 +186,26 @@ test_tracked_entry_is_inert_outside_a_primary() {
   pass "the tracked entry stays inert in a worker worktree"
 }
 
+# A secondmate home loads its own tracked settings beside the spawn-written
+# hook that already reports to the launching home, so the tracked entry must
+# not send a second alert from the secondmate home.
+test_tracked_entry_is_inert_in_a_secondmate_home() {
+  local proj sm cmd
+  proj="$TMP_ROOT/sm-project"
+  sm="$TMP_ROOT/sm-home"
+  make_primary "$proj" >/dev/null
+  git -C "$proj" add -A >/dev/null && git -C "$proj" commit -qm files
+  git -C "$proj" worktree add -q "$sm" >/dev/null 2>&1 || fail "could not make the fixture secondmate home"
+  make_home "$sm" >/dev/null
+  printf 'sm-lapse\n' > "$sm/.fm-secondmate-home"
+  cmd=$(jq -r '.hooks.StopFailure[].hooks[] | select(.command | contains("fm-login-lapse.sh")) | .command' \
+    "$ROOT/.claude/settings.json")
+  printf '%s\n' "$(stop_failure authentication_failed)" | CLAUDE_PROJECT_DIR="$sm" bash -c "$cmd"
+  [ "$(alert_count "$sm")" = 0 ] || fail "the tracked entry must stay inert in a secondmate home"
+  [ -d "$sm/state/login-lapse" ] && fail "the tracked entry must record nothing in a secondmate home"
+  pass "the tracked entry stays inert in a secondmate home"
+}
+
 fm_test_run \
   test_a_lapsed_login_alerts_once_and_says_what_to_do \
   test_the_login_message_alone_is_enough \
@@ -194,4 +214,5 @@ fm_test_run \
   test_a_failed_delivery_is_retried \
   test_each_account_lapses_on_its_own \
   test_tracked_primary_entries_alert_and_clear \
-  test_tracked_entry_is_inert_outside_a_primary
+  test_tracked_entry_is_inert_outside_a_primary \
+  test_tracked_entry_is_inert_in_a_secondmate_home
