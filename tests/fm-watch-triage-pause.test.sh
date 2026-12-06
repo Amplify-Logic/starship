@@ -1427,7 +1427,7 @@ test_confirmed_park_record_keeps_an_overdue_declared_wait_quiet() {
     reap "$UNTIL_PID"; fail "a confirmed park record did not keep the watcher polling: $(cat "$dir/watch.out")"
   fi
   [ ! -s "$state/.wake-queue" ] || fail "a confirmed park record let a declared wait wake the supervisor"
-  grep -F 'parked on review' "$state/.watch-triage.log" >/dev/null || fail "the park absorb was not logged"
+  grep -F 'absorbed stale (agent stopped on purpose, watched by fm-park.sh tick): test:fm-until' "$state/.watch-triage.log" >/dev/null || fail "the park absorb was not logged"
   reap "$UNTIL_PID"
   pass "a confirmed park record keeps a declared wait quiet"
 }
