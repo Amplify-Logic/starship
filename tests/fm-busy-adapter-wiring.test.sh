@@ -675,6 +675,31 @@ test_claude_hooks_semantic_lifecycle() {
   pass "claude hooks open on UserPromptSubmit and close on Stop, StopFailure, and SessionEnd"
 }
 
+# The login lapse alert rides the same generated settings: a StopFailure from a
+# lapsed login reports to the launching home's alert channels once, and the
+# worker's next normal Stop clears it (bin/fm-login-lapse.sh owns the contract).
+test_claude_hooks_report_a_lapsed_login_to_the_home() {
+  local rec id=busy-cl-lapse out settings cmd
+  rec=$(make_spawn_case claude-lapse claude "$id")
+  read_case_record "$rec"
+  out=$(run_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$id" "$PROJ_DIR")
+  expect_code 0 $? "claude spawn should succeed: $out"
+  settings="$WT_DIR/.claude/settings.local.json"
+  printf '%s\n' "command:printf '%s\\n' \"\$1\" >> '$CASE_DIR/alerts.log'" > "$HOME_DIR/config/wedge-alarm"
+  cmd=$(jq -r '[.hooks.StopFailure[].hooks[] | select(.command | contains("fm-login-lapse.sh"))] | if length == 1 and .[0].async == true then .[0].command else empty end' "$settings")
+  [ -n "$cmd" ] || fail "the worker settings must carry one async login lapse hook on StopFailure"
+  jq -cn '{hook_event_name:"StopFailure",error:"authentication_failed"}' | env -u CLAUDE_CONFIG_DIR sh -c "$cmd" \
+    || fail "the login lapse hook must exit 0"
+  jq -cn '{hook_event_name:"StopFailure",error:"authentication_failed"}' | env -u CLAUDE_CONFIG_DIR sh -c "$cmd"
+  [ "$(wc -l < "$CASE_DIR/alerts.log" | tr -d ' ')" = 1 ] || fail "a worker's lapsed login must alert the home once"
+  cmd=$(jq -r '.hooks.Stop[].hooks[] | select(.command | contains("fm-login-lapse.sh")) | .command' "$settings")
+  [ -n "$cmd" ] || fail "the worker settings must carry the login lapse hook on Stop"
+  jq -cn '{hook_event_name:"Stop"}' | env -u CLAUDE_CONFIG_DIR sh -c "$cmd"
+  "$ROOT/bin/fm-login-lapse.sh" status --state "$HOME_DIR/state" | grep -q ' lapsed since=' \
+    && fail "the worker's normal turn end must clear the lapse"
+  pass "claude worker hooks report a lapsed login to the home once and clear it on a normal turn end"
+}
+
 test_claude_hooks_stale_incarnation_harmless() {
   local rec id=busy-cl-2 out state settings
   rec=$(make_spawn_case claude-stale claude "$id")
@@ -1147,6 +1172,33 @@ test_secondmate_claude_older_home_guard_keeps_the_stop_idle_hook() {
   pass "a claude secondmate whose home guard predates .fm-busy-stop keeps the Stop idle hook"
 }
 
+# A second mate on a pinned worker account records its lapse in the launching
+# home under that account, which the launching home's own turn ends never
+# clear. Its own normal turn end must clear it, or the next lapse on that
+# account would find the old record marked delivered and stay silent.
+test_secondmate_claude_pinned_account_lapse_clears_and_alerts_again() {
+  local case_dir id=sm-claude-lapse primary state settings out fail_cmd stop_cmd acct
+  case_dir="$TMP_ROOT/sm-claude-lapse"
+  primary="$case_dir/primary"
+  out=$(spawn_secondmate_harness "$case_dir" "$id" claude) \
+    || fail "claude secondmate spawn failed: $out"
+  state="$primary/state"
+  settings="$state/$id.claude-settings.json"
+  acct="$case_dir/worker-account"
+  printf '%s\n' "command:printf '%s\\n' \"\$1\" >> '$case_dir/alerts.log'" > "$primary/config/wedge-alarm"
+  fail_cmd=$(jq -r '.hooks.StopFailure[].hooks[] | select(.command | contains("fm-login-lapse.sh")) | .command' "$settings")
+  stop_cmd=$(jq -r '.hooks.Stop[]?.hooks[]? | select(.command | contains("fm-login-lapse.sh")) | .command' "$settings")
+  [ -n "$fail_cmd" ] || fail "the secondmate settings must carry the login lapse hook on StopFailure"
+  [ -n "$stop_cmd" ] || fail "the secondmate settings must carry the login lapse hook on Stop"
+  jq -cn '{hook_event_name:"StopFailure",error:"authentication_failed"}' | CLAUDE_CONFIG_DIR="$acct" sh -c "$fail_cmd"
+  [ "$(wc -l < "$case_dir/alerts.log" | tr -d ' ')" = 1 ] || fail "the pinned secondmate's lapse must alert once"
+  jq -cn '{hook_event_name:"Stop"}' | CLAUDE_CONFIG_DIR="$acct" sh -c "$stop_cmd"
+  jq -cn '{hook_event_name:"StopFailure",error:"authentication_failed"}' | CLAUDE_CONFIG_DIR="$acct" sh -c "$fail_cmd"
+  [ "$(wc -l < "$case_dir/alerts.log" | tr -d ' ')" = 2 ] \
+    || fail "a later lapse on the pinned account must alert again after a normal turn end"
+  pass "a pinned claude secondmate's normal turn end clears its lapse, so the next lapse alerts again"
+}
+
 test_secondmate_claude_spawn_leaves_local_settings_untouched() {
   local case_dir id=sm-claude-local primary sm state prior out
   case_dir="$TMP_ROOT/sm-claude-local"
@@ -1325,6 +1377,7 @@ test_secondmate_claude_spawn_arms_busy_for_the_stall_gate
 test_raw_secondmate_launch_writes_no_busy_wiring
 test_secondmate_claude_stop_guard_owns_the_stop_verdict
 test_secondmate_claude_older_home_guard_keeps_the_stop_idle_hook
+test_secondmate_claude_pinned_account_lapse_clears_and_alerts_again
 test_secondmate_claude_spawn_leaves_local_settings_untouched
 test_pi_stream_extension_activation_and_lifecycle
 test_secondmate_pi_extension_reports_busy_without_a_parent_turnend
@@ -1340,6 +1393,7 @@ test_opencode_plugin_v2_execution_lifecycle
 test_opencode_plugin_applies_events_in_emission_order
 test_opencode_plugin_v2_applies_events_in_emission_order
 test_claude_hooks_semantic_lifecycle
+test_claude_hooks_report_a_lapsed_login_to_the_home
 test_claude_hooks_stale_incarnation_harmless
 test_gemini_hooks_semantic_lifecycle
 test_gemini_hooks_stale_incarnation_harmless

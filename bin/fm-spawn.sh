@@ -7717,6 +7717,13 @@ BUSY_GEN=
     j_submit=$(json_escape "$busy_cmd_prefix busy $busy_suffix --event user-prompt-submit 2>/dev/null || true")
     j_stopfail=$(json_escape "$busy_cmd_prefix idle $busy_suffix --event stop-failure 2>/dev/null || true")
     j_sessionend=$(json_escape "$busy_cmd_prefix idle $busy_suffix --event session-end 2>/dev/null || true")
+    # The login lapse alert (bin/fm-login-lapse.sh): a StopFailure from a
+    # lapsed Claude login sends the owner one alert per lapse through this
+    # home's active-alert channels, and a normal Stop clears it. Async, so a
+    # slow notifier never holds the worker's turn end.
+    lapse_config=$(cd "$CONFIG" 2>/dev/null && pwd -P) || lapse_config=$CONFIG
+    j_lapse=$(json_escape "$(shell_quote "$FM_ROOT/bin/fm-login-lapse.sh") hook --state $(shell_quote "$STATE_REAL") --config $(shell_quote "$lapse_config") >/dev/null 2>&1 || true")
+    lapse_hook="{\"type\":\"command\",\"command\":\"$j_lapse\",\"async\":true,\"timeout\":60}"
     # The opt-in worker command guard (bin/fm-command-guard.py): a PreToolUse
     # hook on Bash, written only for a crewmate or scout whose home switched it
     # on. An excluded project gets the local database list alone. The hook
@@ -7780,15 +7787,16 @@ BUSY_GEN=
         printf 'gen=%s\n' "$BUSY_GEN"
       } >"$WT/.fm-busy-stop"
       exclude_path '.fm-busy-stop'
+      stop_entry="\"Stop\":[{\"hooks\":[$lapse_hook]}],"
     else
       stop_turnend=
       if [ "$busy_notify_turnend" = true ]; then
         stop_turnend="touch $(shell_quote "$TURNEND"); "
       fi
       j_stop=$(json_escape "${stop_turnend}$busy_cmd_prefix idle $busy_suffix --event stop 2>/dev/null || true")
-      stop_entry="\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$j_stop\"}]}],"
+      stop_entry="\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$j_stop\"},$lapse_hook]}],"
     fi
-    hooks_json="\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$j_submit\"}]}],${stop_entry}\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$j_stopfail\"}]}],\"SessionEnd\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$j_sessionend\"}]}]$pretool_json$posttool_json}"
+    hooks_json="\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$j_submit\"}]}],${stop_entry}\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$j_stopfail\"},$lapse_hook]}],\"SessionEnd\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"$j_sessionend\"}]}]$pretool_json$posttool_json}"
     if [ "$KIND" = secondmate ]; then
       session_keys='"feedbackDrafts":"off","workflowKeywordTriggerEnabled":false,'
       if [ "$KEEP_AI_TRAILERS" != 1 ]; then

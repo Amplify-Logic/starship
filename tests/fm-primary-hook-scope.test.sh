@@ -42,7 +42,7 @@ install_command_hook_fixture() { # <root> <registration>
     fm-sessionstart-cursor.sh fm-turnend-guard-cursor.sh fm-sessionstart-nudge.sh \
     fm-turnend-guard-grok.sh fm-host-mirror.sh fm-stow-guard.sh fm-codex-stop-park.sh \
     fm-continuity-pretool-check.sh fm-pr-text-pretool-check.sh fm-captain-ledger.sh \
-    fm-claude-reply-speak.sh; do
+    fm-claude-reply-speak.sh fm-login-lapse.sh; do
     cat > "$root/bin/$script" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$(basename "$0")" >> "${FM_HOOK_CALLS:?}"
