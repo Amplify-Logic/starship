@@ -1061,6 +1061,98 @@ EOF
   pass "captain holds become visible only after their hold-set timestamp is durable"
 }
 
+test_hold_records_its_source_links() {
+  local home show out recheck body
+  home=$(make_home hold-sources)
+  run_captain "$home" hold sample-sourced --title "Approve the supplier swap" --reason "needs the go" \
+    --repo sample --origin sample-scout --source https://tracker.example/task/77 --source ticket:4411 >/dev/null \
+    || fail "hold with source links failed"
+  show=$(tasks_in "$home" show sample-sourced --full)
+  assert_contains "$show" "Captain hold source: https://tracker.example/task/77" "the first source link was not recorded"
+  assert_contains "$show" "Captain hold source: ticket:4411" "the second source link was not recorded"
+  assert_contains "$show" "Captain hold origin: sample-scout" "recording sources lost the hold origin"
+  # The daily to-do re-reads the held line through what the hold recorded.
+  mkdir -p "$home/data/channel-intake"
+  printf 'enabled = true\ntimezone = UTC\ninterval_seconds = 900\n' >"$home/config/channel-intake"
+  FM_HOME="$home" FM_DATA_OVERRIDE="$home/data" FM_CONFIG_OVERRIDE="$home/config" \
+    FM_TODO_BACKLOG_OVERRIDE="$home/data/backlog.md" "$ROOT/bin/fm-todo.sh" sync >/dev/null \
+    || fail "the daily to-do could not fold the held task"
+  recheck=$(FM_HOME="$home" FM_DATA_OVERRIDE="$home/data" FM_CONFIG_OVERRIDE="$home/config" \
+    FM_TODO_BACKLOG_OVERRIDE="$home/data/backlog.md" "$ROOT/bin/fm-todo.sh" recheck)
+  assert_contains "$recheck" "https://tracker.example/task/77 ticket:4411" \
+    "the daily to-do did not list the held line for a re-check through its sources"
+
+  run_captain "$home" hold sample-sourced --reason "needs the go" --source ticket:5000 >/dev/null \
+    || fail "re-holding with a new source failed"
+  show=$(tasks_in "$home" show sample-sourced --full)
+  assert_contains "$show" "Captain hold source: ticket:5000" "the new source link was not recorded"
+  assert_not_contains "$show" "ticket:4411" "a re-hold with sources kept the sources it replaced"
+  run_captain "$home" hold sample-sourced --reason "needs the go" >/dev/null || fail "re-holding without sources failed"
+  show=$(tasks_in "$home" show sample-sourced --full)
+  assert_contains "$show" "Captain hold source: ticket:5000" "a re-hold without sources dropped the recorded ones"
+
+  if out=$(run_captain "$home" hold sample-sourced --reason "needs the go" --source "two words" 2>&1); then
+    fail "a source with whitespace was accepted"
+  fi
+  assert_contains "$out" "--source must be one link or ref with no whitespace" "the refusal does not say why"
+  show=$(tasks_in "$home" show sample-sourced --full)
+  assert_contains "$show" "Captain hold source: ticket:5000" "a refused source changed the recorded ones"
+  run_captain "$home" hold sample-sourced --reason "needs the go" --source ticket:5001 >/dev/null \
+    || fail "a second re-hold with a source failed"
+  awk '/^[[:space:]]*$/ { if (++blank > 1) bad = 1; next } { blank = 0 } END { exit bad }' "$home/data/backlog.md" \
+    || fail "re-holding with sources left a run of blank lines in the task body"
+  pass "hold records its source links, replaces them on a re-hold that names some, and refuses a bad one"
+}
+
+run_todo() {  # <home> <fm-todo args...>
+  local home=$1
+  shift
+  PATH="$home/fakebin:$PATH" REAL_TASKS_AXI="$TASKS_AXI_BIN" \
+    FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
+    FM_CONFIG_OVERRIDE="$home/config" FM_TODO_BACKLOG_OVERRIDE="$home/data/backlog.md" \
+    "$ROOT/bin/fm-todo.sh" "$@"
+}
+
+test_a_note_on_a_held_line_closed_by_a_pass_reopens_it() {
+  local home item out
+  home=$(make_home held-close-note)
+  mkdir -p "$home/data/channel-intake"
+  printf 'enabled = true\ntimezone = UTC\ninterval_seconds = 900\n' >"$home/config/channel-intake"
+  run_captain "$home" hold sample-live --title "Approve the pump vendor" --reason "needs the go" \
+    --repo sample --source https://tracker.example/task/12 >/dev/null || fail "hold with a source link failed"
+  run_todo "$home" sync >/dev/null || fail "the daily to-do could not fold the held task"
+  item=$(run_todo "$home" list | awk -F '\t' 'index($5, "pump vendor") { print $1; exit }')
+  [ -n "$item" ] || fail "the held task did not become a to-do line"
+  out=$(run_todo "$home" close --item "$item" --evidence 'the tracker task looked complete' --actor pass) \
+    || fail "a pass could not close the held line on evidence: $out"
+  assert_contains "$out" "held decision sample-live: re-check requested" "closing the held line filed no re-check: $out"
+  assert_contains "$(run_todo "$home" list --state closed)" "$item" "the pass did not close the held line"
+  assert_contains "$(run_captain "$home" reconcile list)" "sample-live" "the re-check request was not filed for the hold"
+
+  printf 'Still live: the tracker task was reopened by the vendor\n' >"$home/note.txt"
+  out=$(run_captain "$home" reconcile note sample-live --note-file "$home/note.txt") \
+    || fail "reconcile note failed: $out"
+  assert_contains "$out" "still-open: sample-live" "the note did not keep the call live"
+  assert_contains "$(run_todo "$home" list --state open)" "$item" "a note that keeps the call live left its to-do line closed"
+  run_todo "$home" sync >/dev/null || fail "the daily to-do could not sync after the note"
+  assert_contains "$(run_todo "$home" list --state open)" "$item" "a sync closed the reopened held line again"
+  pass "a note that keeps a held call live reopens the to-do line a pass closed on it"
+}
+
+test_a_note_without_a_todo_store_still_keeps_the_call() {
+  local home out
+  home=$(make_home held-note-no-store)
+  run_captain "$home" hold sample-nostore --title "Pick a courier" --reason "which one" --repo sample >/dev/null \
+    || fail "hold failed"
+  request_reconciles "$home" board-src sample-nostore || fail "could not file the re-check request"
+  printf 'Still live\n' >"$home/note.txt"
+  out=$(run_captain "$home" reconcile note sample-nostore --note-file "$home/note.txt") \
+    || fail "a home with no to-do store failed the note: $out"
+  assert_contains "$out" "still-open: sample-nostore" "the note did not keep the call live"
+  [ ! -e "$home/data/todo" ] || fail "a note created a to-do store in a home that had none"
+  pass "a note in a home with no to-do store keeps the call and touches nothing else"
+}
+
 test_interrupted_answer_preserves_hold_age() {
   local home snap show
   home=$(make_home interrupted-answer-age)
@@ -3130,6 +3222,9 @@ test_hold_stamp_precedes_hold_visibility
 test_interrupted_answer_preserves_hold_age
 test_deferral_leaves_captains_call_until_due
 test_out_of_band_close_is_recordable
+test_hold_records_its_source_links
+test_a_note_on_a_held_line_closed_by_a_pass_reopens_it
+test_a_note_without_a_todo_store_still_keeps_the_call
 test_visual_review_uses_shared_completion_owner
 test_none_inventory_and_resolved_prose_do_not_create_holds
 test_completion_keeps_an_armed_pr_identity_last
