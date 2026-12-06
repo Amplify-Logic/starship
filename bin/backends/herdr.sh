@@ -453,6 +453,14 @@ fm_backend_herdr_cli() {  # <session> <herdr-subcommand-and-args...>
   # stderr is buffered (stdout streams untouched) so a protocol_mismatch
   # refusal can be recognized and retried once on a compatible client; see
   # "client selection" below. A failed command's stderr is replayed verbatim.
+  # `server` subcommands run unbuffered as a child of this call, because
+  # buffering a foreground server's stderr would hold this call open for the
+  # server's whole lifetime. fm_backend_herdr_server_ensure does not start the
+  # long-lived server through here; fm_backend_herdr_server_start_detached does.
+  if [ "${1:-}" = server ]; then
+    HERDR_SESSION="$session" "$client_bin" "$@" --session "$session"
+    return $?
+  fi
   failed_bin=$client_bin
   { err=$(HERDR_SESSION="$session" "$failed_bin" "$@" --session "$session" 2>&1 1>&3 3>&-) || rc=$?; } 3>&1
   if [ "$rc" -ne 0 ]; then
@@ -1761,10 +1769,12 @@ fm_backend_herdr_server_running() {  # <session>
 # local herdr server (docs/herdr-backend.md "Server ownership"). The server
 # outlives whichever process happened to need it and every pane inherits its
 # startup environment, so it must belong to none of them:
-#   - its own session and process group (fork, setsid, fork again, so it is
-#     neither in the caller's group nor a session leader that could acquire a
-#     controlling terminal), so a job kill such as `launchctl kickstart -k`
-#     aimed at the caller cannot take the server and every pane with it;
+#   - its own session and process group (fork, then setsid, so it leads a new
+#     session outside the caller's group), so a job kill such as `launchctl
+#     kickstart -k` aimed at the caller cannot take the server and every pane
+#     with it; leading the session is also what herdr reports as
+#     capabilities.detached_server_daemon (getsid(0) == getpid() at server
+#     start), which `herdr machine add` requires of a saved machine's server;
 #   - stdin, stdout, and stderr on /dev/null and every other inherited
 #     descriptor closed, so no caller's command substitution, pipe, or lock
 #     is held open for the server's lifetime;
@@ -1791,8 +1801,9 @@ fm_backend_herdr_server_running() {  # <session>
 # Herdr 0.7.4 has no detach or no-autostart option of its own (its status
 # reports capability detached_server_daemon=false), so Perl's POSIX::setsid
 # provides the detach on both macOS and Linux. Returns once the server process
-# has left the caller's session (failing if the detach itself failed); it never
-# waits on the server itself.
+# has left the caller's session (failing if the detach itself failed): the
+# server process signals readiness by closing its end of a pipe as it closes
+# every inherited descriptor, so the launcher never waits on the server itself.
 fm_backend_herdr_server_start_detached() {  # <session>
   local session=$1 bin name
   local -a scrub=()
@@ -1819,13 +1830,16 @@ fm_backend_herdr_server_start_detached() {  # <session>
     esac
   done < <(compgen -e)
   perl -MPOSIX -e '
+    pipe(my $ready_r, my $ready_w) or exit 1;
     my $pid = fork;
     exit 1 unless defined $pid;
-    if ($pid) { waitpid($pid, 0); exit($? >> 8); }
-    POSIX::_exit(1) if POSIX::setsid() < 0;
-    $pid = fork;
-    POSIX::_exit(1) unless defined $pid;
-    POSIX::_exit(0) if $pid;
+    if ($pid) {
+      close $ready_w;
+      my $n = sysread($ready_r, my $byte, 1);
+      exit((defined $n && $n > 0) ? 1 : 0);
+    }
+    close $ready_r;
+    if (POSIX::setsid() < 0) { syswrite($ready_w, "1"); POSIX::_exit(1); }
     my $home = $ENV{HOME};
     chdir((defined $home && -d $home) ? $home : "/");
     open(STDIN, "<", "/dev/null");
@@ -1866,6 +1880,31 @@ fm_backend_herdr_server_owner_name() {  # <owner-marker>
   printf '%s' "${name:-an external service manager}"
 }
 
+# fm_backend_herdr_session_leader: run <command...> as the leader of a new
+# session, the way herdr's own server launchers do. herdr reports
+# capabilities.detached_server_daemon from getsid(0) == getpid() at server
+# start, and `herdr machine add` refuses to save a machine whose server reports
+# false. setsid(1) is used where it exists (Linux); macOS has none, so perl's
+# POSIX::setsid stands in. Either forks first only when the caller leads its
+# process group, because setsid() refuses a group leader. With neither tool the
+# command still runs, in the caller's session, so the server works but saved
+# SSH machines refuse it; bin/fm-remote-doctor.sh reports that server.
+# Firstmate's own server launch, fm_backend_herdr_server_start_detached, leads
+# its session the same way through its own fork and setsid.
+fm_backend_herdr_session_leader() {  # <command...>
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "$@"
+  elif command -v perl >/dev/null 2>&1; then
+    perl -MPOSIX -e '
+      if (getpgrp() == $$) { my $pid = fork(); defined $pid or die "fork: $!\n"; exit 0 if $pid; }
+      defined(POSIX::setsid()) or die "setsid: $!\n";
+      exec { $ARGV[0] } @ARGV or die "exec $ARGV[0]: $!\n";
+    ' -- "$@"
+  else
+    "$@"
+  fi
+}
+
 # fm_backend_herdr_server_ensure: start the herdr server for <session>
 # headless (no TUI client) if not already running, mirroring tmux's `tmux
 # has-session || tmux new-session -d`. Verified: a bare socket CLI call does
@@ -1873,8 +1912,9 @@ fm_backend_herdr_server_owner_name() {  # <owner-marker>
 # (spawn, relaunch, the away daemon launch) must run this first. Only those
 # deliberate launch paths call it; a read goes through
 # fm_backend_herdr_target_ready, which never starts a server. The launch itself
-# is fm_backend_herdr_server_start_detached's, followed by a bounded poll for
-# the server to report running.
+# is fm_backend_herdr_server_start_detached's, which starts the server as the
+# leader of its own session, followed by a bounded poll for the server to
+# report running.
 #
 # A running server returns after one marker check in the session directory,
 # unless that directory holds a replacement marker. While the session directory
@@ -4192,8 +4232,12 @@ fm_backend_herdr_busy_state() {  # <target>
 FM_BACKEND_HERDR_SUBMIT_POLLS=${FM_BACKEND_HERDR_SUBMIT_POLLS:-6}
 FM_BACKEND_HERDR_SUBMIT_MIN_SLEEP=${FM_BACKEND_HERDR_SUBMIT_MIN_SLEEP:-0.6}
 
+# Both budget computations run awk under LC_ALL=C: under a comma-decimal
+# locale such as ar_EG.UTF-8, macOS awk parses 0.5 as 0 and prints its own
+# decimal separator, so the poll interval collapsed to an unsleepable value
+# and every confirmation window shrank to back-to-back samples.
 fm_backend_herdr_submit_confirm_budget() {  # <caller-budget-seconds>
-  awk -v b="${1:-0}" -v m="$FM_BACKEND_HERDR_SUBMIT_MIN_SLEEP" 'BEGIN {
+  LC_ALL=C awk -v b="${1:-0}" -v m="$FM_BACKEND_HERDR_SUBMIT_MIN_SLEEP" 'BEGIN {
     b += 0
     m += 0
     if (b < 0) b = 0
@@ -4206,7 +4250,7 @@ fm_backend_herdr_submit_confirm_budget() {  # <caller-budget-seconds>
 fm_backend_herdr_wait_for_working() {  # <session> <pane_id> <budget-seconds> <polls>
   local session=$1 pane_id=$2 budget=$3 polls=${4:-1} i interval raw bs saw_idle=0
   case "$polls" in ''|*[!0-9]*|0) polls=1 ;; esac
-  interval=$(awk -v b="$budget" -v p="$polls" 'BEGIN { d = p - 1; if (d < 1) d = 1; v = b / d; if (v < 0) v = 0; printf "%.4f", v }' 2>/dev/null)
+  interval=$(LC_ALL=C awk -v b="$budget" -v p="$polls" 'BEGIN { d = p - 1; if (d < 1) d = 1; v = b / d; if (v < 0) v = 0; printf "%.4f", v }' 2>/dev/null)
   case "$interval" in ''|*[!0-9.]*) interval=0 ;; esac
   for ((i = 0; i < polls; i++)); do
     if [ "$polls" -eq 1 ] || [ "$i" -gt 0 ]; then

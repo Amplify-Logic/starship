@@ -37,6 +37,8 @@ A failed channel leaves delivery pending and retries on the next host check afte
 - `osascript` - a macOS Notification Center banner via `osascript`.
   OS-level delivery reaches the captain even when every pane and its status-line is unreadable.
   The title identifies either `firstmate: away-mode escalations WEDGED` or `firstmate: SUPERVISION DOWN`.
+- `sound:off` silences the built-in macOS banner, including `auto`; without it the banner keeps `Basso`, the unchanged default.
+  A `config/wedge-alarm` or `FM_WEDGE_ALARM_CHANNEL` holding only `sound:off` retains `auto`; `sound:off` does not affect custom commands or other channels.
 - `herdr` - a herdr UI notification via `herdr notification show`. herdr's own surface, separate from the pane and its status-line.
 - `rex` - writes a blocked `id=fm-wedge` program-status record plus a desktop notification on Firstmate's own Rex pane, and removes the record after the next delivered digest; it needs a Rex supervisor pane, and `auto` never selects it.
 - `command:<cmd>` - run `<cmd>` via `sh -c`, with the alarm summary passed as `$1` and on stdin. Lets the alert reach a phone or pager (ntfy, Slack, SMS) even when the captain is away from the machine entirely.
@@ -45,6 +47,8 @@ An absent `config/wedge-alarm` behaves as `auto`, i.e. default-on on macOS.
 Default-on is deliberate: an away-mode injection wedge or a dead watcher must not stay silent, so the reachable OS channel fires unless the captain explicitly disables it.
 The injection alarm is rate-limited to at most once per max-defer window.
 The host sentinel emits once per outage episode, then repeats on an exponential five-minute-to-one-hour backoff while that same outage persists.
+
+Append the preference without opening an editor with `printf '\nsound:off\n' >> "${FM_CONFIG_OVERRIDE:-${FM_HOME:-.}/config}/wedge-alarm"`; delete that line to restore sound.
 
 Each channel is best-effort: a missing binary or a non-zero exit logs a warning and the alarm falls through to the next channel, never crashing the daemon loop.
 Every invocation is also process-group bounded by `FM_WEDGE_ALARM_TIMEOUT_SECS` (10 seconds by default), including `command:`, `osascript`, `herdr`, and an `FM_WEDGE_ALARM_EXEC` override.

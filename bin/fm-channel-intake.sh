@@ -285,7 +285,7 @@ DEFAULT_BACKOFF=900
 DEFAULT_BACKOFF_MAX=21600
 DEFAULT_NOTIFY_MIN_INTERVAL=1800
 DEFAULT_NOTIFY_MAX_PER_DAY=8
-DEFAULT_LABEL=channel-intake
+DEFAULT_LABEL='channel-intake'
 
 # Notifiable classes are the three the captain named. `outage` is the only one
 # that survives quiet hours, which is what "preserve real severity" means here.

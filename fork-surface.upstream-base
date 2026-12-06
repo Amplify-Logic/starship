@@ -1,4 +1,4 @@
-# upstream_base = 2d15e1b005b998ff67e5027ed51b91e0b443960c
+# upstream_base = 40225729e2a70e8bd9bded6692862ada985e2047
 .agents/hooks.json
 .agents/skills/afk/SKILL.md
 .agents/skills/agent-skill-trigger-index/SKILL.md
@@ -146,10 +146,12 @@ bin/fm-afk-launch.sh
 bin/fm-afk-return.sh
 bin/fm-afk-start.sh
 bin/fm-agent-process-lib.sh
+bin/fm-agy-rewake.sh
 bin/fm-agy-trust.sh
 bin/fm-approval-failover.sh
 bin/fm-arm-command-policy.mjs
 bin/fm-arm-pretool-check.sh
+bin/fm-ask-freshness.sh
 bin/fm-backend-hometag-lib.sh
 bin/fm-backend.sh
 bin/fm-backlog-handoff.sh
@@ -284,6 +286,7 @@ bin/fm-pr-merge.sh
 bin/fm-pr-poll.sh
 bin/fm-pr-reviewers.sh
 bin/fm-pr-state.sh
+bin/fm-primary-boot.sh
 bin/fm-primary-scope-lib.sh
 bin/fm-procevent-extension-capture.pl
 bin/fm-procevent-lavish.sh
@@ -514,6 +517,9 @@ tests/captures/no-mistakes-v1.70.1/superseded.toon
 tests/captures/no-mistakes-v1.70.1/uninitialized.toon
 tests/cmux-test-safety.sh
 tests/fixtures.sh
+tests/fixtures/codex-0.172.0-hooks/browser.txt
+tests/fixtures/codex-0.172.0-hooks/event.txt
+tests/fixtures/codex-0.172.0-hooks/picker.txt
 tests/fixtures/fm-claude-request-capture.py
 tests/fixtures/fm-read-repetition-live.mjs
 tests/fixtures/fm-read-repetition-sdk.mjs
@@ -537,6 +543,7 @@ tests/fm-agy-primary.test.sh
 tests/fm-agy-signals-live-e2e.test.sh
 tests/fm-approval-failover.test.sh
 tests/fm-arm-pretool-check.test.sh
+tests/fm-ask-freshness.test.sh
 tests/fm-ask-user-authority.test.sh
 tests/fm-assertions.test.sh
 tests/fm-backend-autodetect-smoke.test.sh
@@ -731,6 +738,8 @@ tests/fm-pr-merge.test.sh
 tests/fm-pr-reviewers.test.sh
 tests/fm-pr-state-live-e2e.test.sh
 tests/fm-pr-state.test.sh
+tests/fm-primary-boot.test.sh
+tests/fm-primary-hook-scope.test.sh
 tests/fm-procevent-extension-errors.test.sh
 tests/fm-procevent-quota.test.sh
 tests/fm-procevent-when.test.sh
@@ -807,6 +816,7 @@ tests/fm-spawn-manual-pr-text.test.sh
 tests/fm-spawn-orca-worktree.test.sh
 tests/fm-spawn-pool-base-freshen.test.sh
 tests/fm-spawn-secondmate-pool.test.sh
+tests/fm-spawn-shell-history-ignorespace.test.sh
 tests/fm-spawn-worktree-settle.test.sh
 tests/fm-startup-growth-check.test.sh
 tests/fm-startup-memory-budget.test.sh
@@ -864,6 +874,7 @@ tests/fm-watch-arm.test.sh
 tests/fm-watch-beacon-progress.test.sh
 tests/fm-watch-checkpoint.test.sh
 tests/fm-watch-inbox-meta.test.sh
+tests/fm-watch-meta-index.test.sh
 tests/fm-watch-open-decisions.test.sh
 tests/fm-watch-recovery-loop.test.sh
 tests/fm-watch-triage-busy.test.sh
