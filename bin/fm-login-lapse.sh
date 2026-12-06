@@ -36,16 +36,21 @@
 #     into every Claude crewmate, scout and secondmate launch, beside its busy
 #     hooks, on both Stop and StopFailure, so the worker reports into the
 #     home that launched it and its own normal turn ends, under whichever
-#     account it runs, clear what it recorded.
+#     account it runs, clear what it recorded. A secondmate's own workers are
+#     launched from the secondmate home, so they report into that home.
 # Both run as async hooks, so a slow notifier never holds a turn end.
 #
-# ONE ALERT PER LAPSE. A lapse is kept per Claude account: the account is the
+# ONE ALERT PER LAPSE. The record is per home: each Firstmate home alerts at
+# most once per lapse through its own config/wedge-alarm channels, so a lapse
+# that also stops a secondmate's own workers alerts from that home too, which
+# without a `command:` channel of its own is only a macOS banner. Within a home
+# a lapse is kept per Claude account: the account is the
 # hook process's CLAUDE_CONFIG_DIR, or the ordinary account when that is unset
 # or ~/.claude. The first lapsed turn end of an account creates its record
 # directory, state/login-lapse/<account key>/, holding `since` (epoch),
 # `account` (the CLAUDE_CONFIG_DIR, empty for the ordinary account) and, once an
 # alert went out, `delivered` (epoch). Every later lapsed turn end of that
-# account, from any worker or the primary, sees `delivered` and sends nothing.
+# account that reports into this home sees `delivered` and sends nothing.
 # A Stop under that same account removes the record; another account's Stop
 # leaves it alone. One sender at a time holds `sending/` in the record (taken by
 # mkdir; a holder older than 120 seconds is presumed dead and replaced).
