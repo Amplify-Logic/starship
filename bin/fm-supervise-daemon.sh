@@ -152,7 +152,8 @@
 #                                   next channel (default 10; invalid/zero uses the
 #                                   default).
 #          FM_WEDGE_ALARM_TITLE     notification title override used by the
-#                                   host-level supervision-outage sentinel.
+#                                   host-level supervision-outage sentinel and
+#                                   the Claude login lapse alert.
 #          FM_WEDGE_ALARM_LOG_FILE  optional bounded log path for one-shot
 #                                   --active-alert mode.
 #          FM_INJECT_CONFIRM_RETRIES Enter-retry attempts on a swallowed Enter

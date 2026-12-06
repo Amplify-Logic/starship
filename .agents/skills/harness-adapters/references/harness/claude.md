@@ -96,7 +96,7 @@ A Claude secondmate's busy hooks are not that file: `bin/fm-spawn.sh` passes the
 A first mate or second mate gets the same PR text check from the tracked `.claude/settings.json` through `../../../bin/fm-pr-text-pretool-check.sh`, which stands aside in a ship or scout worker, whose spawn already installed its own copy.
 
 Primary `.claude/settings.json` registers `../../../bin/fm-turnend-guard.sh --claude` and `../../../bin/fm-claude-stop-autoarm.sh` under `Stop` and `../../../bin/fm-claude-stop-autoarm.sh` again under `StopFailure`, both auto-arm entries with `asyncRewake: true` and `timeout: 28800`.
-It also registers `../../../bin/fm-login-lapse.sh hook` as an `async` entry under both events, and `../../../bin/fm-spawn.sh` writes the same hook into every worker launch, so a lapsed login reaches the owner once ([`docs/fork-configuration.md`](../../../../../docs/fork-configuration.md#claude-login-lapse-alert) "Claude login lapse alert").
+It also registers `../../../bin/fm-login-lapse.sh hook` as an `async` entry under both events, and `../../../bin/fm-spawn.sh` writes the same hook into every worker launch, so a lapsed login reaches the owner once per home ([`docs/fork-configuration.md`](../../../../../docs/fork-configuration.md#claude-login-lapse-alert) "Claude login lapse alert").
 Guard exit 2 plus stderr forces continuation.
 Stop payload `stop_hook_active=true` follows any hook-driven continuation, including async reawakening, so Claude mode ignores it and uses cooperative claim and epoch plus bounded re-block; default Codex mode keeps it as a one-block loop guard.
 

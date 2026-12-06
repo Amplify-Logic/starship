@@ -36,7 +36,7 @@ A failed channel leaves delivery pending and retries on the next host check afte
 - `auto` / `default` - platform default. macOS resolves to `osascript`; other platforms have no built-in OS channel, so `auto` there fires nothing and logs that the durable marker is the only signal (configure a `command:` directive instead).
 - `osascript` - a macOS Notification Center banner via `osascript`.
   OS-level delivery reaches the captain even when every pane and its status-line is unreadable.
-  The title identifies either `firstmate: away-mode escalations WEDGED` or `firstmate: SUPERVISION DOWN`.
+  The title identifies `firstmate: away-mode escalations WEDGED`, `firstmate: SUPERVISION DOWN`, or `firstmate: CLAUDE LOGIN LAPSED` (the Claude login lapse alert, `bin/fm-login-lapse.sh`).
 - `sound:off` silences the built-in macOS banner, including `auto`; without it the banner keeps `Basso`, the unchanged default.
   A `config/wedge-alarm` or `FM_WEDGE_ALARM_CHANNEL` holding only `sound:off` retains `auto`; `sound:off` does not affect custom commands or other channels.
 - `herdr` - a herdr UI notification via `herdr notification show`. herdr's own surface, separate from the pane and its status-line.
@@ -149,6 +149,6 @@ The in-harness turn-end and continuity banners do not depend on any of it: they 
 
 [`verification/supervision.md`](verification/supervision.md#wedge-alarm-channels) is the owner of the bounded manual macOS and Herdr channel proof; it is not restated here.
 
-Two alert titles ride that same argv-safe mechanism: away-mode escalations post `firstmate: away-mode escalations WEDGED`, and the host sentinel posts `firstmate: SUPERVISION DOWN`.
+Three alert titles ride that same argv-safe mechanism: away-mode escalations post `firstmate: away-mode escalations WEDGED`, the host sentinel posts `firstmate: SUPERVISION DOWN`, and the Claude login lapse alert posts `firstmate: CLAUDE LOGIN LAPSED`.
 `tests/fm-supervision-sentinel.test.sh` pins the two-item argv shape against a fake `osascript`; only its opt-in real-banner smoke above posts a real banner.
 `tests/fm-daemon.test.sh` covers the safe `command:` dispatch contract, where the summary reaches both `$1` and stdin.
