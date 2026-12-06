@@ -2556,11 +2556,10 @@ EOF
   pass "digest trim: held rows print as kind counts plus the rows that gate work, are due, or changed"
 }
 
-# A session start shows a reworded and a new hold and advances the held
-# snapshot. The context re-emit after a compaction points to the backlog file
-# instead of reprinting it, and must not rewrite the snapshot, or the next real
-# start would hide the changes it compared against.
-test_digest_trim_reemit_points_to_backlog_without_advancing_snapshot() {
+# Reproduction: a session start shows a reworded and a new hold and advances the
+# held snapshot; the context re-emit after a compaction then compared against
+# that new snapshot and hid both. A re-emit must compare without writing.
+test_digest_trim_reemit_reshows_held_changes_without_advancing_snapshot() {
   local rec root home fakebin out held inflight snapshot before after
   rec=$(new_world digest-trim-reemit)
   IFS='|' read -r root home fakebin <<EOF
@@ -2598,13 +2597,16 @@ EOF
     "$SESSION_START" --reemit)
   assert_contains "$out" "SESSION START (CONTEXT RE-EMIT)" "the re-emit case did not run as a re-emit"
   assert_not_contains "$out" "READ-ONLY SESSION" "the re-emit ran read-only, so it cannot show the snapshot write"
+  assert_contains "$out" $'new or changed since the previous digest:\n  held-5,queued' \
+    "the re-emit hid a reworded hold the session start had shown"
+  assert_contains "$out" "  held-new,queued" "the re-emit hid a new hold the session start had shown"
   assert_contains "$out" "not reprinted in a context re-emit; read $home/data/backlog.md" \
-    "the re-emit did not point to the backlog file"
-  assert_not_contains "$out" "held-5," "the re-emit reprinted held rows instead of pointing to the backlog"
+    "the re-emit did not point to the backlog file for the rest of the backlog"
+  assert_not_contains "$out" "held-116," "the re-emit reprinted an unchanged held row"
   assert_equals "$after" "$(cat "$snapshot")" "the re-emit rewrote the held snapshot"
 
   unset FM_FAKE_HELD_ROWS FM_FAKE_IN_FLIGHT_ROWS
-  pass "digest trim: a re-emit points to the backlog and leaves the held snapshot alone"
+  pass "digest trim: a re-emit reshows held changes from the start and leaves the snapshot alone"
 }
 
 # Reproduction: the deferred bootstrap run reprints the local drift line, so the
@@ -3916,7 +3918,7 @@ test_backlog_queued_bound_discloses_its_remainder
 test_backlog_compact_manual_backend_skips_indented_bodies
 test_backlog_compact_tasks_axi_unavailable_uses_manual_fallback
 test_digest_trim_shows_held_counts_and_only_rows_needing_attention
-test_digest_trim_reemit_points_to_backlog_without_advancing_snapshot
+test_digest_trim_reemit_reshows_held_changes_without_advancing_snapshot
 test_digest_trim_prints_drift_lines_once
 test_fleet_digest_empty_fleet
 test_next_step_sources_x_mode_cadence
