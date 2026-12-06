@@ -964,8 +964,10 @@ SH
       ANTIGRAVITY_AGENTAPI_EXE="$FM_HOME/fake-agentapi" "$FM_HOME/bin/fm-agy-rewake.sh" register > /dev/null
     printf "%s" "$payload" | "$FM_HOME/bin/fm-turnend-guard-agy.sh" > "$FM_HOME/state/out1"
     : > "$FM_HOME/state/release-arm"
+    # The rewaker releases its pidfile before the last send and publishes the
+    # notice before it clears the channel, so wait for both outcomes.
     i=0
-    while [ ! -e "$FM_HOME/state/.agy-rewake-delivery-failed" ] && [ "$i" -lt 100 ]; do sleep 0.2; i=$((i + 1)); done
+    while { [ ! -e "$FM_HOME/state/.agy-rewake-delivery-failed" ] || [ -e "$FM_HOME/state/.agy-rewake-channel" ]; } && [ "$i" -lt 100 ]; do sleep 0.2; i=$((i + 1)); done
     i=0
     while [ -e "$FM_HOME/state/.agy-rewake.pid" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
     [ ! -e "$FM_HOME/state/.agy-rewake-channel" ] || exit 21
