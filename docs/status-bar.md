@@ -652,7 +652,7 @@ It must never mean matching on the command line: the captain's live companion ru
 ### Live agents and stopped records, 2026-09-21
 
 `bin/fm-status-bar.sh` rendered with an isolated home and no fleet, to measure the group's width cost.
-The row below is 71 codepoints, and 76 with chrome mode's `FM` role marker, against Herdr's 80-codepoint border-title store:
+The row below is 72 codepoints, and 77 with chrome mode's `FM` role marker, against Herdr's 80-codepoint border-title store:
 
 ```text
 ⚓ gpt-6-astra·high │ 🧠82% ⚡️9% │ 🚢0 🧪0 ⏸0 ⚠0 🪦0 📋0 │ 👁 0s │ $12.34 │ 💤--
