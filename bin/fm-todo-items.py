@@ -333,13 +333,27 @@ def decode_hold_reasons(reasons):
         return reasons
 
 
+HOLD_SOURCE = re.compile(r'^\s+Captain hold source: (\S+)\s*$')
+
+
 def backlog_observations(path):
-    """Captain-held tasks in the markdown backlog; None when there is no readable file."""
+    """Captain-held tasks in the markdown backlog; None when there is no readable file.
+
+    A held task's `Captain hold source:` body lines (bin/fm-captain-hold.sh hold
+    --source) name where its ask lives, so a pass can re-read it there."""
     backlog = Path(path) if path else None
     if not backlog or not backlog.is_file() or backlog.is_symlink():
         return None
     obs = []
+    task = None
     for line in backlog.read_text().splitlines():
+        found = HOLD_SOURCE.match(line)
+        if found and task is not None:
+            if found.group(1) not in task['sources']:
+                task['sources'].append(found.group(1))
+            continue
+        if line.strip() and not line.startswith((' ', '\t')):
+            task = None
         match = re.match(r'^- \[ \] (\S+) - (.*)$', line)
         if not match:
             continue
@@ -359,7 +373,12 @@ def backlog_observations(path):
             'since': since if re.match(r'^\d{4}-\d{2}-\d{2}$', since) else '',
             'asked_at': day_epoch(since),
             'snoozed_until': until if re.match(r'^\d{4}-\d{2}-\d{2}$', until) else '',
+            'sources': [],
         })
+        task = obs[-1]
+    for ob in obs:
+        # A source link is where to re-read the ask, never part of its revision.
+        ob['link'] = next((s for s in ob['sources'] if re.match(r'^https?://', s)), '')
     for ob, ask in zip(obs, decode_hold_reasons([ob['ask'] for ob in obs])):
         ob['ask'] = ask
     return obs
@@ -462,6 +481,7 @@ def present(rec):
                        or number(rec.get('first_seen')))
     rec['about'] = sorted(set().union(*[about_keys(s) for s in slots])) if slots else []
     rec['source_snooze'] = next((s['snoozed_until'] for s in slots if s.get('snoozed_until')), '')
+    rec['held_sources'] = [x for s in slots if s['slot'].startswith('backlog:') for x in s.get('sources') or []]
     rec['rev'] = rev_of(rec)
 
 
@@ -829,6 +849,7 @@ def sync(args, store, now):
     observations += held or []
     items = fold(store, store.load(), observations, now, held is not None, ledger is not None)
     expire(store, items, now)
+    lapse(store, items, now)
     # Today keeps its order into the next day; a line closed before today leaves it.
     start = day_epoch(local_day(now))
     order = [i for i in store.today() if i in items and not (
@@ -848,6 +869,45 @@ def sync(args, store, now):
     return items
 
 
+HOLD_DATE_ASK = 'ask'
+
+
+def lapse(store, items, now):
+    """A held decision whose hold date has come asks once instead of turning live again.
+
+    On the first sync on or after a captain hold's `--until` day, the line is
+    handed to firstmate (`pending`, verb ask) and leaves "waiting on you":
+    `recheck` prints it as a `held-ask:` line until firstmate asks the captain
+    once in chat and accepts it with `ack`. Each hold date asks once; a hold
+    re-dated or re-held without a date brings the line back to the captain's
+    lane, to lapse again on its new date.
+    """
+    day = local_day(now)
+    for rec in items.values():
+        until = rec.get('source_snooze') or ''
+        asked = rec.get('lapsed_until') or ''
+        if not held(rec['aliases']) or rec['state'] == 'closed':
+            continue
+        if asked and asked != until:
+            # The captain re-dated or re-held it: the earlier ask no longer applies.
+            back = {'lapsed_until': ''}
+            if (rec.get('pending') or {}).get('verb') == HOLD_DATE_ASK:
+                back['pending'] = {}
+            if rec['state'] == 'waiting' and rec.get('owner') == 'firstmate':
+                transition(store, rec, now, 'open', 'source', 'reopened', owner='', handover='',
+                           note='reopened: its hold was re-dated or re-held', **back)
+            else:
+                rec.update(back)
+            asked = ''
+        if (until and until <= day and not asked and rec['state'] == 'open'
+                and not rec.get('pending') and not rec.get('owner')):
+            what = f'its hold date {until} passed: ask once in chat whether it is still live'
+            rec['pending'] = {'verb': HOLD_DATE_ASK, 'what': what}
+            rec['lapsed_until'] = until
+            store.journal({'at': now, 'item': rec['id'], 'pending': rec['pending'], 'actor': 'hold-date',
+                           'rev': rec['rev']})
+
+
 def prunable(rec, now):
     """Only an intake-retired routine record or team update past its retention; it was never an ask."""
     c = rec.get('closure') or {}
@@ -858,12 +918,13 @@ def prunable(rec, now):
 
 # Aliases that name no external source to re-read: the store's own ledger key,
 # a Firstmate-held decision, a Firstmate-internal morning line, a line the
-# captain put on his own Today list.
+# captain put on his own Today list. A held decision is re-readable only
+# through the source links its hold recorded.
 NOT_A_SOURCE = re.compile(r'^(?:ledger|firstmate-backlog|firstmate|you):')
 
 
 def source_refs(rec):
-    return [a for a in rec['aliases'] if not NOT_A_SOURCE.search(a)]
+    return [a for a in rec['aliases'] if not NOT_A_SOURCE.search(a)] + list(rec.get('held_sources') or [])
 
 
 def rereadable(rec):
@@ -874,7 +935,8 @@ def rereadable(rec):
 def recheck_listed(items, now):
     """Every open or waiting item a pass can re-read at its source."""
     for rec in sorted(items.values(), key=lambda r: r['id']):
-        if rec['state'] not in ('open', 'waiting') or (rec.get('snoozed_until') or '') > local_day(now):
+        if rec['state'] not in ('open', 'waiting') or max(rec.get('snoozed_until') or '',
+                                                          rec.get('source_snooze') or '') > local_day(now):
             continue
         if rereadable(rec):
             yield rec
@@ -915,6 +977,11 @@ def rolling_share(items, now, passes_per_day, last=()):
 
 def recheck(args, items, now):
     if not args.since:
+        for rec in sorted(items.values(), key=lambda r: r['id']):
+            if rec['state'] == 'open' and (rec.get('pending') or {}).get('verb') == HOLD_DATE_ASK:
+                task = next(a.split(':', 1)[1] for a in rec['aliases'] if a.startswith('firstmate-backlog:'))
+                print('\t'.join(['held-ask: ' + rec['id'], rec['rev'], task, rec.get('lapsed_until', ''),
+                                 rec.get('title', '')]))
         listed, total, late = rolling_share(items, now, args.passes_per_day, args.lines)
         for rec in listed:
             print('\t'.join(['recheck: ' + rec['id'], rec['rev'], rec['state'], rec.get('label', ''),

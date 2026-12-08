@@ -93,6 +93,13 @@
 #     names colleagues, unless the home sets colleague_headings, which brings
 #     back "Colleagues asking you" without changing the back room; a value
 #     other than true or false is refused by the renderer and the intake gate.
+#   - A held decision whose hold recorded a source link is re-checked by a
+#     pass like any other line, through that link; one without a link, or
+#     deferred to a later hold date, is not. A pass that closes a held line on
+#     evidence files a re-check request for the hold itself.
+#   - A held decision whose hold date has come is asked about once instead of
+#     turning live: it leaves "waiting on you" as a `held-ask:` line until
+#     firstmate accepts it, and a re-dated hold brings it back to lapse again.
 #   - A promised follow-up stays its own line beside an open ask about the same
 #     thing, even by a title-pattern key, and the ask stays open; it never
 #     closes because its due day passed, and closes with evidence, as does a
@@ -1410,6 +1417,91 @@ test_done_on_a_held_decision_files_a_reconcile_request() {
   pass 'done or drop on a held decision closes the row and files a reconcile request, reporting a refusal'
 }
 
+test_a_held_decision_with_a_source_link_is_rechecked_and_closes_on_evidence() {
+  local h out linked
+  h="$TMP_ROOT/held-source"
+  new_home "$h"
+  hold_stub "$h"
+  cat >"$h/backlog.md" <<'BACKLOG'
+## Queued
+- [ ] call-linked - Approve the supplier swap (since 2026-09-01) (hold: needs the go) (hold-kind: captain)
+  Captain hold set: 2026-09-01T08:00:00Z
+  Captain hold origin: supplier-scout
+
+  Captain hold source: https://tracker.example/task/77
+  Captain hold source: ticket:4411
+
+  Origin: supplier-scout
+- [ ] call-bare - Pick the report model (since 2026-09-01) (hold: which one) (hold-kind: captain)
+  Captain hold set: 2026-09-01T08:00:00Z
+- [ ] call-later - Revisit the pump order (since 2026-09-01) (hold: later) (hold-kind: captain) (hold-until: 2026-09-20)
+  Captain hold set: 2026-09-01T08:00:00Z
+  Captain hold source: ticket:5500
+- [ ] not-held - An ordinary queued task (since 2026-09-01)
+  Captain hold source: ticket:9999
+BACKLOG
+  todo_at "$h" "$T_0900" sync >/dev/null
+  out=$(todo_at "$h" "$T_0900" recheck)
+  linked=$(field_of "$h" 'supplier swap' 1)
+  assert_contains "$out" "recheck: $linked" 'a held decision with a source link was not listed for a re-check'
+  assert_contains "$out" $'https://tracker.example/task/77 ticket:4411\thttps://tracker.example/task/77\tApprove the supplier swap' \
+    'the re-check line does not carry the hold sources and the link to re-read'
+  assert_not_contains "$out" 'report model' 'a held decision without a source link was listed for a re-check'
+  assert_not_contains "$out" 'pump order' 'a held decision deferred to a later date was listed for a re-check'
+  assert_not_contains "$out" 'ticket:9999' 'a source line under a task that is not held was read as a hold source'
+  out=$(FM_TODO_CAPTAIN_HOLD="$h/hold-stub" todo_at "$h" "$T_1000" close --item "$linked" \
+    --evidence 'the tracker task is complete' --actor pass) || fail "closing a held line on evidence failed: $out"
+  assert_contains "$out" 'held decision call-linked: re-check requested' 'closing a held line did not file a re-check for its hold'
+  assert_grep 'reconcile-requests --source-id todo-page --source a to-do pass closed it on evidence' "$h/hold-calls" \
+    'the request did not go through the reconcile intake with the pass as its provenance'
+  assert_grep 'task call-linked' "$h/hold-calls" 'the held task was not named to the intake'
+  [ "$(field_of "$h" 'supplier swap' 2)" = closed ] || fail 'the held line did not close on evidence'
+  todo_at "$h" "$T_1100" sync >/dev/null
+  [ "$(field_of "$h" 'supplier swap' 2)" = closed ] || fail 'a sync with the hold still in the backlog reopened the closed line'
+  : >"$h/hold-calls"
+  intake_at "$h" "$T_0900" observe --source C_BRIEF --ref plain --digest a --class obligation --title 'plain ask' >/dev/null
+  todo_at "$h" "$T_1100" sync >/dev/null
+  out=$(FM_TODO_CAPTAIN_HOLD="$h/hold-stub" todo_at "$h" "$T_1100" close --item "$(field_of "$h" 'plain ask' 1)" \
+    --evidence 'answered in the thread')
+  assert_not_contains "$out" 'held decision' 'closing a line that is not held filed a re-check'
+  [ ! -s "$h/hold-calls" ] || fail 'closing a line that is not held called the captain-hold intake'
+  pass 'a held decision with a source link is re-checked through it and closes on evidence, filing a re-check for its hold'
+}
+
+test_a_held_decision_past_its_hold_date_is_asked_about_once() {
+  local h out id
+  h="$TMP_ROOT/held-lapse"
+  new_home "$h"
+  printf '## Queued\n- [ ] call-later - Revisit the pump order (since 2026-09-01) (hold: later) (hold-kind: captain) (hold-until: 2026-09-12)\n' \
+    >"$h/backlog.md"
+  render_at "$h" "$T_0900"
+  id=$(field_of "$h" 'pump order' 1)
+  assert_not_contains "$(todo_at "$h" "$T_0900" recheck)" 'held-ask:' 'a hold still before its date was asked about'
+  # Two days on, the hold date has come.
+  render_at "$h" "$((T_0900 + 2 * 86400))"
+  out=$(todo_at "$h" "$((T_0900 + 2 * 86400))" recheck)
+  assert_contains "$out" "held-ask: $id" 'a hold whose date came was not asked about'
+  assert_contains "$out" $'call-later\t2026-09-12\tRevisit the pump order' 'the ask does not name the task and its hold date'
+  assert_not_contains "$(needs_order "$(page "$h" 2026-09-12)")" 'pump order' 'a lapsed hold came back as waiting on you'
+  assert_contains "$(page "$h" 2026-09-12)" 'its hold date 2026-09-12 passed: ask once in chat' \
+    'the lapsed hold does not say it is being asked about'
+  todo_at "$h" "$((T_0900 + 2 * 86400))" ack --item "$id" >/dev/null || fail 'firstmate could not accept the ask'
+  [ "$(field_of "$h" 'pump order' 2)" = waiting ] || fail 'the asked hold did not move to waiting on firstmate'
+  render_at "$h" "$((T_0900 + 3 * 86400))"
+  assert_not_contains "$(todo_at "$h" "$((T_0900 + 3 * 86400))" recheck)" 'held-ask:' 'the hold was asked about twice'
+  [ "$(field_of "$h" 'pump order' 2)" = waiting ] || fail 'a later sync put the asked hold back on the captain'
+  # The captain defers it again: it is his line again, quiet until the new date, then asked once more.
+  printf '## Queued\n- [ ] call-later - Revisit the pump order (since 2026-09-01) (hold: later) (hold-kind: captain) (hold-until: 2026-09-15)\n' \
+    >"$h/backlog.md"
+  render_at "$h" "$((T_0900 + 3 * 86400))"
+  [ "$(field_of "$h" 'pump order' 2)" = open ] || fail 'a re-dated hold did not come back to the captain'
+  assert_not_contains "$(todo_at "$h" "$((T_0900 + 3 * 86400))" recheck)" 'held-ask:' 'a re-dated hold was asked about before its date'
+  render_at "$h" "$((T_0900 + 5 * 86400))"
+  assert_contains "$(todo_at "$h" "$((T_0900 + 5 * 86400))" recheck)" $'call-later\t2026-09-15' \
+    'the re-dated hold was not asked about on its new date'
+  pass 'a held decision past its hold date is asked about once, leaves waiting on you, and a re-dated hold lapses again'
+}
+
 test_the_recheck_rolls_through_every_line_in_three_working_days() {
   local h n out listed first
   h="$TMP_ROOT/rolling"
@@ -1826,6 +1918,8 @@ test_quiet_lines_leave_after_14_days_and_come_back
 test_the_front_page_is_calm
 test_a_home_without_colleagues_reads_waiting_on_you
 test_done_on_a_held_decision_files_a_reconcile_request
+test_a_held_decision_with_a_source_link_is_rechecked_and_closes_on_evidence
+test_a_held_decision_past_its_hold_date_is_asked_about_once
 test_the_recheck_rolls_through_every_line_in_three_working_days
 test_lines_a_pass_could_not_read_do_not_hold_the_share
 test_a_new_ask_about_an_open_line_joins_it

@@ -40,7 +40,7 @@ It never reads report bodies, review artifacts, terminal output, or chat.
 | `open` | Read-only check of whether a row is still an open captain call. | [Cleanup never closes a captain call](#cleanup-never-closes-a-captain-call) |
 | `answers` | Channel-agnostic entry point for keyed answers. | [Answer-time resolution](#answer-time-resolution) |
 | `bind`, `unbind`, `binding` | Record that a captured-answer source feeds the keyed-answer intake. | [Source bindings](#source-bindings) |
-| `reconcile-requests` | Internal intake that records a reconcile request from a board selection, the Factory pane's `Already settled?` key, or the to-do page's `done` or `drop` on a held row. | [Reconcile](#reconcile-re-check-reality-never-a-blind-close) |
+| `reconcile-requests` | Internal intake that records a reconcile request from a board selection, the Factory pane's `Already settled?` key, the to-do page's `done` or `drop` on a held row, or a to-do pass that closes a held row on evidence. | [Reconcile](#reconcile-re-check-reality-never-a-blind-close) |
 | `reconcile close`, `reconcile note`, `reconcile list` | Retire or list pending reconcile requests. | [Verifying and retiring a request](#verifying-and-retiring-a-request) |
 | `diverged` | Read-only report of a call whose two records disagree. | [Record divergence](#record-divergence) |
 | `pr-policy`, `settle-pr` | Declare and apply opt-in forge settlement. | [PR settlement](#pr-settlement) |
@@ -65,6 +65,7 @@ Repeat and edge cases:
 - Re-holding an active hold with a reworded reason, or re-holding released work, starts a new timestamped lifecycle whose stamp is always later than the old one.
 - A closed task is refused rather than reopened.
 - `--until` stores the captain's own deferral date through tasks-axi's date gate.
+- `--source` records each place the ask itself lives on its own `Captain hold source:` body line, so the daily to-do can re-read the held line there (`bin/fm-todo.sh` owns that); a hold that names sources replaces the recorded set, and one that names none keeps it.
 - `--origin` resolves the backend origin identity before writing the hold-set stamp.
   The association lives on its own `Captain hold origin:` body line; [completion inventory checks](#recording-a-reviewed-inventory-complete) own how it is verified.
   The ordering above prevents an interrupted or refused backend hold from publishing the new association, even when an old captain hold is still active or date-expired.
@@ -319,7 +320,7 @@ This captured-source intake records a durable reconcile request under `state/rec
 There is one private record per task, carrying the requesting provenance and a UTC timestamp.
 The record exists so the obligation to re-check cannot be lost between the wake that carried the answer and the turn that acts on it.
 It is idempotent per task: repeating a reconcile keeps one request and its original timestamp.
-The supported creators are the runner carrying the captain's board selection and the Factory pane's `Already settled?` key, which files under its own bound `factory-pane` source and wakes firstmate with an inbox note naming the call ([`factory-pane.md`](factory-pane.md#keys)), and the daily to-do page's `done` or `drop` on a held row, which `bin/fm-todo.sh` files under its own `todo-page` source, bound on first use.
+The supported creators are the runner carrying the captain's board selection and the Factory pane's `Already settled?` key, which files under its own bound `factory-pane` source and wakes firstmate with an inbox note naming the call ([`factory-pane.md`](factory-pane.md#keys)), and the daily to-do page's `done` or `drop` on a held row or a to-do pass's `close` of one on evidence, which `bin/fm-todo.sh` files under its own `todo-page` source, bound on first use.
 The binding-checked `reconcile-requests` command is that internal intake rather than an operator reconciliation outcome.
 
 ### Verifying and retiring a request
@@ -332,6 +333,7 @@ Each outcome requires both the pending request and the operator input that suppo
   The distinct mode and label are what keep the record honest: it says the call dissolved against verified evidence, and it never claims the captain answered.
 - `reconcile note <task-id> --note-file <path>` is the still-active outcome.
   It appends one dated `Captain hold reconciled:` note to the task body, leaves the hold in place, and retires the request.
+  A daily to-do line closed on the call, by a pass's evidence or the page's `done` or `drop`, reopens so the call shows as waiting on the captain again (`bin/fm-todo.sh` owns that line).
   The call stays the captain's, now carrying what the re-check found.
   A marker bound to the request timestamp, provenance, and note digest lets a matching retry finish retirement without appending again.
   A later request with the same finding still receives its own dated note.
