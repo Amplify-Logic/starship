@@ -7,6 +7,7 @@ set -u
 
 TMP_ROOT=$(fm_test_tmproot fm-status-bar)
 HOME_FIX="$TMP_ROOT/home"
+export HERDR_CONFIG_PATH="$TMP_ROOT/no-herdr-config.toml"
 FAKEBIN=$(fm_fakebin "$TMP_ROOT")
 # The owner's calls read the backlog through the tasks-axi adapter; this
 # stand-in serves the home's markdown rows.
@@ -1785,12 +1786,14 @@ esac
 exit 0
 SH
   chmod +x "$FAKEBIN/herdr"
+  printf '[ui.sound]\nenabled = true\n' > "$TMP_ROOT/chrome-sound.toml"
   # The store counts CODEPOINTS. This row is emoji-heavy, so its byte length
   # runs well past 80 while its codepoint length fits comfortably - and neither
   # the herdr server nor the shell it spawns the companion in is guaranteed to
   # carry a UTF-8 locale. Measuring bytes here would throw away whole fields
   # from a row that fits, so the run is deliberately made under LC_ALL=C.
   LC_ALL=C PATH="$FAKEBIN:$PATH" \
+    FM_STATUS_BAR_HERDR_SOUND=1 HERDR_CONFIG_PATH="$TMP_ROOT/chrome-sound.toml" \
     FM_HOME="$HOME_FIX" \
     FM_PRIMARY_HARNESS=codex \
     FM_STATUS_BAR_INTERVAL=0 \
@@ -1817,6 +1820,7 @@ SH
   # Every canonical field survives, the rightmost one included.
   assert_contains "$title" '💤' \
     "byte-length measurement dropped the trailing fields from a row that fits"
+  assert_contains "$title" '🔔' "sound indicator fits in the border title"
 
   rm -f "$FAKEBIN/herdr"
   pass "status bar: the border row is measured in codepoints regardless of the ambient locale"
@@ -1848,7 +1852,9 @@ SH
   chmod +x "$FAKEBIN/herdr"
   # Herdr stores a border title clipped to 80 codepoints with no marker of its
   # own, so a row that would overflow has to lose whole fields visibly first.
+  printf '[ui.sound]\nenabled = true\n' > "$TMP_ROOT/chrome-sound.toml"
   PATH="$FAKEBIN:$PATH" \
+    FM_STATUS_BAR_HERDR_SOUND=1 HERDR_CONFIG_PATH="$TMP_ROOT/chrome-sound.toml" \
     FM_HOME="$HOME_FIX" \
     FM_PRIMARY_HARNESS=codex \
     FM_STATUS_BAR_INTERVAL=0 \
@@ -1881,6 +1887,39 @@ SH
   pass "status bar: an over-long border row loses whole fields visibly and keeps its role marker"
 }
 
+test_herdr_sound_field() {
+  local config="$TMP_ROOT/sound.toml" raw out baseline
+  reset_fleet
+  printf '[ui.sound]\nenabled = true\n' > "$config"
+  baseline=$(FM_BACKEND=herdr HERDR_CONFIG_PATH="$config" FM_STATUS_BAR_HERDR_SOUND=0 render)
+  out=$(FM_BACKEND=herdr HERDR_CONFIG_PATH="$config" render)
+  [ "$out" = "$baseline" ] || fail "sound indicator changed the default row"
+  out=$(FM_BACKEND=herdr HERDR_CONFIG_PATH="$config" FM_STATUS_BAR_HERDR_SOUND=1 render | strip_ansi)
+  assert_contains "$out" '💤-- 🔔' "enabled sound beside AFK"
+  printf '[ui.sound] # comment\nenabled = false # muted\n[other]\nenabled = true\n' > "$config"
+  raw=$(FM_BACKEND=herdr HERDR_CONFIG_PATH="$config" FM_STATUS_BAR_HERDR_SOUND=1 render)
+  assert_contains "$raw" $'\033[2m🔕\033[0m' "disabled sound is dim"
+  printf '[ui.sound]\nenabled = invalid\n' > "$config"
+  out=$(FM_BACKEND=herdr HERDR_CONFIG_PATH="$config" FM_STATUS_BAR_HERDR_SOUND=1 render | strip_ansi)
+  assert_contains "$out" '🔔' "invalid setting defaults on"
+  printf '[ui.sound]\nvolume = 50\n' > "$config"
+  out=$(FM_BACKEND=herdr HERDR_CONFIG_PATH="$config" FM_STATUS_BAR_HERDR_SOUND=1 render | strip_ansi)
+  assert_contains "$out" '🔔' "absent key defaults on"
+  printf '[other]\nenabled = false\n' > "$config"
+  out=$(FM_BACKEND=herdr HERDR_CONFIG_PATH="$config" FM_STATUS_BAR_HERDR_SOUND=1 render | strip_ansi)
+  assert_contains "$out" '🔔' "absent section defaults on"
+  out=$(FM_BACKEND=tmux HERDR_CONFIG_PATH="$config" FM_STATUS_BAR_HERDR_SOUND=1 render | strip_ansi)
+  assert_not_contains "$out" '🔔' "other backend has no sound field"
+  out=$(FM_BACKEND=herdr HERDR_CONFIG_PATH="$config.missing" FM_STATUS_BAR_HERDR_SOUND=1 render | strip_ansi)
+  assert_not_contains "$out" '🔔' "missing file has no sound field"
+  mkdir -p "$TMP_ROOT/xdg/herdr"
+  printf '[ui.sound]\nenabled = false\n' > "$TMP_ROOT/xdg/herdr/config.toml"
+  out=$(FM_BACKEND=herdr HERDR_CONFIG_PATH='' XDG_CONFIG_HOME="$TMP_ROOT/xdg" FM_STATUS_BAR_HERDR_SOUND=1 render | strip_ansi)
+  assert_contains "$out" '🔕' "XDG config path is respected"
+  pass "status bar: optional Herdr sound reflects readable local configuration"
+}
+
+test_herdr_sound_field
 test_contract_order_and_fleet_projection
 test_the_headline_is_live_agents_and_stopped_records_are_visible
 test_finished_work_waiting_on_the_captain_is_not_counted_as_working

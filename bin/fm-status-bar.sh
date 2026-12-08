@@ -391,6 +391,8 @@ X=$'\033[0m'
 
 # shellcheck source=bin/fm-fleet-status-lib.sh
 . "$FM_ROOT/bin/fm-fleet-status-lib.sh"
+# shellcheck source=bin/fm-backend.sh
+. "$FM_ROOT/bin/fm-backend.sh"
 
 # save_metrics: the primary's own figures for --replay, best effort, so a
 # state directory that cannot be written never costs the render.
@@ -520,6 +522,35 @@ cost_words() {
   fi
 }
 
+# Read only local configuration, never the Herdr server.
+herdr_sound_field() {
+  local backend config enabled
+  [ "${FM_STATUS_BAR_HERDR_SOUND:-0}" = 1 ] || return 0
+  if [ -n "$FOLLOW_PANE" ]; then
+    backend=$FOLLOW_BACKEND
+  else
+    backend=$(fm_backend_name 2>/dev/null)
+  fi
+  [ "$backend" = herdr ] || return 0
+  config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}
+  [ -f "$config" ] && [ -r "$config" ] || return 0
+  enabled=$(awk '
+    BEGIN { enabled = "true" }
+    { sub(/#.*/, ""); gsub(/^[ \t]+|[ \t\r]+$/, "") }
+    /^\[/ { sound = ($0 ~ /^\[[ \t]*ui[ \t]*\.[ \t]*sound[ \t]*\]$/); next }
+    sound && /^enabled[ \t]*=/ {
+      sub(/^enabled[ \t]*=[ \t]*/, "")
+      if ($0 == "true" || $0 == "false") enabled = $0
+    }
+    END { print enabled }
+  ' "$config" 2>/dev/null) || return 0
+  if [ "$enabled" = false ]; then
+    printf ' %s🔕%s' "$D" "$X"
+  else
+    printf ' 🔔'
+  fi
+}
+
 render_once() {
   local anchor separator context_part quota_part
   local fleet_part watch_part cost_part afk_part age context_color quota_color
@@ -613,7 +644,7 @@ render_once() {
   printf '%s%s%s %s%s%s%s%s%s%s%s' \
     "$anchor" "$separator" "$context_part" "$quota_part" \
     "$separator" "$fleet_part" "$separator" "$watch_part" \
-    "$separator" "$cost_part" "$separator$afk_part"
+    "$separator" "$cost_part" "$separator$afk_part$(herdr_sound_field)"
 }
 
 # Herdr's border title is stored, and silently clipped, at 80 CODEPOINTS, with
