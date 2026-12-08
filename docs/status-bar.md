@@ -586,7 +586,7 @@ rm -rf "$tmp_root"
 Observed output:
 
 ```text
-⚓ Claude Fable·high │ 🧠35% ⚡12% │ 🚢0 ⏸0 ⚠0 │ 👁 0s │ $2.35 │ 💤--
+⚓ Claude Fable·high │ 🧠35% ⚡️12% │ 🚢0 ⏸0 ⚠0 │ 👁 0s │ $2.35 │ 💤--
 ```
 
 Pi's installed extension was loaded in a real 140-column Pi TUI with an isolated configuration and no model login:
@@ -609,7 +609,7 @@ rm -rf "$tmp_root"
 The TUI listed `fm-primary-status-bar.ts` under loaded extensions and rendered:
 
 ```text
-⚓ unknown·off │ 🧠-- ⚡-- │ 🚢0 ⏸0 ⚠0 │ 👁 4s │ $0.00 │ 💤--
+⚓ unknown·off │ 🧠-- ⚡️-- │ 🚢0 ⏸0 ⚠0 │ 👁 4s │ $0.00 │ 💤--
 ```
 
 A 48-column rerun stayed on one row and ended at `👁 NO-WA`, confirming that Pi truncates the ANSI line to the supplied render width instead of wrapping it.
@@ -638,7 +638,7 @@ The old rule was wrong in both directions at once: it reported thirteen running 
 The complete row, rendered by `bin/fm-status-bar.sh` from that live data with the Codex supply bound to the captain's actual primary pane:
 
 ```text
-⚓ gpt-6-astra·high │ 🧠82% ⚡9%wk │ 🚢2 🧪1 ⏸2 ⚠5 📋13 │ 👁 NO-WATCH 355s │ $-- │ 💤--
+⚓ gpt-6-astra·high │ 🧠82% ⚡️9%wk │ 🚢2 🧪1 ⏸2 ⚠5 📋13 │ 👁 NO-WATCH 355s │ $-- │ 💤--
 ```
 
 The `NO-WATCH` reading is an artifact of the copied beacon file, which does not advance; the live beacon was current throughout.
@@ -655,7 +655,7 @@ It must never mean matching on the command line: the captain's live companion ru
 The row below is 71 codepoints, and 76 with chrome mode's `FM` role marker, against Herdr's 80-codepoint border-title store:
 
 ```text
-⚓ gpt-6-astra·high │ 🧠82% ⚡9% │ 🚢0 🧪0 ⏸0 ⚠0 🪦0 📋0 │ 👁 0s │ $12.34 │ 💤--
+⚓ gpt-6-astra·high │ 🧠82% ⚡️9% │ 🚢0 🧪0 ⏸0 ⚠0 🪦0 📋0 │ 👁 0s │ $12.34 │ 💤--
 ```
 
 The new field costs three codepoints, and `chrome_clip` still drops whole fields with a visible marker on a row that outgrows the store, which `tests/fm-status-bar.test.sh` pins in both directions.
