@@ -39,6 +39,8 @@ set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # shellcheck source=tests/wake-helpers.sh
 . "$(dirname "${BASH_SOURCE[0]}")/wake-helpers.sh"
+# shellcheck source=tests/desk-send-fixture.sh
+. "$(dirname "${BASH_SOURCE[0]}")/desk-send-fixture.sh"
 
 SESSION_START="$ROOT/bin/fm-session-start.sh"
 BASE_PATH=${FM_TEST_BASE_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}
@@ -266,6 +268,7 @@ case "$*" in
     [ -n "${FM_FAKE_HARNESS_PID:-}" ] || exit 1
     /bin/ps -o ppid= -p "$pid"
     ;;
+  *"lstart="*) exec /bin/ps "$@" ;;
 esac
 exit 1
 SH
@@ -993,6 +996,48 @@ EOF
   fi
   pass "fm-session-start: presentation is re-projected for the session owner and never by a read-only session"
 }
+
+test_session_start_publishes_only_for_the_owner() (
+  local rec root home fakebin backend out note saved other
+  local -a pane_env
+  unset TMUX TMUX_PANE HERDR_ENV HERDR_PANE_ID HERDR_SESSION HERDR_SOCKET_PATH
+  for backend in tmux herdr; do
+    rec=$(new_world "publish-$backend")
+    IFS='|' read -r root home fakebin <<<"$rec"
+    make_fake_toolchain "$fakebin"
+    make_fake_ps_claude "$fakebin"
+    desk_fixture_pane_env "$backend" "$home"
+    note="$home/state/.primary-pane"
+    # The first publication fails on an unsafe path. Startup still succeeds.
+    ln -s "$home/not-a-note" "$note"
+    out=$(export "${pane_env[@]}"; run_named_harness_session_start claude "$home" "$root" "$fakebin:$BASE_PATH") \
+      || fail "$backend: an unavailable note must not fail startup"
+    assert_not_contains "$out" "READ-ONLY SESSION" "$backend: the lock must be acquired"
+    [ -L "$note" ] || fail "$backend: publisher replaced a symlink"
+    rm "$note"
+    out=$(export "${pane_env[@]}"; run_named_harness_session_start claude "$home" "$root" "$fakebin:$BASE_PATH") \
+      || fail "$backend: owner could not start"
+    assert_not_contains "$out" "READ-ONLY SESSION" "$backend: owner must retain the lock"
+    saved=$(jq -e --arg pid "$(cat "$home/state/.lock")" '. | select(.pid == $pid)' "$note") \
+      || fail "$backend: startup must save a note for the lock owner"
+    case "$backend" in
+      tmux) jq -e '.route.TMUX_PANE == "%9"' "$note" >/dev/null || fail "startup missed the tmux route" ;;
+      herdr) jq -e '.route.HERDR_PANE_ID == "w7:p3"' "$note" >/dev/null || fail "startup missed the Herdr route" ;;
+    esac
+
+    sleep 30 &
+    other=$!
+    printf '%s\n' "$other" > "$home/state/.lock"
+    desk_fixture_pane_env tmux "$home/other"
+    out=$(export "${pane_env[@]}" FM_FAKE_LIVE_HOLDER_PID="$other"
+      run_named_harness_session_start claude "$home" "$root" "$fakebin:$BASE_PATH")
+    kill "$other" 2>/dev/null || true
+    wait "$other" 2>/dev/null || true
+    assert_contains "$out" "READ-ONLY SESSION" "$backend: a different live owner must refuse startup"
+    assert_equals "$saved" "$(jq '.' "$note")" "$backend: read-only startup must leave the note alone"
+  done
+  pass "fm-session-start: only the current owner publishes its pane and publication is optional"
+)
 
 test_lock_refusal_read_only_path() {
   local rec root home fakebin holder_pid out status
@@ -3881,6 +3926,7 @@ test_context_digest_absent_empty_present
 test_worker_inherited_home_is_refused
 test_lock_refusal_read_only_path
 test_session_start_refreshes_presentation_only_for_the_session_owner
+test_session_start_publishes_only_for_the_owner
 test_lock_write_failure_read_only_path
 test_trace_context_effective_state_is_frozen_after_lock
 test_session_lock_concurrent_single_winner

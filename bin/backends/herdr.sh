@@ -3584,9 +3584,10 @@ fm_backend_herdr_send_text_line() {  # <target> <text>
 # The text is one CLI argument, so Linux refuses to exec any text above
 # 131,071 bytes (MAX_ARG_STRLEN, "Argument list too long"); a failed send
 # replays that stderr, or herdr's own, for the caller.
-fm_backend_herdr_send_literal() {  # <target> <text>
+fm_backend_herdr_send_literal() {  # <target> <text> [before-type]
   local err rc=0
   fm_backend_herdr_target_ready "$1" || return 1
+  [ -z "${3:-}" ] || "$3" || return 1
   err=$(fm_backend_herdr_cli "$FM_BACKEND_HERDR_SESSION" pane send-text "$FM_BACKEND_HERDR_PANE" "$2" 2>&1 >/dev/null) || rc=$?
   [ "$rc" -eq 0 ] || [ -z "$err" ] || printf '%s\n' "$err" >&2
   return "$rc"
@@ -3923,7 +3924,7 @@ fm_backend_herdr_payload_reads() {  # <settle>
   }' 2>/dev/null || printf '1'
 }
 
-fm_backend_herdr_send_text_submit() {  # <target> <text> <retries> <enter-sleep> <settle>
+fm_backend_herdr_send_text_submit() {  # <target> <text> <retries> <enter-sleep> <settle> [label] [before-type]
   local target=$1 text=$2 retries=$3 sleep_s=$4 settle=$5 i=0 verdict baseline confirm_sleep
   local raw_status footer_baseline='' allow_rendered=0 enter_sent=0 identity proof=0 content busy_harness=''
   local reads shown
@@ -3940,7 +3941,7 @@ fm_backend_herdr_send_text_submit() {  # <target> <text> <retries> <enter-sleep>
       || { printf 'send-failed'; return 0; }
     [ -z "${content//[$' \t\r\n\v\f']/}" ] || { printf 'send-failed'; return 0; }
   fi
-  fm_backend_herdr_send_literal "$target" "$text" || { printf 'send-failed'; return 0; }
+  fm_backend_herdr_send_literal "$target" "$text" "${7:-}" || { printf 'send-failed'; return 0; }
   sleep "$settle"
   if [ "$proof" = 1 ]; then
     reads=$(fm_backend_herdr_payload_reads "$settle")

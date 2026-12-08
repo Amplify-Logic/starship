@@ -1012,6 +1012,12 @@ FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" "$SCRIPT_DIR/fm-role.sh" report 
   || printf 'fm-role: unknown (bin/fm-role.sh report failed)\n'
 
 if [ "$READ_ONLY" -eq 0 ]; then
+  # Routing hints are optional, even for an owner with a tmux or Herdr pane.
+  (
+    # shellcheck source=bin/fm-supervisor-target-lib.sh
+    . "$SCRIPT_DIR/fm-supervisor-target-lib.sh"
+    fm_supervisor_publish_primary_pane "$STATE"
+  ) >/dev/null 2>&1 || true
   if [ "$REEMIT" -eq 0 ]; then
     rm -f "$COMPLETION_FILE" 2>/dev/null || true
   fi

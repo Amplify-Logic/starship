@@ -147,3 +147,137 @@ discover_supervisor_backend() {
   printf '%s' "$FM_SUPERVISOR_BACKEND_DEFAULT"
   return 1
 }
+
+# Optional state/.primary-pane hint for desk sends, never ownership authority.
+# The current owner publishes inherited routing keys in private schema-1
+# JSON. Reads return the process start identity, then sorted KEY=value lines.
+# The caller must still prove that the pane contains the lock holder.
+_FM_SUPERVISOR_LIB_DIR=$(dirname "${BASH_SOURCE[0]}")
+fm_supervisor_publish_primary_pane() (  # <state-dir>
+  local pid
+  # shellcheck source=bin/fm-session-lock-lib.sh
+  . "$_FM_SUPERVISOR_LIB_DIR/fm-session-lock-lib.sh"
+  [ -f "$1/.lock" ] && [ ! -L "$1/.lock" ] || return 1
+  pid=$(cat "$1/.lock") || return 1
+  fm_session_lock_owned_by_self "$1" || return 1
+  _fm_supervisor_primary_pane_record publish "$1" "$pid"
+)
+
+fm_supervisor_read_primary_pane() {  # <state-dir> <holder-pid>
+  _fm_supervisor_primary_pane_record read "$1" "$2"
+}
+
+_fm_supervisor_primary_pane_record() {
+  python3 - "$@" <<'PYCODE'
+import json, os, re, secrets, stat, subprocess, sys
+
+action, state, pid = sys.argv[1:]
+note = ".primary-pane"
+tmux = {"TMUX", "TMUX_PANE"}
+herdr = {"HERDR_ENV", "HERDR_PANE_ID", "HERDR_SESSION", "HERDR_SOCKET_PATH"}
+
+def require(ok):
+    if not ok:
+        raise ValueError("invalid primary pane record")
+
+def absolute(path):
+    return path.startswith("/") and not path.startswith("//") and os.path.normpath(path) == path
+
+def owned_file(s, private):
+    return (stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and s.st_nlink == 1
+            and not s.st_mode & (0o077 if private else 0o022))
+
+def read_file(name, private=False):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(fd, encoding="utf-8") as f:
+        require(owned_file(os.fstat(f.fileno()), private))
+        data = f.read(8193)
+        require(len(data) <= 8192)
+        return data
+
+def identity():
+    os.kill(int(pid), 0)
+    if sys.platform.startswith("linux"):
+        with open("/proc/" + pid + "/stat") as f:
+            fields = f.read().rsplit(")", 1)[1].split()
+        require(fields[0] not in ("Z", "X"))
+        return "starttime=" + fields[19]
+    start = subprocess.check_output(["ps", "-p", pid, "-o", "lstart="],
+                                    env=dict(os.environ, LC_ALL="C", TZ="UTC0"),
+                                    text=True).strip()
+    require(bool(start) and "\n" not in start)
+    return "lstart=" + start
+
+def lock_matches():
+    require(read_file(".lock").rstrip("\n") == pid)
+
+def unique_object(pairs):
+    obj = {}
+    for key, value in pairs:
+        require(key not in obj)
+        obj[key] = value
+    return obj
+
+def validate_route(route):
+    require(isinstance(route, dict))
+    for value in route.values():
+        require(isinstance(value, str) and 0 < len(value) <= 1024 and value.isprintable())
+    if set(route) == tmux:
+        socket = route["TMUX"]
+        require(re.fullmatch(r"/[^,]+,[0-9]+,[0-9]+", socket))
+        require(absolute(socket.split(",")[0]) and re.fullmatch(r"%[0-9]+", route["TMUX_PANE"]))
+    else:
+        require(set(route) <= herdr and route.get("HERDR_ENV") == "1")
+        require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]*", route.get("HERDR_PANE_ID", "")))
+        require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", route.get("HERDR_SESSION", "default")))
+        require("HERDR_SOCKET_PATH" not in route or absolute(route["HERDR_SOCKET_PATH"]))
+
+def note_safe_if_present():
+    try:
+        require(owned_file(os.stat(note, dir_fd=directory, follow_symlinks=False), private=True))
+    except FileNotFoundError:
+        pass
+
+try:
+    require(absolute(state) and re.fullmatch(r"[1-9][0-9]{0,9}", pid))
+    directory = os.open(state, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    s = os.fstat(directory)
+    require(s.st_uid == os.getuid() and not s.st_mode & 0o022)
+    lock_matches()
+    start = identity()
+    if action == "publish":
+        keys = tmux if os.environ.get("TMUX_PANE") else herdr
+        route = {key: os.environ[key] for key in keys if os.environ.get(key)}
+        validate_route(route)
+        note_safe_if_present()
+        tmp = ".primary-pane-" + secrets.token_hex(8)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(dict(schema=1, pid=pid, start=start, route=route), f)
+                f.write("\n")
+            note_safe_if_present()
+            require(identity() == start)
+            lock_matches()
+            os.replace(tmp, note, src_dir_fd=directory, dst_dir_fd=directory)
+        finally:
+            try:
+                os.unlink(tmp, dir_fd=directory)
+            except FileNotFoundError:
+                pass
+    else:
+        require(action == "read")
+        record = json.loads(read_file(note, private=True), object_pairs_hook=unique_object)
+        require(isinstance(record, dict) and set(record) == {"schema", "pid", "start", "route"})
+        require(type(record["schema"]) is int and record["schema"] == 1)
+        require(record["pid"] == pid and record["start"] == start)
+        validate_route(record["route"])
+        require(identity() == start)
+        lock_matches()
+        print(start)
+        for key, value in sorted(record["route"].items()):
+            print(key + "=" + value)
+except (OSError, ValueError, OverflowError, IndexError, RecursionError, subprocess.SubprocessError):
+    sys.exit(1)
+PYCODE
+}

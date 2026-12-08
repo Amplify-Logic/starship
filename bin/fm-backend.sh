@@ -1657,11 +1657,16 @@ fm_backend_send_key() {  # <backend> <target> <key> [expected-label]
 # Echoes the backend's verdict; callers require exact empty for confirmed delivery.
 # A pane that already shows the recognised dialog is refused before any
 # adapter types, so that submit neither types the text nor sends Enter.
-fm_backend_send_text_submit() {  # <backend> <target> <text> <retries> <enter-sleep> <settle> [expected-label]
+# The optional before-type function, supported by tmux and Herdr, runs
+# after adapter preflight. A failure prevents every write.
+fm_backend_send_text_submit() {  # <backend> <target> <text> <retries> <enter-sleep> <settle> [expected-label] [before-type]
   local backend=$1 rc=0 target label dialog
   shift
   target=$1
   label=${6:-}
+  if [ -n "${7:-}" ]; then
+    case "$backend" in tmux|herdr) ;; *) return 1 ;; esac
+  fi
   fm_backend_source "$backend" || return 1
   # Every Enter loop below reads the dialog sink, so it must exist before
   # any adapter types: a sink that fails here leaves the composer untouched.

@@ -2719,6 +2719,76 @@ test_desk_voice_send_types_screenshots_into_the_primary_pane() {
   pass "fm-desk-voice send: screenshots, alone or with words, are typed into the primary's pane"
 }
 
+test_desk_voice_send_recovers_only_a_proven_missing_route() {
+  local backend home second dir record out case_name owner prewrite_reads text='Dictation for the open chat'
+  for backend in tmux herdr; do
+    home=$(desk_send_fixture "missing-route-$backend" "$backend" claude hidden) \
+      || fail "$backend: could not publish a route from a holder with hidden keys"
+    second=$(desk_send_fixture "next-owner-$backend" "$backend" claude hidden) \
+      || fail "$backend: could not start a second possible owner"
+    dir="$home/fixture"
+    [ "$backend" != tmux ] || : > "$dir/tmux-composer"
+    cp "$home/state/.primary-pane" "$dir/valid-note"
+    owner=$(cat "$dir/holder-pid")
+
+    # The same live holder and empty screen cannot accept a send without a note.
+    # After restoring the note, each refused send must leave exactly one copy.
+    for case_name in absent stale unsafe malformed wrong-ancestry draft recovered owner-change; do
+      printf '%s\n' "$owner" > "$home/state/.lock"
+      cp "$dir/valid-note" "$home/state/.primary-pane"
+      chmod 600 "$home/state/.primary-pane"
+      printf '%s\n' "$owner" > "$dir/shell-pid"
+      : > "$dir/draft"
+      : > "$dir/herdr.log"
+      : > "$dir/tmux.log"
+      case "$case_name" in
+        absent) rm "$home/state/.primary-pane" ;;
+        stale)
+          jq '.start = "lstart=stale"' "$dir/valid-note" > "$home/state/.primary-pane" ;;
+        unsafe) chmod 644 "$home/state/.primary-pane" ;;
+        malformed) printf '{"schema":1,"schema":1}\n' > "$home/state/.primary-pane" ;;
+        wrong-ancestry) cp "$second/fixture/holder-pid" "$dir/shell-pid" ;;
+        draft) printf 'Unsent draft' > "$dir/draft" ;;
+        owner-change)
+          cp "$second/fixture/holder-pid" "$dir/next-owner"
+          # Swap during the last read the successful send made before typing.
+          printf '%s\n' "$prewrite_reads" > "$dir/change-owner-after" ;;
+      esac
+      out=$(desk_send "$home" "$text") || fail "$backend/$case_name: send failed: $out"
+      if [ "$case_name" = recovered ]; then
+        case "$out" in sent:\ "$backend"\ *) ;; *) fail "$backend: expected one recovered send, got $out" ;; esac
+        assert_equals "$text" "$(cat "$dir/submitted")" "$backend: exactly one submission"
+        assert_equals 0 "$(inbox_count "$home")" "$backend: no duplicate mailbox copy"
+        prewrite_reads=$(awk -F '\\037' '
+          $2 == "pane" && $3 == "send-text" {print reads; exit}
+          $2 == "pane" && $3 == "read" {reads++}
+        ' "$dir/herdr.log")
+        [ "${prewrite_reads:-0}" -gt 1 ] || fail "$backend: no late pane read before typing"
+        rm "$dir/submitted"
+      else
+        case "$out" in mailbox:\ *) ;; *) fail "$backend/$case_name: expected mailbox, got $out" ;; esac
+        record=${out#mailbox: }
+        assert_equals "$text" "$(jq -r '.transcript' "$record")" "$backend/$case_name: intact transcript"
+        assert_equals 1 "$(inbox_count "$home")" "$backend/$case_name: one mailbox copy"
+        [ ! -s "$dir/submitted" ] && [ ! -s "$second/fixture/submitted" ] \
+          || fail "$backend/$case_name: neither pane may receive a submission"
+        ! grep -Eq 'send-text|send-keys|paste-buffer|load-buffer' "$dir/herdr.log" "$dir/tmux.log" \
+          || fail "$backend/$case_name: neither pane may receive text or keys"
+        if [ "$case_name" = draft ]; then
+          assert_equals 'Unsent draft' "$(cat "$dir/draft")" "$backend: draft must stay untouched"
+        elif [ "$case_name" = owner-change ]; then
+          assert_equals "$(cat "$second/fixture/holder-pid")" "$(cat "$home/state/.lock")" \
+            "$backend: the lock must change during the pane read"
+        fi
+        rm "$record"
+      fi
+    done
+    desk_send_done "$home"
+    desk_send_done "$second"
+  done
+  pass "fm-desk-voice send: a missing route uses only a valid owner note and an empty chat"
+}
+
 test_desk_voice_send_screenshots_fall_back_to_the_mailbox() {
   local home out shot path drained
   home=$(desk_send_fixture send-shots-refused) || { desk_send_skip send-shots-refused; return 0; }
@@ -3409,6 +3479,7 @@ test_ring_and_send_share_one_writer_lock
 test_desk_voice_stop_presses_esc_into_the_primary_pane
 test_inbox_ring_respects_contract_only_away_posture
 test_desk_voice_send_types_screenshots_into_the_primary_pane
+test_desk_voice_send_recovers_only_a_proven_missing_route
 test_desk_voice_send_screenshots_fall_back_to_the_mailbox
 test_desk_voice_send_screenshots_alone_never_go_past_a_draft
 test_desk_voice_dictation_sends_when_the_chat_is_in_front

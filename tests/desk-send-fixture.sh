@@ -38,8 +38,19 @@
 # typed line feed is a new line in the box. Enter expands a placeholder back
 # into its text.
 
-desk_send_fixture() {  # <name> [tmux|herdr] [harness] -> home; starts the stand-in primary
-  local name=$1 backend=${2:-herdr} harness=${3:-claude} home dir fb pid envs marker
+desk_fixture_pane_env() {  # <tmux|herdr> <fixture-dir>; sets caller's pane_env
+  local dir=$2
+  if [ "$1" = tmux ]; then
+    pane_env=(TMUX="$dir/tmux.sock,1,0" TMUX_PANE=%9)
+  else
+    pane_env=(HERDR_ENV=1 HERDR_PANE_ID=w7:p3 HERDR_SESSION=fm-desk-send-test
+      HERDR_SOCKET_PATH="$dir/herdr.sock")
+  fi
+}
+
+desk_send_fixture() {  # <name> [tmux|herdr] [harness] [hidden] -> home
+  local name=$1 backend=${2:-herdr} harness=${3:-claude} hidden=${4:-}
+  local home dir fb pid envs marker
   local -a pane_env
   home=$(new_home "$name")
   dir="$home/fixture"
@@ -75,6 +86,15 @@ case "${1:-} ${2:-}" in
     printf '{"result":{"type":"pane_process_info","process_info":{"pane_id":"%s","shell_pid":%s,"foreground_processes":[]}}}\n' \
       "$4" "$(cat "$dir/shell-pid")" ;;
   "pane read")
+    if [ -e "$dir/change-owner-after" ]; then
+      left=$(cat "$dir/change-owner-after")
+      if [ "$left" = 1 ]; then
+        mv "$dir/next-owner" "$dir/../state/.lock"
+        rm "$dir/change-owner-after"
+      else
+        printf '%s\n' "$((left - 1))" > "$dir/change-owner-after"
+      fi
+    fi
     if [ -e "$dir/queued" ]; then
       left=$(( $(cat "$dir/queued-reads") - 1 ))
       if [ "$left" -le 0 ]; then draw_queued; else printf '%s' "$left" > "$dir/queued-reads"; fi
@@ -270,14 +290,8 @@ SH
   chmod +x "$fb/herdr" "$fb/tmux" "$fb/osascript"
   : > "$dir/herdr.log"
   : > "$dir/tmux.log"
-  if [ "$backend" = tmux ]; then
-    pane_env=(TMUX="$dir/tmux.sock,1,0" TMUX_PANE=%9)
-    marker=TMUX_PANE=%9
-  else
-    pane_env=(HERDR_ENV=1 HERDR_PANE_ID=w7:p3 HERDR_SESSION=fm-desk-send-test
-      HERDR_SOCKET_PATH="$dir/herdr.sock")
-    marker=HERDR_PANE_ID=w7:p3
-  fi
+  desk_fixture_pane_env "$backend" "$dir"
+  if [ "$backend" = tmux ]; then marker=TMUX_PANE=%9; else marker=HERDR_PANE_ID=w7:p3; fi
   # The stand-in primary runs for no home unless DESK_FIXTURE_HOME_ENV names
   # one: "self" for this fixture's own home, or any other path.
   case "${DESK_FIXTURE_HOME_ENV:-}" in
@@ -285,10 +299,31 @@ SH
     self) pane_env+=(FM_HOME="$home") ;;
     *) pane_env+=(FM_HOME="$DESK_FIXTURE_HOME_ENV") ;;
   esac
+  if [ "$hidden" = hidden ]; then
+    # The process environment has no route keys. A child in the same session
+    # publishes them through the real publisher, as the startup hook does.
+    printf '%s\n' "${pane_env[@]}" > "$dir/pane-env"
+    cat > "$dir/$harness/holder.py" <<'PY'
+import os, pathlib, subprocess, sys, time
+directory, library = map(pathlib.Path, sys.argv[1:])
+state = directory.parent / "state"
+(state / ".lock").write_text(str(os.getpid()) + "\n")
+env = dict(os.environ)
+env.update(line.split("=", 1) for line in (directory / "pane-env").read_text().splitlines())
+subprocess.run(["bash", "-c", '. "$1"; fm_supervisor_publish_primary_pane "$2"',
+                "_", str(library), str(state)], env=env, check=True)
+(directory / "published").touch()
+time.sleep(60)
+PY
+    set -- python3 "$dir/$harness/holder.py" "$dir" "$ROOT/bin/fm-supervisor-target-lib.sh"
+    pane_env=()
+    if [ "${DESK_FIXTURE_HOME_ENV:-}" = self ]; then pane_env=(FM_HOME="$home"); fi
+  fi
   # The stand-in server is the stand-in primary's parent, as a multiplexer
   # server is the parent of the pane that hosts a real primary.
   # shellcheck disable=SC2016  # expanded by the inner shell
-  env -u FM_HOME "${pane_env[@]}" bash -c \
+  env -u FM_HOME -u TMUX -u TMUX_PANE -u HERDR_ENV -u HERDR_PANE_ID \
+    -u HERDR_SESSION -u HERDR_SOCKET_PATH ${pane_env[@]+"${pane_env[@]}"} bash -c \
     'out=$1; shift; "$@" >/dev/null 2>&1 & printf "%s\n" "$!" > "$out.tmp"; mv "$out.tmp" "$out"; wait' \
     _ "$dir/holder-pid" "$@" >/dev/null 2>&1 &
   printf '%s\n' "$!" > "$dir/server-pid"
@@ -297,7 +332,9 @@ SH
     sleep 0.1
   done
   pid=$(cat "$dir/holder-pid" 2>/dev/null) || return 1
-  printf '%s\n' "$pid" > "$home/state/.lock"
+  if [ "$hidden" != hidden ]; then
+    printf '%s\n' "$pid" > "$home/state/.lock"
+  fi
   # The pane's root process is the stand-in itself unless a case says otherwise.
   printf '%s\n' "$pid" > "$dir/shell-pid"
   : > "$dir/draft"
@@ -307,13 +344,24 @@ SH
     else
       envs=$(ps -E -ww -o command= -p "$pid" 2>/dev/null | tr ' ' '\n')
     fi
-    case "$envs" in *"$marker"*) break ;; esac
+    if [ "$hidden" = hidden ]; then
+      [ ! -e "$dir/published" ] || break
+    else
+      case "$envs" in *"$marker"*) break ;; esac
+    fi
     sleep 0.1
   done
-  case "$envs" in
-    *"$marker"*) ;;
-    *) kill "$pid" 2>/dev/null; return 1 ;;
-  esac
+  if [ "$hidden" = hidden ]; then
+    if [ ! -e "$dir/published" ] || grep -Eq '^(TMUX|TMUX_PANE|HERDR_ENV|HERDR_SESSION|HERDR_PANE_ID|HERDR_SOCKET_PATH)=' <<<"$envs"; then
+      kill "$pid" 2>/dev/null || true
+      return 1
+    fi
+  else
+    case "$envs" in
+      *"$marker"*) ;;
+      *) kill "$pid" 2>/dev/null; return 1 ;;
+    esac
+  fi
   printf '%s\n' "$home"
 }
 
