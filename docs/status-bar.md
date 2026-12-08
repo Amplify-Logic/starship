@@ -15,6 +15,13 @@ The separator is one space, a dim `│`, and one space.
 Renderers keep the order and meanings fixed instead of substituting tool-specific footer fields.
 Width-constrained surfaces clip or truncate the canonical line without wrapping or changing native interaction controls.
 
+Set `FM_STATUS_BAR_HERDR_SOUND=1` to show the Herdr sound setting beside AFK.
+The field is off by default and appears only for Herdr when its configuration file is readable.
+It shows 🔔 for enabled sound and dim 🔕 for disabled sound.
+It reads `[ui.sound] enabled` from `${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml` on each render.
+A missing section, missing key, or invalid value defaults to enabled.
+The field reports configuration only, not whether sound plays or whether an agent overrides the setting.
+
 | Field | Meaning | Placeholder |
 | --- | --- | --- |
 | `⚓ model·effort` | The active model and reasoning or thinking effort reported by the orchestrator. | `--` for either unavailable value. |
