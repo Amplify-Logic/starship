@@ -391,8 +391,15 @@ X=$'\033[0m'
 
 # shellcheck source=bin/fm-fleet-status-lib.sh
 . "$FM_ROOT/bin/fm-fleet-status-lib.sh"
-# shellcheck source=bin/fm-backend.sh
-. "$FM_ROOT/bin/fm-backend.sh"
+
+HERDR_SOUND_BACKEND=
+if [ "${FM_STATUS_BAR_HERDR_SOUND:-0}" = 1 ]; then
+  if [ -n "$FOLLOW_PANE" ]; then
+    HERDR_SOUND_BACKEND=$FOLLOW_BACKEND
+  elif _fm_fleet_backend_ready; then
+    HERDR_SOUND_BACKEND=$(fm_backend_name 2>/dev/null)
+  fi
+fi
 
 # save_metrics: the primary's own figures for --replay, best effort, so a
 # state directory that cannot be written never costs the render.
@@ -524,14 +531,8 @@ cost_words() {
 
 # Read only local configuration, never the Herdr server.
 herdr_sound_field() {
-  local backend config enabled
-  [ "${FM_STATUS_BAR_HERDR_SOUND:-0}" = 1 ] || return 0
-  if [ -n "$FOLLOW_PANE" ]; then
-    backend=$FOLLOW_BACKEND
-  else
-    backend=$(fm_backend_name 2>/dev/null)
-  fi
-  [ "$backend" = herdr ] || return 0
+  local config enabled
+  [ "$HERDR_SOUND_BACKEND" = herdr ] || return 0
   config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}
   [ -f "$config" ] && [ -r "$config" ] || return 0
   enabled=$(awk '
