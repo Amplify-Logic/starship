@@ -265,7 +265,7 @@ test_contract_order_and_fleet_projection() {
   : > "$HOME_FIX/state/.afk"
 
   out=$(render Opus high 42 73 1.235 | strip_ansi)
-  [ "$out" = "⚓ Opus·high │ 🧠42% ⚡73% │ 2 busy, 1 waiting, 1 ready to merge, 1 needs a look │ 👁 watching │ \$1.24 │ 💤AFK" ] \
+  [ "$out" = "⚓ Opus·high │ 🧠42% ⚡️73% │ 2 busy, 1 waiting, 1 ready to merge, 1 needs a look │ 👁 watching │ \$1.24 │ 💤AFK" ] \
     || fail "canonical fields, order, fleet counts, or formatting drifted: $out"
   pass "status bar: canonical field order and fleet projection are stable"
 }
@@ -482,21 +482,21 @@ test_threshold_colors_and_placeholders() {
   # yellow at 71-85% (was under 30% remaining), red at 86%+ (was under 15%).
   out=$(render Opus high 70 69 0)
   assert_contains "$out" $'\033[92m🧠70%' "70% context used is not bright green"
-  assert_contains "$out" $'\033[92m⚡69%' "69% quota used is not bright green"
+  assert_contains "$out" $'\033[92m⚡️69%' "69% quota used is not bright green"
 
   out=$(render Opus high 71 70 0)
   assert_contains "$out" $'\033[93m🧠71%' "71% context used is not bright yellow"
-  assert_contains "$out" $'\033[93m⚡70%' "70% quota used is not bright yellow"
+  assert_contains "$out" $'\033[93m⚡️70%' "70% quota used is not bright yellow"
 
   out=$(render Opus high 85 70 0)
   assert_contains "$out" $'\033[93m🧠85%' "85% context used is not bright yellow"
 
   out=$(render Opus high 86 90 0)
   assert_contains "$out" $'\033[91m🧠86%' "86% context used is not bright red"
-  assert_contains "$out" $'\033[91m⚡90%' "90% quota used is not bright red"
+  assert_contains "$out" $'\033[91m⚡️90%' "90% quota used is not bright red"
 
   out=$(render Opus high -- -- -- | strip_ansi)
-  assert_contains "$out" '🧠-- ⚡--' "unavailable provider metrics do not use canonical placeholders"
+  assert_contains "$out" '🧠-- ⚡️--' "unavailable provider metrics do not use canonical placeholders"
   assert_contains "$out" '$--' "unavailable session cost does not use the canonical placeholder"
   pass "status bar: threshold colors and unavailable-metric placeholders are canonical"
 }
@@ -572,7 +572,7 @@ test_claude_payload_adapter_and_primary_guard() {
     FM_STATUS_BAR_NOW=1000 \
     "$ROOT/bin/fm-status-bar.sh" --adapter claude | strip_ansi)
   assert_contains "$out" '⚓ Claude Fable·high' "Claude adapter did not normalize model and effort"
-  assert_contains "$out" '🧠35% ⚡12%' "Claude adapter did not prefer context used over remaining"
+  assert_contains "$out" '🧠35% ⚡️12%' "Claude adapter did not prefer context used over remaining"
   assert_contains "$out" "\$2.35" "Claude adapter did not normalize session cost"
 
   input='{"model":{"display_name":"Claude Fable"},"effort":{"level":"high"},"context_window":{"remaining_percentage":64.8}}'
@@ -612,14 +612,14 @@ test_replay_draws_the_last_rendered_figures_again() {
   rm -f "$HOME_FIX/state/.primary-status-metrics"
   out=$(PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" FM_PRIMARY_HARNESS='' FM_ACCOUNT_NAME=Team \
     FM_STATUS_BAR_NOW=1000 "$ROOT/bin/fm-status-bar.sh" --replay </dev/null | strip_ansi)
-  assert_contains "$out" '⚓ --·-- │ 🧠-- ⚡--' "replay before any render shows placeholders"
+  assert_contains "$out" '⚓ --·-- │ 🧠-- ⚡️--' "replay before any render shows placeholders"
   assert_not_contains "$out" "[Team]" "replay guesses no account role from its own environment"
   input='{"model":{"display_name":"Claude Fable"},"effort":{"level":"high"},"context_window":{"used_percentage":35.2},"rate_limits":{"five_hour":{"used_percentage":12.9}},"cost":{"total_cost_usd":2.345}}'
   printf '%s' "$input" | PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" FM_PRIMARY_HARNESS=claude \
     FM_STATUS_BAR_NOW=1000 "$ROOT/bin/fm-status-bar.sh" --adapter claude >/dev/null
   out=$(PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" FM_PRIMARY_HARNESS='' \
     FM_STATUS_BAR_NOW=1000 "$ROOT/bin/fm-status-bar.sh" --replay </dev/null | strip_ansi)
-  assert_contains "$out" '⚓ Claude Fable·high │ 🧠35% ⚡12% │' "replay keeps the saved model, effort, context and quota"
+  assert_contains "$out" '⚓ Claude Fable·high │ 🧠35% ⚡️12% │' "replay keeps the saved model, effort, context and quota"
   assert_contains "$out" "\$2.35 │ 💤" "replay keeps the saved cost"
   : > "$HOME_FIX/state/.afk"
   out=$(PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" FM_STATUS_BAR_NOW=1000 \
@@ -629,12 +629,12 @@ test_replay_draws_the_last_rendered_figures_again() {
   render Opus xhigh 50 20 1.5 >/dev/null
   out=$(PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" FM_STATUS_BAR_NOW=1000 \
     "$ROOT/bin/fm-status-bar.sh" --replay </dev/null | strip_ansi)
-  assert_contains "$out" '⚓ Opus·xhigh │ 🧠50% ⚡20% │' "replay follows the latest render"
+  assert_contains "$out" '⚓ Opus·xhigh │ 🧠50% ⚡️20% │' "replay follows the latest render"
   : > "$HOME_FIX/state/.afk"
   out=$(PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" FM_STATUS_BAR_NOW=1000 \
     "$ROOT/bin/fm-status-bar.sh" --replay --own </dev/null | strip_ansi)
   rm -f "$HOME_FIX/state/.afk"
-  [ "$out" = "⚓ Opus·xhigh │ 🧠50% ⚡20% │ \$1.50" ] \
+  [ "$out" = "⚓ Opus·xhigh │ 🧠50% ⚡️20% │ \$1.50" ] \
     || fail "replay --own should print only model and effort, usage and cost, got '$out'"
   rm -f "$HOME_FIX/state/.primary-status-metrics"
   pass "status bar: replay draws the last rendered figures again with fresh fleet fields, or only its own with --own"
@@ -683,7 +683,7 @@ test_cursor_payload_adapter_and_primary_guard() {
   assert_contains "$out" '🧠42%' "Cursor adapter did not read context used"
   # Cursor's statusLine payload carries no quota and no cost, so both must stay
   # visibly unknown rather than being invented or silently zeroed.
-  assert_contains "$out" '⚡--' "Cursor adapter fabricated a provider quota it cannot observe"
+  assert_contains "$out" '⚡️--' "Cursor adapter fabricated a provider quota it cannot observe"
   assert_contains "$out" '$--' "Cursor adapter fabricated a session cost it cannot observe"
 
   out=$(printf '%s' "$input" | \
@@ -1539,7 +1539,7 @@ SH
   [ "$elapsed" -lt 3 ] \
     || fail "a provider cache miss stalled the refresh for ${elapsed}s instead of deferring the read"
   assert_contains "$out" '🧠20%' "a provider cache miss cost the row its context figure"
-  assert_contains "$out" '⚡--' "a provider cache miss did not render the unavailable placeholder"
+  assert_contains "$out" '⚡️--' "a provider cache miss did not render the unavailable placeholder"
   rm -f "$FAKEBIN/tmux"
   pass "status bar: a Codex provider cache miss renders a complete row instead of waiting on the read"
 }
@@ -1552,14 +1552,14 @@ test_quota_window_renders_only_where_a_window_is_known() {
   local count_file="$TMP_ROOT/codex-row-count"
 
   out=$(render Opus high 40 55 | strip_ansi)
-  assert_contains "$out" '⚡55%' "the Pi row lost its quota percentage"
-  assert_not_contains "$out" '⚡55%wk' "a window label was invented for an adapter with no window"
+  assert_contains "$out" '⚡️55%' "the Pi row lost its quota percentage"
+  assert_not_contains "$out" '⚡️55%wk' "a window label was invented for an adapter with no window"
 
   out=$(printf '%s' '{"model":{"display_name":"Claude"},"context_window":{"used_percentage":10},"rate_limits":{"five_hour":{"used_percentage":22}}}' |
     PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" FM_PRIMARY_HARNESS=claude \
       FM_STATUS_BAR_NOW=1000 "$ROOT/bin/fm-status-bar.sh" --adapter claude | strip_ansi)
-  assert_contains "$out" '⚡22%' "the Claude quota field changed shape"
-  assert_not_contains "$out" '⚡22%5h' "a window label was appended to the Claude contract"
+  assert_contains "$out" '⚡️22%' "the Claude quota field changed shape"
+  assert_not_contains "$out" '⚡️22%5h' "a window label was appended to the Claude contract"
 
   # The Codex companion's own row, end to end through the renderer, from a
   # fixture rollout and a fixture provider report. The tied label has to
@@ -1581,8 +1581,8 @@ test_quota_window_renders_only_where_a_window_is_known() {
     "$ROOT/bin/fm-status-bar.sh" \
       --adapter codex --model gpt-6-astra --effort high --follow-pane %42 | strip_ansi)
   assert_contains "$out" '🧠20%' "the Codex companion did not render its session's context"
-  assert_contains "$out" '⚡54%24h/wk' "the tied window label did not reach the Codex row"
-  assert_not_contains "$out" '⚡0%' "the rollout's foreign rate-limit block reached the row"
+  assert_contains "$out" '⚡️54%24h/wk' "the tied window label did not reach the Codex row"
+  assert_not_contains "$out" '⚡️0%' "the rollout's foreign rate-limit block reached the row"
   rm -f "$FAKEBIN/tmux"
   pass "status bar: the quota window is rendered only by adapters that actually know one"
 }

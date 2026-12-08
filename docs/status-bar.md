@@ -8,7 +8,7 @@ This file is the single owner of the Firstmate primary status-bar contract.
 After ANSI styling is removed, every renderer uses this field order:
 
 ```text
-⚓ <model>·<effort> [<account-role>] │ 🧠<context-used> ⚡<provider-quota-used> │ <workers> │ 👁 <supervision> │ $<session-cost> │ 💤<afk>
+⚓ <model>·<effort> [<account-role>] │ 🧠<context-used> ⚡️<provider-quota-used> │ <workers> │ 👁 <supervision> │ $<session-cost> │ 💤<afk>
 ```
 
 The separator is one space, a dim `│`, and one space.
@@ -20,7 +20,7 @@ Width-constrained surfaces clip or truncate the canonical line without wrapping 
 | `⚓ model·effort` | The active model and reasoning or thinking effort reported by the orchestrator. | `--` for either unavailable value. |
 | `[account-role]` | A compact role word for the vendor account this primary is running on, attached to the model identity rather than forming its own group. | Omitted entirely when the account is unknown. |
 | `🧠 context` | The integer percentage of the model context window already used. | `--` when the orchestrator does not expose current context use. |
-| `⚡ quota` | The integer percentage of the provider's binding quota window already used, immediately followed by a dim token naming the window or windows that bind it when the adapter knows them. | `--` when the provider or orchestrator does not expose quota, or exposes a figure whose windows cannot all be named. |
+| `⚡️ quota` | The integer percentage of the provider's binding quota window already used, immediately followed by a dim token naming the window or windows that bind it when the adapter knows them. | `--` when the provider or orchestrator does not expose quota, or exposes a figure whose windows cannot all be named. |
 | `workers` | Plain-word counts, in this order and each shown only when nonzero, joined by commas: `N busy`, `N waiting`, `N decisions for you` (`1 decision for you`), `N ready to merge`, `N needs a look` (`N need a look` when more than one), `N failed`, and `N stopped`, as in `1 busy, 1 ready to merge`. | Dim `workers unknown` only while no good fleet reading exists; a last good reading that is no longer current keeps its words, followed by a dim age such as `(10m ago)`; dim `N tasks, state unknown` (`1 task, state unknown`) when the reading is known, every count is zero, and task records still exist; dim `no workers` only when the reading is known, every count is zero, and no task record exists. |
 | `👁 supervision` | `watching` while `state/.last-watcher-beat` is under 180 seconds old. | Bright-red `not watching` when the beacon is missing, unreadable, or 180 seconds old or more; dim `idle` instead while the home holds no task or second-mate record and no registered check. |
 | `$ cost` | Cumulative cost in US dollars for the current orchestrator session, rounded to two decimals. | `$--` when the orchestrator does not expose cost. |
@@ -172,7 +172,7 @@ This supersedes the earlier record that Cursor had no third-party status surface
 `bin/fm-status-bar.sh --adapter cursor` consumes `model.display_name` (falling back to `model.id`),
 `model.param_summary` as effort, and `context_window.used_percentage` with the same
 `remaining_percentage` fallback the Claude adapter uses.
-The payload carries no provider quota and no session cost, so `⚡` and `$` stay `--` rather than being
+The payload carries no provider quota and no session cost, so `⚡️` and `$` stay `--` rather than being
 derived from anything else.
 
 Scope matters here: Cursor validates `statusLine` only in the user-level `cli-config.json`.
