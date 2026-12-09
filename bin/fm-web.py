@@ -4440,12 +4440,12 @@ VIEW_JS = r"""
   }
   /* The box's words with every placeholder still in them made whole again. */
   function expandPastes(value, pastes) {
-    var out = String(value || '');
-    Object.keys(pastes || {}).forEach(function (n) {
-      var p = pastes[n];
-      if (p && out.indexOf(p.label) !== -1) out = out.split(p.label).join(p.text);
-    });
-    return out;
+    var out = String(value || ''), byLabel = {};
+    Object.keys(pastes || {}).forEach(function (n) { if (pastes[n]) byLabel[pastes[n].label] = pastes[n].text; });
+    var labels = Object.keys(byLabel);
+    if (!labels.length) return out;
+    var re = new RegExp(labels.map(function (l) { return l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|'), 'g');
+    return out.replace(re, function (m) { return byLabel[m]; });
   }
   /* A placeholder goes whole, as Claude Code's does: Backspace just after one,
      or Delete just before one, takes it all out. Null when the caret touches none. */
@@ -4459,15 +4459,7 @@ VIEW_JS = r"""
     }
     return null;
   }
-  /* Plain words for a message too long to send, or null when it fits. */
-  function tooLong(text, max) {
-    var size = Array.from(String(text || '')).length;
-    if (!max || size <= max) return null;
-    return 'Not sent: this message is ' + size.toLocaleString('en') + ' characters, and the most one message can hold is ' +
-      max.toLocaleString('en') + '. Shorten it, or save it as a file and send its path.';
-  }
-
-  var api = { pasteFolds: pasteFolds, pasteLabel: pasteLabel, expandPastes: expandPastes, dropPaste: dropPaste, tooLong: tooLong,
+  var api = { pasteFolds: pasteFolds, pasteLabel: pasteLabel, expandPastes: expandPastes, dropPaste: dropPaste,
               stepWords: stepWords, foldChat: foldChat, quietLabel: quietLabel, msgTime: msgTime, nowWords: nowWords, promptWords: promptWords, took: took, linkLabel: linkLabel,
               waitingWords: waitingWords, WAIT_LONG_MS: WAIT_LONG_MS,
               linkParts: linkParts, plainText: plainText, KEYS: KEYS, keyStrip: keyStrip,
@@ -4792,8 +4784,6 @@ function drawThumbs(){
 async function send(){
   const text=V.expandPastes(input.value,pastes).trim();
   if(sending||(!text&&!images.length))return;
-  const big=V.tooLong(text,Number(document.body.dataset[talkTo?'mateTextMax':'textMax']));
-  if(big){result.className='failed';result.textContent=big;return;}
   sending=true;sendBtn.disabled=true;result.className='';result.textContent='Sending…';
   try{
     const r=await fetch('/api/send',{method:'POST',credentials:'same-origin',
@@ -5703,7 +5693,7 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
                    'title="What changed this week">This week</a>\n') if weekly else ""
     return head_html(nonce, "Starship") + f"""<script nonce="{nonce}" src="/view.js"></script><script nonce="{nonce}" src="/front.js"></script>
 </head>
-<body data-csrf="{html.escape(csrf, quote=True)}" data-build="{html.escape(BUILD, quote=True)}" data-front-beat="{FRONT_BEAT_SECONDS}" data-text-max="{SEND_TEXT_MAX}" data-mate-text-max="{DIRECT_TEXT_MAX}">{ship_symbol()}
+<body data-csrf="{html.escape(csrf, quote=True)}" data-build="{html.escape(BUILD, quote=True)}" data-front-beat="{FRONT_BEAT_SECONDS}">{ship_symbol()}
 <div class="app">
 <header class="top" id="top">
 <div class="brand"><span>Starship</span></div>

@@ -1670,7 +1670,7 @@ test_the_owners_line_breaks_show_and_the_paste_wrapper_does_not() {
 
 # A long paste stays tidy, as Claude Code keeps it: in the message box it folds
 # into one "[Pasted text #N +M lines]" placeholder that goes whole and is made
-# whole again on sending, and a message too long to send says so plainly.
+# whole again on sending.
 test_a_long_paste_folds_in_the_box() {
   command -v node >/dev/null 2>&1 || { echo "skip: node not found"; return 0; }
   local home out
@@ -1694,8 +1694,9 @@ const at = ('see ' + pastes[1].label).length;
 out.push('backspace: ' + JSON.stringify(V.dropPaste(box, at, pastes, true).value.slice(0, 9)) + ' caret ' + V.dropPaste(box, at, pastes, true).caret);
 out.push('delete: ' + JSON.stringify(V.dropPaste(box, 4, pastes, false).value.slice(0, 9)));
 out.push('elsewhere: ' + V.dropPaste(box, 2, pastes, true) + ' ' + V.dropPaste(box, at, pastes, false));
-out.push('fits: ' + V.tooLong('x'.repeat(200000), 200000));
-out.push('too long: ' + V.tooLong('x'.repeat(200001), 200000));
+const logPaste = 'an old session said [Pasted text #2] here';
+const nested = { 1: { label: '[Pasted text #1]', text: logPaste }, 2: { label: '[Pasted text #2]', text: 'second' } };
+out.push('nested: ' + V.expandPastes('[Pasted text #1] then [Pasted text #2]', nested));
 console.log(out.join('\n'));
 JS
 ) || fail "the paste rules did not run: $out"
@@ -1706,12 +1707,9 @@ JS
   assert_contains "$out" 'backspace: "see  and " caret 4' "Backspace just after a placeholder takes it all"
   assert_contains "$out" 'delete: "see  and "' "Delete just before a placeholder takes it all"
   assert_contains "$out" "elsewhere: null null" "keys away from a placeholder do as they always do"
-  assert_contains "$out" "fits: null" "a message at the limit is sent"
-  assert_contains "$out" "too long: Not sent: this message is 200,001 characters, and the most one message can hold is 200,000." \
-    "a message past the limit says so in plain words"
-  assert_contains "$(curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/")" \
-    'data-text-max="200000" data-mate-text-max="8000"' "the page knows the limits the server keeps"
-  pass "a long paste folds in the message box, and a message too long says so"
+  assert_contains "$out" "nested: an old session said [Pasted text #2] here then second" \
+    "a paste whose text holds another placeholder's label is sent as pasted"
+  pass "a long paste folds in the message box and is sent whole"
 }
 
 # Opening the address without signing in shows what this is and how to get in;
