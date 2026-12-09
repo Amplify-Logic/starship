@@ -50,9 +50,7 @@ primary's own chat only when that is safe and otherwise uses the durable
 mailbox. The words go on standard input, never as one argument, so a long
 paste is not refused by the 128 KiB single-argument limit on Linux. In the
 message box a long paste folds into one "[Pasted text #N +M lines]"
-placeholder that the send makes whole again (VIEW_JS pasteFolds), and in the
-chat a folded paste among the owner's words, or a long message, stays folded
-(render_owner_words, USER_LONG_CHARS).
+placeholder that the send makes whole again (VIEW_JS pasteFolds).
 
 A local second mate with the direct line on (docs/direct-line.md) is a second
 chat on the page: every conversation reading carries `mates`, each one that
@@ -184,9 +182,6 @@ SUMMARY_MAX = 140
 SEND_BODY_MAX = 24 * 1024 * 1024
 SEND_IMAGES_MAX = 8
 SEND_TEXT_MAX = 200000
-# An owner's message longer than this shows folded in the chat, with Show all.
-USER_LONG_CHARS = 1200
-USER_LONG_LINES = 12
 SEND_TIMEOUT_SECONDS = 90
 STOP_TIMEOUT_SECONDS = 20
 # How long a Stop waits for the conversation to show the turn ended.
@@ -998,43 +993,6 @@ def _unpasted(text: str) -> str:
     return PASTED_CONTENT_RE.sub(lambda m: m.group(1), text)
 
 
-def _lines_label(text: str) -> str:
-    count = text.count("\n") + 1
-    return f"Pasted text, {count:,} line" + ("" if count == 1 else "s")
-
-
-def render_owner_words(text: str, item_id: str) -> Tuple[str, str]:
-    """An owner's message as HTML, and the words it shows unfolded.
-
-    A paste Claude Code folded (between <pasted_content> tags) among the
-    owner's own words stays folded, as one "Pasted text, N lines" line that
-    opens on the text, as Claude Code shows it. A message that is one paste
-    and nothing else, as a long send from this page reaches the chat, is shown
-    as its words; the page then folds it by its length (USER_LONG_CHARS)."""
-    outside = PASTED_CONTENT_RE.sub("", text)
-    if not outside.strip():
-        words = _unpasted(text).strip()
-        return (render_markdown(words) if words else ""), words
-    parts: List[str] = []
-    shown: List[str] = []
-    at = 0
-    for index, match in enumerate(PASTED_CONTENT_RE.finditer(text)):
-        before = text[at:match.start()].strip()
-        if before:
-            parts.append(render_markdown(before))
-            shown.append(before)
-        pasted = match.group(1)
-        parts.append(f'<details class="paste" data-id="{html.escape(item_id, quote=True)}:paste{index}">'
-                     f"<summary>{html.escape(_lines_label(pasted))}</summary>"
-                     f'<div class="pasted">{render_markdown(pasted)}</div></details>')
-        at = match.end()
-    after = text[at:].strip()
-    if after:
-        parts.append(render_markdown(after))
-        shown.append(after)
-    return "".join(parts), "\n".join(shown)
-
-
 def _words(text: str) -> str:
     return " ".join(_unpasted(text).split())
 
@@ -1162,9 +1120,9 @@ class Conversation:
         return waiting
 
     def _render_user(self, item: Dict[str, Any], blobs: Optional[List[Tuple[str, str]]] = None) -> None:
-        text, paths = owner_pictures(FRONT_LINE_RE.sub("", item.pop("_text"), count=1), self.shots)
-        item["html"], shown = render_owner_words(text, item["id"])
-        item["long"] = len(shown) > USER_LONG_CHARS or shown.count("\n") >= USER_LONG_LINES
+        text = _unpasted(item.pop("_text")).strip()
+        text, paths = owner_pictures(FRONT_LINE_RE.sub("", text, count=1), self.shots)
+        item["html"] = render_markdown(text) if text.strip() else ""
         for index, (media, data) in enumerate(blobs or []):
             pid = picture_id(f"{item['id']}:{index}")
             self.pictures[pid] = ("data", media, data)
@@ -3493,14 +3451,6 @@ kbd,.kh{font:600 .68rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.1
 .bubble table{border-collapse:collapse;margin:.4em 0;font-size:.9em}
 .bubble th,.bubble td{border:1px solid var(--line);padding:.2rem .5rem;text-align:left;vertical-align:top}
 .chip{display:inline-block;font-size:.78rem;color:var(--ink-2);margin-top:.25rem}
-.bubble details.paste{margin:.2rem 0}
-.bubble details.paste summary{cursor:pointer;list-style:none;color:var(--ink-2);font-size:.86rem}
-.bubble details.paste summary::-webkit-details-marker{display:none}
-.bubble details.paste summary::before{content:"\25B8";display:inline-block;width:1em;transition:transform .15s}
-.bubble details.paste[open] summary::before{transform:rotate(90deg)}
-.bubble .pasted{max-height:24rem;overflow:auto;margin-top:.25rem;padding-left:.6rem;border-left:2px solid var(--line)}
-.bubble.clamped .words{max-height:10.5em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 65%,transparent);mask-image:linear-gradient(#000 65%,transparent)}
-.bubble .more{display:block;border:none;background:none;padding:0;margin-top:.2rem;font:inherit;font-size:.8rem;color:var(--ink-2);text-decoration:underline dotted;cursor:pointer}
 .pics{display:flex;gap:.375rem;flex-wrap:wrap;justify-content:flex-end}
 .bubble>.pics:not(:first-child){margin-top:.375rem}
 .pics a{display:block;line-height:0}
@@ -4592,8 +4542,6 @@ const log=$('log'),wrap=$('items'),input=$('input'),sendBtn=$('send'),thumbs=$('
 let version='',images=[],sending=false;
 /* Long pastes folded in the message box, by number: {label, text} (V.pasteFolds). */
 let pastes={},pasteSeq=0;
-/* Long messages in the chat the owner opened with Show all. */
-const unclamped=new Set();
 /* Claude's suggested next prompt, shown in the empty message box; Tab takes it. */
 const PLACEHOLDER=input.placeholder;let suggestion='';
 /* The live line: the last items, the turn's start, and when this page first saw it working. */
@@ -4669,14 +4617,7 @@ function render(items){
     if(item.kind==='user'||item.kind==='assistant'){
       const msg=el('div','msg '+item.kind);msg.dataset.id=item.id;const b=el('div','bubble');
       if(item.kind==='assistant'){const av=el('div','av');av.appendChild(ship());msg.appendChild(av);}
-      if(item.kind==='user'&&item.long){
-        const body=el('div','words');body.innerHTML=item.html||'';b.appendChild(body);
-        const open=unclamped.has(item.id);b.classList.toggle('clamped',!open);
-        const more=el('button','more',open?'Show less':'Show all');more.type='button';
-        more.addEventListener('click',()=>{if(unclamped.has(item.id))unclamped.delete(item.id);else unclamped.add(item.id);
-          const now=unclamped.has(item.id);b.classList.toggle('clamped',!now);more.textContent=now?'Show less':'Show all';});
-        b.appendChild(more);
-      }else b.innerHTML=item.html||'';
+      b.innerHTML=item.html||'';
       if(item.pictures&&item.pictures.length)b.appendChild(pictures(item));
       else if(item.images){b.appendChild(el('div','chip',item.images===1?'1 picture':item.images+' pictures'));}
       const at=V.msgTime(item.ts);

@@ -86,7 +86,6 @@ A message box at the bottom sends to the same first mate.
 A message can hold up to 200,000 characters, enough for a long pasted transcript; a longer one is not sent, and the page says how long it is and what the most is.
 A long paste, over 800 characters or 10 lines, folds in the box into one `[Pasted text #1 +120 lines]` placeholder, as Claude Code shows it, and the send puts the whole text back in its place.
 Backspace just after a placeholder, or Delete just before it, takes it out whole, and its text with it.
-In the chat, a paste Claude Code folded among your own words shows as one `Pasted text, 120 lines` line that opens on it, and any message of yours over 1,200 characters or 12 lines shows its start with `Show all`.
 Enter sends and Shift+Enter starts a new line.
 When Claude Code offers a suggested next message, the grey text in the terminal's input, the empty message box shows the same words, and Tab fills them in, as in the terminal.
 The page reads the suggestion from the first mate's own chat box through `bin/fm-desk-voice.sh suggestion`, only while the first mate is ready and the box holds nothing typed; it types nothing there.
