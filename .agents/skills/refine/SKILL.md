@@ -1,8 +1,7 @@
 ---
 name: refine
 description: >-
-  Make the owner's change to how their Starship works straight away, on their own layer, when the owner says "Refine: <what>" or invokes /refine, including when they want to keep a choice an update changed.
-  Lands a preference in the home's own records, a behavior change in the home's private add-on, and only offers a shared pull request afterwards.
+  Use when the owner says "Refine: <what>" or invokes /refine, including to keep a choice an update changed. Lands the change at once on the owner's own layer and only then offers a shared pull request.
 user-invocable: true
 metadata:
   internal: true

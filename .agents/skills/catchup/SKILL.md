@@ -1,15 +1,20 @@
 ---
 name: catchup
 description: >-
-  Catch this home's firstmate checkout up with its own configured upstream, and report which stack tools are behind.
-  Use when the captain invokes /catchup or asks to catch up Starship or firstmate with its upstream (e.g. "catch up Starship", "merge the latest from upstream"), on an `UPSTREAM_CATCHUP:` line from the session-start digest or a run, on an `upstream-catchup:` check wake, and before turning the weekly catch-up on or off for this home.
-  Prepares the catch-up as a real merge on a branch through the home's normal delivery path and stops for the captain to approve the merge; never merges on its own, never publishes to the upstream, and installs no tool.
+  Use on /catchup or a request to catch up Starship or firstmate with its upstream, on an `UPSTREAM_CATCHUP:` line or `upstream-catchup:` wake, and before turning the weekly catch-up on or off. Prepares the merge; never merges it.
 user-invocable: true
 metadata:
   internal: true
 ---
 
 # catchup
+
+## When to load
+
+- When the captain invokes /catchup or asks to catch up Starship or firstmate with its upstream, for example "catch up Starship" or "merge the latest from upstream".
+- On an `UPSTREAM_CATCHUP:` line from the session-start digest or a run.
+- On an `upstream-catchup:` check wake.
+- Before turning the weekly catch-up on or off for this home.
 
 A home whose firstmate checkout is a fork carries changes of its own on top of an upstream: Starship on top of Kun Chen's firstmate, or a teammate's fork on top of Starship.
 Catching up merges the upstream's new work into the home's own checkout while keeping every change the home made.

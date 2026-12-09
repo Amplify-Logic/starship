@@ -714,6 +714,10 @@
       "audience": "agent-runtime"
     },
     {
+      "path": "docs/upstream-instruction-trims.md",
+      "audience": "maintainer-architecture"
+    },
+    {
       "path": "docs/ops-command-center.md",
       "audience": "maintainer-architecture"
     },

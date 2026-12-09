@@ -1,8 +1,7 @@
 ---
 name: fresh
 description: >-
-  Start a fresh first-mate session on the captain's word: save what this session learned, then hand every piece of work in progress to a new, empty session of the same kind.
-  Use when the captain invokes /fresh or asks for a fresh or clean first-mate session, and on a captain inbox note that begins `Fresh session asked for from`.
+  Use when the captain invokes /fresh or asks for a fresh or clean first-mate session, and on an inbox note starting `Fresh session asked for from`. Saves what this session learned and hands all open work to a new session.
 user-invocable: true
 metadata:
   internal: true

@@ -221,6 +221,30 @@ test_ship_modes_generate_clean_briefs() {
   pass "fm-brief.sh: no-mistakes/direct-PR/local-only briefs generate cleanly"
 }
 
+# The spec scaffold asks for a finish line instead of steps: goal, why, done
+# when, and out of scope. Its placeholder sits on the Goal line, and the
+# placeholder check still refuses the unfilled scaffold and accepts a filled one.
+test_spec_asks_for_goal_why_done_and_scope() {
+  local home kind brief filled
+  home="$TMP_ROOT/spec-parts-home"
+  write_registry "$home"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" spec-ship some-proj --mode no-mistakes >/dev/null 2>&1 || fail "ship scaffold failed"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" spec-scout some-proj --scout >/dev/null 2>&1 || fail "scout scaffold failed"
+  for kind in ship scout; do
+    brief="$home/data/spec-$kind/brief.md"
+    for line in 'Goal: {FIRSTMATE_SPEC}' 'Why:' 'Done when:' 'Out of scope:'; do
+      grep -qxF "$line" "$brief" || fail "$kind brief's Firstmate spec does not ask for '$line'"
+    done
+    bash -c '. "$1/bin/fm-dod-lib.sh" && fm_brief_task_placeholders_present "$2"' _ "$ROOT" "$brief" \
+      || fail "$kind brief: the unfilled spec scaffold was not seen as a placeholder"
+    filled="$home/data/spec-$kind/filled.md"
+    sed -e 's/{TASK}/Make the thing./' -e 's/{FIRSTMATE_SPEC}/Ship the thing./' "$brief" > "$filled"
+    ! bash -c '. "$1/bin/fm-dod-lib.sh" && fm_brief_task_placeholders_present "$2"' _ "$ROOT" "$filled" \
+      || fail "$kind brief: a filled spec was still seen as a placeholder"
+  done
+  pass "fm-brief.sh: the spec asks for goal, why, done when and out of scope, and the placeholder check holds"
+}
+
 # --forge forgejo is the Forgejo value of the project's registered forge binding
 # (bin/fm-project-mode.sh --forge), passed at intake exactly like --mode. It
 # names tea instead of gh-axi in the ship brief's forge-CLI rule and in the
@@ -1274,7 +1298,7 @@ test_briefs_carry_the_house_style_writing_rule() {
     "$ROOT/bin/fm-brief.sh" style-look sample --scout >/dev/null 2>&1 || fail "scout scaffold failed"
   scout="$home/data/style-look/brief.md"
   assert_grep "Write it $rule" "$scout" "scout brief did not carry the writing rule"
-  assert_grep "list any decisions as a short numbered list with a recommendation for each" "$scout" \
+  assert_grep "list decisions as a numbered list with a recommendation each" "$scout" \
     "scout brief did not ask for decisions with a recommendation each"
   assert_grep "pasting \`$ROOT/assets/house-style/paper.css\` into it" "$scout" "scout page was not built on the style pack"
   [ -f "$ROOT/docs/house-style.md" ] && [ -f "$ROOT/assets/house-style/paper.css" ] && [ -f "$ROOT/assets/house-style/template.html" ] \
@@ -2108,6 +2132,7 @@ test_script_parses
 test_no_heredoc_in_command_substitution
 test_help_includes_entire_header
 test_ship_modes_generate_clean_briefs
+test_spec_asks_for_goal_why_done_and_scope
 test_forge_selection_renders_correct_cli
 test_forge_external_renders_the_review_rail
 test_ship_mode_is_required_and_closed_set

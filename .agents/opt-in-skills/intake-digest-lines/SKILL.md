@@ -1,8 +1,7 @@
 ---
 name: intake-digest-lines
 description: >-
-  Load whenever the session-start digest, a bootstrap run, or a wake prints a `MORNING_INTAKE:` or `CHANNEL_INTAKE:` line, the morning intake and continuous channel intake that feed the daily to-do page.
-  Owns what each of those lines asks for: claiming, completing, failing and acknowledging an intake, reading claimed sources, sending the grouped private alert, and repairing a lost live check.
+  Load whenever the session-start digest, a bootstrap run, or a wake prints a `MORNING_INTAKE:` or `CHANNEL_INTAKE:` line, the intakes that feed the daily to-do page.
 user-invocable: false
 metadata:
   internal: true
