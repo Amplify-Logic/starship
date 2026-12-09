@@ -516,7 +516,7 @@ Describe the change itself; never quote the captain's request or add a section h
 Personal and work details, kept in this home's private word list, never go into a public repository's PR text or comments.
 Before you open or edit a PR, comment on one, or pass \`--intent\` or a gate answer to no-mistakes, write the draft text to a file and run \`$check --text <file>\`; for public Starship itself add \`--new-names\`.
 It names the line and column of each listed word, token shape and (with \`--new-names\`) new word or customer data shape, never the word: on a public repository rewrite each and check again, or append a \`needs-decision:\` line naming new words the owner should approve; a private repository may keep listed words.
-Once the PR exists, check what was published the same way, edit placed words out and leave any no-mistakes appendix untouched: the title and body (\`gh-axi api "repos/\$ORIGIN_REPO/pulls/<number>"\`) and every comment, review comment and review (\`issues/<number>/comments\`, \`pulls/<number>/comments\`, \`pulls/<number>/reviews\`), the pipeline's included.
+Once the PR exists, check what was published the same way, the pipeline's text included: pipe \`gh-axi api "repos/\$ORIGIN_REPO/pulls/<number>" --jq '.title, .body'\` and, for each of \`issues/<number>/comments\`, \`pulls/<number>/comments\` and \`pulls/<number>/reviews\`, \`gh-axi api --paginate "repos/\$ORIGIN_REPO/<path>" --jq '.[].body'\` into \`$check --text\`; on a public repository edit each placed word out, leaving any no-mistakes appendix untouched.
 A Claude worker's publishing commands to a public repository are refused while their text holds a listed word or token shape; rewrite and retry rather than routing around the refusal.
 EOF
 }
