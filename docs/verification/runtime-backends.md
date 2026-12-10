@@ -2333,6 +2333,8 @@ ok - the programs in the panes get no SIGWINCH from the repaint
 ```
 
 Terminal's own rendering is not checked by this guard.
+It was checked once by hand on 2026-12-10, in a real Terminal window (B612 Mono, no box-drawing glyphs) on a temporary virtual display, attached to a lab session with one row that kept changing and then went still:
+while the row changed, a two-pixel seam sat across every vertical border at the top of that row; once it went still the seam stayed with no repaint; one SIGWINCH to the client removed it on every border; and 10 repaints at half-second intervals, recorded at 30 frames a second, showed no blank or dimmed frame.
 
 ### Presentation version floor
 
