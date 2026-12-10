@@ -579,14 +579,25 @@ test_claude_payload_adapter_and_primary_guard() {
   out=$(printf '%s' "$input" | PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" \
     FM_PRIMARY_HARNESS=claude FM_STATUS_BAR_NOW=1000 \
     "$ROOT/bin/fm-status-bar.sh" --adapter claude | strip_ansi)
-  assert_contains "$out" '⚡️87%7d' "Claude did not show the seven-day quota with its window label"
+  assert_contains "$out" '⚡️87%wk' "Claude did not show the seven-day quota with its window label"
 
   input='{"model":{"display_name":"Claude Fable"},"rate_limits":{"five_hour":{"used_percentage":12.9},"seven_day":{"used_percentage":87.9}}}'
   out=$(printf '%s' "$input" | PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" \
     FM_PRIMARY_HARNESS=claude FM_STATUS_BAR_NOW=1000 \
     "$ROOT/bin/fm-status-bar.sh" --adapter claude | strip_ansi)
-  assert_contains "$out" '⚡️12%' "Claude changed its five-hour quota preference"
-  assert_not_contains "$out" '⚡️12%7d' "Claude labelled the five-hour quota as seven-day"
+  assert_contains "$out" '⚡️87%wk' "Claude did not show the binding seven-day window over a lower five-hour one"
+
+  input='{"model":{"display_name":"Claude Fable"},"rate_limits":{"five_hour":{"used_percentage":91.2},"seven_day":{"used_percentage":40.5}}}'
+  out=$(printf '%s' "$input" | PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" \
+    FM_PRIMARY_HARNESS=claude FM_STATUS_BAR_NOW=1000 \
+    "$ROOT/bin/fm-status-bar.sh" --adapter claude | strip_ansi)
+  assert_contains "$out" '⚡️91%5h' "Claude did not show the binding five-hour window over a lower weekly one"
+
+  input='{"model":{"display_name":"Claude Fable"},"rate_limits":{"five_hour":{"used_percentage":40.2},"seven_day":{"used_percentage":40.9}}}'
+  out=$(printf '%s' "$input" | PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" \
+    FM_PRIMARY_HARNESS=claude FM_STATUS_BAR_NOW=1000 \
+    "$ROOT/bin/fm-status-bar.sh" --adapter claude | strip_ansi)
+  assert_contains "$out" '⚡️40%5h/wk' "Claude did not name both windows when they tie"
 
   input='{"model":{"display_name":"Claude Fable"}}'
   out=$(printf '%s' "$input" | PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" \
@@ -638,7 +649,7 @@ test_replay_draws_the_last_rendered_figures_again() {
     FM_STATUS_BAR_NOW=1000 "$ROOT/bin/fm-status-bar.sh" --adapter claude >/dev/null
   out=$(PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" FM_PRIMARY_HARNESS='' \
     FM_STATUS_BAR_NOW=1000 "$ROOT/bin/fm-status-bar.sh" --replay </dev/null | strip_ansi)
-  assert_contains "$out" '⚓ Claude Fable·high │ 🧠35% ⚡️12% │' "replay keeps the saved model, effort, context and quota"
+  assert_contains "$out" '⚓ Claude Fable·high │ 🧠35% ⚡️12%5h │' "replay keeps the saved model, effort, context and quota"
   assert_contains "$out" "\$2.35 │ 💤" "replay keeps the saved cost"
   : > "$HOME_FIX/state/.afk"
   out=$(PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" FM_STATUS_BAR_NOW=1000 \
@@ -1578,8 +1589,7 @@ test_quota_window_renders_only_where_a_window_is_known() {
   out=$(printf '%s' '{"model":{"display_name":"Claude"},"context_window":{"used_percentage":10},"rate_limits":{"five_hour":{"used_percentage":22}}}' |
     PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" FM_PRIMARY_HARNESS=claude \
       FM_STATUS_BAR_NOW=1000 "$ROOT/bin/fm-status-bar.sh" --adapter claude | strip_ansi)
-  assert_contains "$out" '⚡️22%' "the Claude quota field changed shape"
-  assert_not_contains "$out" '⚡️22%5h' "a window label was appended to the Claude contract"
+  assert_contains "$out" '⚡️22%5h' "the Claude five-hour quota lost its window label"
 
   # The Codex companion's own row, end to end through the renderer, from a
   # fixture rollout and a fixture provider report. The tied label has to

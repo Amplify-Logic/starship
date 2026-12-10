@@ -277,17 +277,14 @@ $(printf '%s' "$input" | jq -r '
         if . < 0 then 0 elif . > 100 then 100 else . end)
       else "--"
       end),
-    (if (.rate_limits.five_hour.used_percentage | type) == "number"
-      then (.rate_limits.five_hour.used_percentage | floor)
-      elif (.rate_limits.seven_day.used_percentage | type) == "number"
-      then (.rate_limits.seven_day.used_percentage | floor)
-      else "--"
-      end),
-    (if (.rate_limits.five_hour.used_percentage | type) != "number" and
-        (.rate_limits.seven_day.used_percentage | type) == "number"
-      then "7d"
-      else "-"
-      end),
+    ([ (.rate_limits.five_hour.used_percentage
+          | if type == "number" then {used: floor, label: "5h"} else empty end),
+       (.rate_limits.seven_day.used_percentage
+          | if type == "number" then {used: floor, label: "wk"} else empty end) ]
+      | (map(.used) | max) as $binding
+      | if $binding == null then "--", "-"
+        else $binding, (map(select(.used == $binding) | .label) | join("/"))
+        end),
     (if (.cost.total_cost_usd | type) == "number"
       then .cost.total_cost_usd
       else "--"
