@@ -416,7 +416,7 @@ fm_tmux_submit_busy_harness() {  # <target>
   [ "${identity%%$'\t'*}" != polytoken ] || printf 'polytoken'
 }
 
-fm_tmux_submit_core() {  # <target> <text> <retries> <enter-sleep> <settle>
+fm_tmux_submit_core() {  # <target> <text> <retries> <enter-sleep> <settle> [label] [before-type]
   local target=$1 text=$2 retries=$3 sleep_s=$4 settle=$5 baseline_idle='' baseline_state err busy_harness
   # The turn-started baseline must predate our own typing: a pane already
   # busy before the text lands can turn "busy" for reasons unrelated to our
@@ -424,6 +424,7 @@ fm_tmux_submit_core() {  # <target> <text> <retries> <enter-sleep> <settle>
   busy_harness=$(fm_tmux_submit_busy_harness "$target")
   baseline_state=$(fm_pane_busy_state "$target" "$busy_harness")
   [ "$baseline_state" = idle ] && baseline_idle=1
+  [ -z "${7:-}" ] || "$7" || { printf 'send-failed'; return 0; }
   # A failed literal send replays tmux's stderr (for example "command too
   # long") so the caller can log why nothing was typed.
   if ! err=$(tmux send-keys -t "$target" -l "$text" 2>&1 >/dev/null); then

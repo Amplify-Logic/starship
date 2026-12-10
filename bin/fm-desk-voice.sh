@@ -50,7 +50,9 @@
 # unsent draft (pending), the message goes past it instead: see
 # send_past_draft below, which never submits, clears, or retypes the draft.
 # Another harness's draft is joined by the message and submitted with it. A
-# message of screenshots alone is the exception: it is typed only into a
+# send using the owner's private pane hint (no process route found) requires an
+# empty box and fresh proof before typing. A message of screenshots alone also
+# requires an empty box: it is typed only into a
 # composer that reads empty, and goes to the mailbox past any draft, because
 # a stray screenshot must never interrupt the captain's typing. The
 # text is sent as the captain's plain words: control characters, newlines, and
@@ -711,9 +713,9 @@ composer_text() {  # <backend> <target> [rows]
 # <text> with its spaces normalized and all whitespace removed, so two readings
 # of the same words compare equal however they wrap.
 squeezed() {  # <text>
-  local text=$1
+  local text=$1 whitespace=$' \t\r\n\v\f'
   fm_composer_normalize_spaces_var text
-  text=${text//[$' \t\r\n\v\f']/}
+  text=${text//[$whitespace]/}
   printf '%s' "${text//$'\xE2\x81\xA3'/}"
 }
 
@@ -732,17 +734,18 @@ shows_stash() {  # <backend> <target>
 # truncated message (verified live on claude 2.1.283). <text> is one plain
 # line (plain_line), or paste_submit's lines (plain_lines), so it holds no
 # escape that could end the paste early.
-paste_text() {  # <backend> <target> <text>
+paste_text() {  # <backend> <target> <text> [before-type]
   local buffer="fm-desk-voice-$$"
   fm_backend_source "$1" || return 1
   case "$1" in
     tmux)
       # -r keeps a line break of paste_submit's words a line feed: without
       # it tmux pastes a carriage return, which is Enter.
+      [ -z "${4:-}" ] || "$4" || return 1
       printf '%s' "$3" | tmux load-buffer -b "$buffer" - \
         && tmux paste-buffer -p -r -d -b "$buffer" -t "$2"
       ;;
-    herdr) fm_backend_herdr_send_literal "$2" $'\033[200~'"$3"$'\033[201~' ;;
+    herdr) fm_backend_herdr_send_literal "$2" $'\033[200~'"$3"$'\033[201~' "${4:-}" ;;
     *) return 1 ;;
   esac
 }
@@ -878,10 +881,10 @@ send_past_draft() {  # <backend> <target> <line>
 # clears one and goes to the mailbox; an unreadable box after the paste is
 # never cleared blind. Prints empty, send-failed or unknown, as
 # send_past_draft does.
-paste_submit() {  # <backend> <target> <text>
+paste_submit() {  # <backend> <target> <text> [before-type]
   local backend=$1 target=$2 text=$3 after rows i=0
   rows=$(fm_composer_proof_lines "$text")
-  paste_text "$backend" "$target" "$text" || { printf 'send-failed'; return 0; }
+  paste_text "$backend" "$target" "$text" "${4:-}" || { printf 'send-failed'; return 0; }
   while sleep 0.2; ! after=$(composer_text "$backend" "$target" "$rows") \
     || ! fm_composer_payload_shown "$text" "$after"; do
     i=$((i + 1))
@@ -1051,8 +1054,10 @@ shown_focused() {  # <backend> <target>
 # PANE_TARGET, PANE_ROOT and PANE_CLAUDE (1 for a Claude primary). Returns 1
 # when the pane is not proven. Callers run it in a subshell, which scopes the
 # exported environment.
-prove_primary_pane() {  # [expect-home]
-  local lock="$STATE/.lock" pid envs kv
+prove_primary_pane() {  # [expect-home] [allow-hint]
+  local lock="$STATE/.lock" pid envs FM_HARNESS_IS_CLAUDE=0
+  PANE_RECORD=
+  PANE_HOLDER=
   [ -f "$lock" ] && [ ! -L "$lock" ] || return 1
   pid=$(head -n 1 "$lock" 2>/dev/null) || return 1
   case "$pid" in ''|*[!0-9]*) return 1 ;; esac
@@ -1063,19 +1068,40 @@ prove_primary_pane() {  # [expect-home]
   # Kept now: sourcing a backend resets the session-lock library's flag.
   PANE_CLAUDE=${FM_HARNESS_IS_CLAUDE:-0}
   envs=$(holder_pane_env "$pid")
-  [ -n "$envs" ] || return 1
+  if [ -z "$envs" ] || ! discover_pane_from_env "$envs"; then
+    [ "${2:-}" = allow-hint ] || return 1
+    PANE_RECORD=$(fm_supervisor_read_primary_pane "$STATE" "$pid") || return 1
+    discover_pane_from_env "${PANE_RECORD#*$'\n'}" || return 1
+  fi
+  fm_backend_target_exists "$PANE_BACKEND" "$PANE_TARGET" || return 1
+  PANE_ROOT=$(pane_root_pid "$PANE_BACKEND" "$PANE_TARGET") || return 1
+  pid_within "$pid" "$PANE_ROOT" || return 1
+  PANE_HOLDER=$pid
+}
+
+discover_pane_from_env() {  # <KEY=value lines>
+  local kv
   unset FM_SUPERVISOR_TARGET FM_SUPERVISOR_BACKEND TMUX TMUX_PANE \
     HERDR_ENV HERDR_PANE_ID HERDR_SESSION HERDR_SOCKET_PATH
   while IFS= read -r kv; do
     [ -n "$kv" ] && export "${kv?}"
-  done <<EOF
-$envs
-EOF
+  done <<<"$1"
   PANE_TARGET=$(discover_supervisor_target) || return 1
   PANE_BACKEND=$(discover_supervisor_backend) || return 1
-  fm_backend_target_exists "$PANE_BACKEND" "$PANE_TARGET" || return 1
-  PANE_ROOT=$(pane_root_pid "$PANE_BACKEND" "$PANE_TARGET") || return 1
-  pid_within "$pid" "$PANE_ROOT" || return 1
+}
+
+# Called under the writer lock at the last pre-write boundary. Check the
+# record last, since the preceding read-only probes can outlive its owner.
+recheck_recovered_pane() {
+  local root record
+  [ "$(fm_backend_composer_state "$PANE_BACKEND" "$PANE_TARGET" 2>/dev/null)" = empty ] || return 1
+  root=$(pane_root_pid "$PANE_BACKEND" "$PANE_TARGET") || return 1
+  [ "$root" = "$PANE_ROOT" ] && pid_within "$PANE_HOLDER" "$root" || return 1
+  if [ -n "${PRIMARY_SUBMIT_EXPECT_HOME:-}" ]; then
+    holder_home_is "$PANE_HOLDER" "$PRIMARY_SUBMIT_EXPECT_HOME" || return 1
+  fi
+  record=$(fm_supervisor_read_primary_pane "$STATE" "$PANE_HOLDER") || return 1
+  [ "$record" = "$PANE_RECORD" ]
 }
 
 # The suggested next prompt a Claude primary shows in its empty chat box
@@ -1260,10 +1286,14 @@ composer_refusal() {  # <state>
 # runs for that home (holder_home_is). Its subshell scopes the pane environment and writer lock.
 primary_submit() (  # <line> [<app> <tty> | --focused]
   local backend target root verdict draft claude composer tries typed=$1
-  local writer_lock
+  local writer_lock before_type='' allowed=${PRIMARY_SUBMIT_COMPOSER:-empty pending}
   writer_lock=$(fm_pane_writer_lock_path "$STATE")
-  prove_primary_pane "${PRIMARY_SUBMIT_EXPECT_HOME:-}" || return 1
+  prove_primary_pane "${PRIMARY_SUBMIT_EXPECT_HOME:-}" "${PRIMARY_SUBMIT_ROUTE:-}" || return 1
   backend=$PANE_BACKEND target=$PANE_TARGET root=$PANE_ROOT claude=$PANE_CLAUDE
+  if [ -n "$PANE_RECORD" ]; then
+    allowed=empty
+    before_type=recheck_recovered_pane
+  fi
   if [ "$#" -ge 3 ]; then
     shown_in_front "$backend" "$target" "$root" "$2" "$3" || return 1
   elif [ "${2:-}" = --focused ]; then
@@ -1272,7 +1302,7 @@ primary_submit() (  # <line> [<app> <tty> | --focused]
   fm_pane_writer_try_acquire "$STATE" || { printf 'refused\tanother writer was typing into the chat\n'; return 2; }
   trap 'fm_lock_release "$writer_lock"' EXIT
   composer=$(fm_backend_composer_state "$backend" "$target" 2>/dev/null)
-  case " ${PRIMARY_SUBMIT_COMPOSER:-empty pending} " in
+  case " $allowed " in
     *" $composer "*) ;;
     *) printf 'refused\t%s\n' "$(composer_refusal "$composer")"; return 2 ;;
   esac
@@ -1290,11 +1320,11 @@ primary_submit() (  # <line> [<app> <tty> | --focused]
   elif [ "$draft" = 1 ] && [ "$claude" = 1 ]; then
     verdict=$(send_past_draft "$backend" "$target" "$typed") || verdict=send-failed
   elif [ "$typed" != "$1" ] && [ "${PRIMARY_SUBMIT_PASTE:-0}" = 1 ]; then
-    verdict=$(paste_submit "$backend" "$target" "$typed") || verdict=send-failed
+    verdict=$(paste_submit "$backend" "$target" "$typed" "$before_type") || verdict=send-failed
   else
     tries=3
     [ "$claude" != 1 ] || ! shows_stash "$backend" "$target" || tries=1
-    verdict=$(fm_backend_send_text_submit "$backend" "$target" "$typed" "$tries" 0.4 0.5) || verdict=send-failed
+    verdict=$(fm_backend_send_text_submit "$backend" "$target" "$typed" "$tries" 0.4 0.5 '' "$before_type") || verdict=send-failed
   fi
   printf '%s\t%s\t%s\n' "${verdict:-send-failed}" "$backend" "$target"
 )
@@ -1531,7 +1561,7 @@ send_once() {
     # message in the composer: the typing, its Enter, and any mailbox fallback
     # finish first, and the outcome is still recorded.
     trap '' TERM INT HUP
-    result=$(PRIMARY_SUBMIT_COMPOSER=$composer PRIMARY_SUBMIT_EXPECT_HOME=$expect_home \
+    result=$(PRIMARY_SUBMIT_ROUTE=allow-hint PRIMARY_SUBMIT_COMPOSER=$composer PRIMARY_SUBMIT_EXPECT_HOME=$expect_home \
       PRIMARY_SUBMIT_LINES=$lines PRIMARY_SUBMIT_PASTE=$paste primary_submit "$line" ${front[@]+"${front[@]}"}) || rc=$?
   fi
   if [ "${#front[@]}" -gt 0 ] && [ "$rc" = 1 ]; then
@@ -1587,7 +1617,7 @@ ring() {
 # no proven primary holds the session lock.
 ring_line() {  # <line>
   local result='' verdict backend target rc=0
-  result=$(PRIMARY_SUBMIT_COMPOSER=empty PRIMARY_SUBMIT_RING=1 primary_submit "$1") || rc=$?
+  result=$(PRIMARY_SUBMIT_ROUTE='' PRIMARY_SUBMIT_COMPOSER=empty PRIMARY_SUBMIT_RING=1 primary_submit "$1") || rc=$?
   if [ "$rc" = 0 ] && [ -n "$result" ]; then
     IFS=$'\t' read -r verdict backend target <<<"$result"
     case "$verdict" in

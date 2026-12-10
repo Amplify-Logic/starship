@@ -291,7 +291,9 @@ Each launch also makes macOS forget any other copy it knows under the floater's 
 The floater hands each message, with or without screenshots, to `bin/fm-desk-voice.sh send`, which types it into the primary Firstmate session's own chat pane and presses Enter.
 The words arrive at once, even while Firstmate is mid-task, and that pane does not need focus.
 Only the session holding this home's session lock is ever typed into, and only after its pane is proven to host that session; the script header owns the resolution and the supported runtime backends.
-The pane must also show its chat input, read as empty or holding a draft.
+The pane must also show its chat input.
+When Firstmate uses a saved pane hint because it cannot find the pane from the running process, it only types into an empty chat box.
+If there is a draft in that box, the message goes to the mailbox and leaves the draft unchanged.
 A pane showing a shell or a screen that cannot be read counts as unreachable, because typed words there would become keypresses.
 So does a pane showing a selection dialog, such as a permission prompt, a question, or a picker: a pointer on a numbered option, or an `Enter to select` or `Esc to cancel` footer, sends the transcript to the mailbox so it cannot pick an option.
 
@@ -330,7 +332,7 @@ A message of screenshots alone, with no words, never goes past a draft: while th
 When you have a half-typed draft in a Claude chat box, a message with words goes past it: the draft is set aside with Claude's own Ctrl+S stash, the message is sent on its own, and Claude puts your draft back in the box, pasted text and images included.
 Your draft is never sent, cleared, or retyped.
 The message goes into the emptied box as one paste, so a long voice transcript shows there as a single `[Pasted text #N]` placeholder and is sent whole.
-That has one deliberate exception, where text in the box still sends the message to the mailbox: Claude's footer already shows `› stashed`, a draft you set aside yourself.
+If Claude's footer already shows `› stashed`, the message goes to the mailbox instead of going past the draft.
 Stashing again would replace yours, and an existing Claude stash is never overwritten.
 If the message cannot be proven in the box before Enter, it is cleared, your draft is put back, and the message goes to the mailbox.
 If the box cannot be cleared, or the message has not appeared in it at all, no further keys are sent, so a late paste cannot replace your stashed draft, and the send reports that the submit was not confirmed instead.
