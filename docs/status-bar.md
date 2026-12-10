@@ -160,7 +160,12 @@ This keeps the tracked project setting inert for an unguarded manual Claude laun
 Tracked `.pi/extensions/fm-primary-status-bar.ts` uses Pi's native `ctx.ui.setFooter()` API.
 It gets model, thinking level, context use, and session-entry cost from Pi, then delegates canonical rendering and fleet sampling to `bin/fm-status-bar.sh`.
 Pi 0.80.10 exposes no provider-quota value to this footer, so quota is `--`.
-The extension uses Pi TUI's `truncateToWidth()` and a one-second cached refresh, and it does not replace the editor or keyboard controls.
+The extension uses Pi TUI's `truncateToWidth()` and refreshes asynchronously every second without replacing the editor or keyboard controls.
+Only one collection runs at a time, with a 1500 ms deadline and a 16 KiB output limit.
+A failed collection retains the last successful row, marked stale after ten seconds.
+Before the first success, the row shows loading or unavailable.
+Session shutdown or footer replacement cancels the collection.
+Failure diagnostics contain no renderer output or session content and are rate-limited in `state/pi-status-bar.log`.
 The extension is inert unless `bin/fm-primary.sh` supplied `FM_PRIMARY_HARNESS=pi`.
 
 ### Cursor CLI
