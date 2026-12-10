@@ -575,6 +575,25 @@ test_claude_payload_adapter_and_primary_guard() {
   assert_contains "$out" '🧠35% ⚡️12%' "Claude adapter did not prefer context used over remaining"
   assert_contains "$out" "\$2.35" "Claude adapter did not normalize session cost"
 
+  input='{"model":{"display_name":"Claude Fable"},"context_window":{"used_percentage":20},"rate_limits":{"seven_day":{"used_percentage":87.9}}}'
+  out=$(printf '%s' "$input" | PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" \
+    FM_PRIMARY_HARNESS=claude FM_STATUS_BAR_NOW=1000 \
+    "$ROOT/bin/fm-status-bar.sh" --adapter claude | strip_ansi)
+  assert_contains "$out" '⚡️87%7d' "Claude did not show the seven-day quota with its window label"
+
+  input='{"model":{"display_name":"Claude Fable"},"rate_limits":{"five_hour":{"used_percentage":12.9},"seven_day":{"used_percentage":87.9}}}'
+  out=$(printf '%s' "$input" | PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" \
+    FM_PRIMARY_HARNESS=claude FM_STATUS_BAR_NOW=1000 \
+    "$ROOT/bin/fm-status-bar.sh" --adapter claude | strip_ansi)
+  assert_contains "$out" '⚡️12%' "Claude changed its five-hour quota preference"
+  assert_not_contains "$out" '⚡️12%7d' "Claude labelled the five-hour quota as seven-day"
+
+  input='{"model":{"display_name":"Claude Fable"}}'
+  out=$(printf '%s' "$input" | PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_FIX" \
+    FM_PRIMARY_HARNESS=claude FM_STATUS_BAR_NOW=1000 \
+    "$ROOT/bin/fm-status-bar.sh" --adapter claude | strip_ansi)
+  assert_contains "$out" '⚡️--' "Claude rendered a quota when neither window exists"
+
   input='{"model":{"display_name":"Claude Fable"},"effort":{"level":"high"},"context_window":{"remaining_percentage":64.8}}'
   out=$(printf '%s' "$input" | \
     PATH="$FAKEBIN:$PATH" \
