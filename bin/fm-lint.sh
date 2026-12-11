@@ -113,7 +113,7 @@
 # timeout, memory, signal:<sig>, limit-unavailable, or error:<rc>.
 # Memory requires process-level evidence (a GHC exhaustion status or runtime
 # error on stderr), not an echoed source excerpt or an OOM phrase in a
-# filename. In partition mode begin/end
+# filename. In partition and full canonical mode begin/end
 # lines also stream to stderr, and an abnormal root end is always reported
 # there.
 #
@@ -1333,7 +1333,7 @@ if [ "$ROOT_COUNT" -gt 0 ] && [ "${FM_LINT_REQUIRE_BOUNDS:-0}" = 1 ]; then
 fi
 
 PROGRESS=0
-if [ -n "$PARTITION" ]; then
+if [ -n "$PARTITION" ] || [ "${full_lint:-0}" -eq 1 ]; then
   PROGRESS=1
 fi
 
