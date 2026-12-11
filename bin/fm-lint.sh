@@ -85,7 +85,11 @@
 # named error, so a required-bounds run never lints uncapped. Without
 # FM_LINT_REQUIRE_BOUNDS (a local developer lint, where hosts like macOS
 # cannot apply the address-space limit at all) each root still runs in its
-# own ShellCheck process with identical diagnostics, just unbounded.
+# own ShellCheck process with identical diagnostics. It is not unbounded:
+# every root is capped by resident memory (FM_LINT_ROOT_RSS_KIB, default
+# 2 GiB on Darwin and 8 GiB elsewhere), and only one lint holds the machine
+# lock (FM_LINT_LOCK, default /tmp/fm-lint.lock). A second lint waits.
+# Crossing the resident cap stops that ShellCheck and names the root.
 #
 # If a source-following root exits with a memory failure, it is retried once
 # without --external-sources under the same memory limit and only the time
@@ -257,6 +261,64 @@ fm_lint_classify_root() {  # <rc> <root-stderr-file>
   esac
 }
 
+# Stop one ShellCheck when its process group exceeds the resident cap.
+# ulimit -v is not enforceable on macOS, so this watcher is what keeps a
+# source-following run from growing without a limit. Exit 251 is the memory
+# status the caller already classifies. The watcher replaces this process.
+fm_lint_exec_rss_capped() {  # <root-path> <cap-kib> <command...>
+  local root=$1 cap=$2
+  shift 2
+  # Own process group, matching the bounded watchdog: the worker's kill sweep
+  # must not take this watcher down before it has stopped ShellCheck, and a
+  # worker that dies outright is still noticed by the parent-pid check below.
+  exec perl -e 'setpgrp(0, 0) or die "setpgrp: $!"; exec @ARGV or die "exec: $!"' \
+    perl -MPOSIX=WNOHANG,setpgid - "$root" "$cap" "$@" <<'PERL'
+my ($root, $cap) = (shift, shift);
+my $child = fork();
+exit 127 unless defined $child;
+if ($child == 0) {
+  $SIG{$_} = "DEFAULT" for qw(TERM INT HUP);
+  setpgid(0, 0);
+  exec @ARGV;
+  exit 127;
+}
+setpgid($child, $child);
+my $parent = getppid();
+my $stop_group = sub {
+  kill "TERM", -$child;
+  select undef, undef, undef, 0.2;
+  kill "KILL", -$child;
+};
+$SIG{TERM} = $SIG{INT} = $SIG{HUP} = sub { $stop_group->(); exit 143; };
+while (1) {
+  my $done = waitpid($child, WNOHANG);
+  if ($done == $child) {
+    my $status = $?;
+    exit(($status & 127) ? 128 + ($status & 127) : $status >> 8);
+  }
+  exit 127 if $done == -1;
+  if (getppid() != $parent) {
+    $stop_group->();
+    exit 143;
+  }
+  my $rss = 0;
+  if (open my $ps, "-|", "ps", "-g", $child, "-o", "rss=") {
+    while (<$ps>) {
+      $rss += $1 if /^\s*(\d+)/;
+    }
+    close $ps;
+  }
+  if ($cap > 0 && $rss > $cap) {
+    print STDERR "fm-lint: $root stopped: shellcheck used $rss KiB of memory, over the $cap KiB per-process limit\n";
+    $stop_group->();
+    waitpid($child, 0);
+    exit 251;
+  }
+  select undef, undef, undef, 0.1;
+}
+PERL
+}
+
 # Run one ShellCheck invocation under the given deadline and the per-root
 # address-space limit, returning its exit status in FM_LINT_LAST_RC.
 fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds> <args...>
@@ -279,7 +341,8 @@ fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds>
     wait "$FM_LINT_WORKER_RUN_PID" || invocation_rc=$?
     FM_LINT_WORKER_RUN_PID=
   else
-    "$FM_LINT_SHELLCHECK" "$@" -- "$path" > "$root_out" 2> "$root_err" &
+    fm_lint_exec_rss_capped "$path" "${FM_LINT_ROOT_RSS_KIB:-2097152}" \
+      "$FM_LINT_SHELLCHECK" "$@" -- "$path" > "$root_out" 2> "$root_err" &
     FM_LINT_WORKER_RUN_PID=$!
     wait "$FM_LINT_WORKER_RUN_PID" || invocation_rc=$?
     FM_LINT_WORKER_RUN_PID=
@@ -1153,8 +1216,10 @@ fi
 # Per-root bounded-execution envelope. Under FM_LINT_REQUIRE_BOUNDS=1 the
 # watchdog is probed and the host's acceptance of ulimit -v is checked before
 # any root starts; failed checks refuse with a named error. A required-bounds run
-# never lints uncapped. Without it each root still runs alone in its own
-# ShellCheck process, unbounded, for local developer lint.
+# never lints without that address-space limit, and it does not also run the
+# resident watcher. A local run, which cannot use ulimit -v on macOS, caps each
+# root with the resident limit below. Either way, a second lint waits on the
+# machine lock.
 ROOT_SECONDS=${FM_LINT_ROOT_SECONDS:-1200}
 ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # 12 GiB of virtual address space per analysis process. ulimit -v caps
@@ -1162,17 +1227,29 @@ ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # a third of that space, leaving ~8 GiB usable heap per root. Measured x86_64
 # demand for the heaviest roots is near 5.5-6 GiB: the 8 GiB address-space
 # cap's ~5.33 GiB wall caught bin/fm-spawn.sh, bin/fm-teardown.sh,
-# tests/fm-pending-reply.test.sh, and
-# tests/fm-launch-prompt-signals-live-e2e.test.sh. CI runs one root per
+# tests/fm-pending-reply.test.sh. CI runs one root per
 # lint job, so worst-case resident demand is ~8 GiB plus runner overhead,
-# inside the 16 GiB runner. Local lint defaults to two workers; two such
-# caps allow ~16 GiB resident plus host overhead, so use FM_LINT_JOBS=1 on
-# smaller local machines. A root that exceeds its cap fails by name.
-# Never disable, narrow, or redirect source-following to fit a root under
-# the cap. The roots sidecar records each root's peak RSS; roots peaking
-# above about 3 GiB resident are reduction candidates,
-# bin/fm-pending-reply-lib.sh first (its separate dedup fix is PR 5753).
+# inside the 16 GiB runner. Local lint defaults to two workers. A root that
+# exceeds its cap fails by name. Tests point production imports at
+# source=/dev/null so one test does not load that module's source graph;
+# CI still lints the module as its own root. The resident cap below stops a
+# ShellCheck that keeps growing anyway.
 ROOT_MEMORY_KIB=${FM_LINT_ROOT_MEMORY_KIB:-12582912}
+if [ -n "${FM_LINT_ROOT_RSS_KIB:-}" ]; then
+  ROOT_RSS_KIB=$FM_LINT_ROOT_RSS_KIB
+elif [ "$(uname)" = Darwin ]; then
+  ROOT_RSS_KIB=2097152
+else
+  ROOT_RSS_KIB=8388608
+fi
+case "$ROOT_RSS_KIB" in
+  ''|0*|*[!0-9]*)
+    printf 'fm-lint.sh: FM_LINT_ROOT_RSS_KIB must be a positive integer, got %s.\n' \
+      "$ROOT_RSS_KIB" >&2
+    exit 2
+    ;;
+esac
+export FM_LINT_ROOT_RSS_KIB=$ROOT_RSS_KIB
 for bound_pair in \
   "FM_LINT_ROOT_SECONDS=$ROOT_SECONDS" \
   "FM_LINT_ROOT_GRACE=$ROOT_GRACE" \
@@ -1232,9 +1309,64 @@ fi
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/fm-lint.XXXXXX") || exit 1
 ACTIVE_PIDS=()
+FM_LINT_LOCK_PID=
+FM_LINT_LOCK_HELD=
+# Release the machine lock before the scratch dir disappears. The holder
+# also exits on its own once this process does, including after kill -9.
+# shellcheck disable=SC2329 # Called only from the EXIT trap's cleanup.
+fm_lint_release_machine_lock() {
+  if [ -n "${FM_LINT_LOCK_PID:-}" ]; then
+    kill "$FM_LINT_LOCK_PID" 2>/dev/null || true
+    wait "$FM_LINT_LOCK_PID" 2>/dev/null || true
+    FM_LINT_LOCK_PID=
+  fi
+  if [ "${FM_LINT_LOCK_HELD:-}" = 1 ]; then
+    exec 9<&-
+    FM_LINT_LOCK_HELD=
+  fi
+}
+# One lint per machine. The holder is a separate process so the lock releases
+# when this process dies, including under kill -9, which does not run the trap.
+fm_lint_acquire_machine_lock() {
+  local lock_path line fifo
+  lock_path=${FM_LINT_LOCK:-/tmp/fm-lint.lock}
+  fifo=$TMP_ROOT/lock.fifo
+  rm -f "$fifo"
+  mkfifo "$fifo" || {
+    printf 'fm-lint.sh: cannot create the lint lock channel.\n' >&2
+    exit 2
+  }
+  perl - "$lock_path" "$$" >"$fifo" <<'PERL' &
+use Fcntl qw(:flock);
+$| = 1;
+my ($path, $parent) = @ARGV;
+open my $fh, "+>>", $path or die "fm-lint: cannot open lock $path: $!\n";
+if (!flock($fh, LOCK_EX | LOCK_NB)) {
+  print "waiting\n";
+  flock($fh, LOCK_EX) or die "fm-lint: cannot lock $path: $!\n";
+}
+print "ready\n";
+while (getppid() == $parent) {
+  select undef, undef, undef, 0.2;
+}
+PERL
+  FM_LINT_LOCK_PID=$!
+  exec 9<"$fifo"
+  FM_LINT_LOCK_HELD=1
+  IFS= read -r line <&9 || line=
+  if [ "$line" = waiting ]; then
+    printf 'fm-lint: another lint is running on this machine; waiting for it to finish\n' >&2
+    IFS= read -r line <&9 || line=
+  fi
+  if [ "$line" != ready ]; then
+    printf 'fm-lint.sh: could not take the machine lint lock.\n' >&2
+    exit 2
+  fi
+}
 # shellcheck disable=SC2329 # Registered by the EXIT and signal traps below.
 fm_lint_cleanup() {
   local pid
+  fm_lint_release_machine_lock
   for pid in "${ACTIVE_PIDS[@]:-}"; do
     [ -n "$pid" ] || continue
     kill -TERM -- "-$pid" 2>/dev/null || true
@@ -1292,6 +1424,7 @@ fi
   printf 'meta\t%s\t%s\n' 'root_deadline_seconds' "$root_deadline_meta"
   printf 'meta\t%s\t%s\n' 'root_kill_grace_seconds' "$root_grace_meta"
   printf 'meta\t%s\t%s\n' 'root_memory_limit_kib' "$root_memory_meta"
+  printf 'meta\t%s\t%s\n' 'root_rss_limit_kib' "$ROOT_RSS_KIB"
   printf 'meta\t%s\t%s\n' 'timing_mechanism' "$BOUND_MECH"
 } >> "$ROOTS_LOG"
 
@@ -1444,6 +1577,14 @@ fm_lint_wait_workers() {
     ACTIVE_PIDS=("${ACTIVE_PIDS[@]:1}")
   done
 }
+
+if [ "$ROOT_COUNT" -gt 0 ]; then
+  ps -o rss= -p $$ >/dev/null 2>&1 || {
+    printf 'fm-lint.sh: cannot read process memory, so a ShellCheck run cannot be capped.\n' >&2
+    exit 2
+  }
+  fm_lint_acquire_machine_lock
+fi
 
 overall_rc=0
 if [ "$ROOT_COUNT" -gt 0 ]; then
@@ -1620,6 +1761,7 @@ EOF
     printf 'root_deadline_seconds\t%s\n' "$root_deadline_meta"
     printf 'root_kill_grace_seconds\t%s\n' "$root_grace_meta"
     printf 'root_memory_limit_kib\t%s\n' "$root_memory_meta"
+    printf 'root_rss_limit_kib\t%s\n' "$ROOT_RSS_KIB"
     printf 'root_timing_mechanism\t%s\n' "$BOUND_MECH"
     printf 'root_count\t%s\n' "$ROOT_COUNT"
     printf 'direct_lines\t%s\n' "$direct_lines"

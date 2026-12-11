@@ -483,6 +483,10 @@ case "$target" in
     printf '\nIn %s line 2:\nshellcheck: out of memory $x\n                          ^-- SC2086 (info): Double quote to prevent globbing and word splitting.\n' "$target"
     exit 1
     ;;
+  *rss-grow*)
+    perl -e 'my $s = ""; for (1..40) { $s .= "x" x (4 * 1048576); select undef, undef, undef, 0.05; }'
+    exit 0
+    ;;
 esac
 printf '%s\n' "$target" >> "${FM_TEST_STUB_LOG:-/dev/null}"
 exit 0
@@ -1949,6 +1953,80 @@ test_root_memory_limit_reports_a_named_death() {
   pass "a root refused by its enforced memory limit fails by name with a memory reason"
 }
 
+test_resident_cap_stops_a_growing_shellcheck() {
+  local tmp fakebin out rc roots_log
+  tmp=$(fm_test_tmproot fm-lint-rss-cap)
+  fakebin=$(fm_fakebin "$tmp")
+  fm_lint_stub_reactive_shellcheck "$fakebin"
+  roots_log="$tmp/lint.roots.tsv"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/rss-grow.sh"
+  rc=0
+  out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 \
+    FM_LINT_LOCK="$tmp/lint.lock" \
+    FM_LINT_ROOT_RSS_KIB=32768 \
+    "$LINT" --telemetry "$tmp/lint.tsv" "$tmp/rss-grow.sh" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "a ShellCheck that kept allocating unexpectedly passed"$'\n'"$out"
+  assert_contains "$out" "rss-grow.sh" "the capped root was not named"
+  assert_contains "$out" "per-process limit" "the resident cap did not say why it stopped"
+  assert_contains "$out" "reason=memory" "the resident cap was not reported as a memory stop"
+  awk -F '\t' '$1 == "end" && $3 ~ /rss-grow\.sh$/ && $10 == "memory" { found=1 } END { exit !found }' \
+    "$roots_log" || fail "the sidecar did not record the resident-cap stop"
+  pass "a growing ShellCheck is stopped at the resident cap and named"
+}
+
+test_machine_lock_queues_a_second_lint() {
+  local tmp fakebin lock first_pid second_pid second_log waited
+  tmp=$(fm_test_tmproot fm-lint-machine-lock)
+  fakebin=$(fm_fakebin "$tmp")
+  fm_lint_stub_reactive_shellcheck "$fakebin"
+  lock="$tmp/lint.lock"
+  second_log="$tmp/second.log"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/blocker.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/next.sh"
+  PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_LOCK="$lock" \
+    FM_TEST_BLOCK_SECS=30 FM_TEST_STUB_PID="$tmp/first.pid" \
+    "$LINT" "$tmp/blocker.sh" >"$tmp/first.out" 2>"$tmp/first.err" &
+  first_pid=$!
+  waited=0
+  while [ "$waited" -lt 50 ] && [ ! -s "$tmp/first.pid" ]; do
+    kill -0 "$first_pid" 2>/dev/null || break
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  [ -s "$tmp/first.pid" ] || {
+    kill -TERM "$first_pid" 2>/dev/null || true
+    wait "$first_pid" 2>/dev/null || true
+    fail "the first lint never started ShellCheck"$'\n'"$(cat "$tmp/first.err" 2>/dev/null)"
+  }
+  PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_LOCK="$lock" \
+    FM_TEST_STUB_LOG="$second_log" \
+    "$LINT" "$tmp/next.sh" >"$tmp/second.out" 2>"$tmp/second.err" &
+  second_pid=$!
+  sleep 0.6
+  [ ! -s "$second_log" ] || {
+    kill -TERM "$first_pid" "$second_pid" 2>/dev/null || true
+    wait "$first_pid" "$second_pid" 2>/dev/null || true
+    fail "the second lint started ShellCheck while the first still held the lock"
+  }
+  kill -TERM "$first_pid" 2>/dev/null || true
+  wait "$first_pid" 2>/dev/null || true
+  waited=0
+  while [ "$waited" -lt 50 ] && kill -0 "$second_pid" 2>/dev/null; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$second_pid" 2>/dev/null; then
+    kill -TERM "$second_pid" 2>/dev/null || true
+    wait "$second_pid" 2>/dev/null || true
+    fail "the second lint did not start after the first released the lock"$'\n'"$(cat "$tmp/second.err" 2>/dev/null)"
+  fi
+  wait "$second_pid" 2>/dev/null || true
+  assert_contains "$(cat "$second_log")" "next.sh" "the queued lint did not analyze its file"
+  assert_contains "$(cat "$tmp/second.err")" "waiting for it to finish" \
+    "the queued lint did not say it was waiting"
+  pass "a second lint waits for the machine lock and then runs"
+}
+
 test_memory_failure_retries_without_external_sources() {
   local tmp fakebin fixture out rc log rss_kib require_bounds=0 mode
   local -a modes=(0)
@@ -2516,6 +2594,8 @@ test_jobs_are_deterministic_and_complete
 test_worker_trees_stop_on_signal
 test_root_deadline_names_the_root_and_reaps_the_tree
 test_root_memory_limit_reports_a_named_death
+test_resident_cap_stops_a_growing_shellcheck
+test_machine_lock_queues_a_second_lint
 test_memory_failure_retries_without_external_sources
 test_memory_fallback_spends_only_the_remaining_root_deadline
 test_memory_evidence_outranks_findings_and_signal_reasons
