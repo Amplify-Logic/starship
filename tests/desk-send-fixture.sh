@@ -36,7 +36,8 @@
 # burst into a placeholder plus its literal tail. A bracketed paste of four or
 # more lines folds into `[Pasted text #N +M lines]` (claude 2.1.332), and a
 # typed line feed is a new line in the box. Enter expands a placeholder back
-# into its text.
+# into its text. The tmux fake refuses a send-keys text over 16,000
+# characters, as real tmux refuses a command larger than its message size.
 
 desk_fixture_pane_env() {  # <tmux|herdr> <fixture-dir>; sets caller's pane_env
   local dir=$2
@@ -162,11 +163,11 @@ case "${1:-} ${2:-}" in
     if [ "${text#"$open"}" != "$text" ] && [ "${text%"$close"}" != "$text" ]; then
       text=${text#"$open"}
       text=${text%"$close"}
-      breaks=${text//[!$'\n']/}
-      if [ "${#breaks}" -ge 3 ]; then
+      breaks=$(printf '%s' "$text" | tr -cd '\n' | wc -c | tr -d ' ')
+      if [ "$breaks" -ge 3 ]; then
         printf '%s' "$n" > "$dir/pastes"
         printf '%s' "$text" > "$dir/paste-$n"
-        text="[Pasted text #$n +${#breaks} lines]"
+        text="[Pasted text #$n +$breaks lines]"
       elif [ "${#text}" -gt 800 ]; then
         printf '%s' "$n" > "$dir/pastes"
         printf '%s' "$text" > "$dir/paste-$n"
@@ -228,8 +229,8 @@ case "${1:-} ${2:-}" in
             draft=${draft//"[Pasted text #${paste##*-}]"/$(cat "$paste")}
             lines=$(cat "$paste"; printf x)
             lines=${lines%x}
-            breaks=${lines//[!$'\n']/}
-            draft=${draft//"[Pasted text #${paste##*-} +${#breaks} lines]"/$lines}
+            breaks=$(printf '%s' "$lines" | tr -cd '\n' | wc -c | tr -d ' ')
+            draft=${draft//"[Pasted text #${paste##*-} +$breaks lines]"/$lines}
           done
           printf '%s\n' "$draft" >> "$dir/submitted"
           if [ -e "$dir/stale-reads" ]; then
@@ -275,10 +276,18 @@ case "$*" in
       display-message)
         case "$*" in *'#{cursor_y}'*) printf '1\n' ;; *) exit 1 ;; esac ;;
       load-buffer) cat > "$dir/tmux-buffer" ;;
-      paste-buffer) "$dir/bin/herdr" pane send-text w7:p3 "$(cat "$dir/tmux-buffer")" ;;
+      paste-buffer)
+        # -p brackets the paste, as tmux does for an app that asked for it.
+        buffer=$(cat "$dir/tmux-buffer"; printf x)
+        buffer=${buffer%x}
+        case " $* " in *' -p '*) buffer=$'\033[200~'"$buffer"$'\033[201~' ;; esac
+        "$dir/bin/herdr" pane send-text w7:p3 "$buffer" ;;
       send-keys)
         case "$4" in
-          -l) "$dir/bin/herdr" pane send-text w7:p3 "$5" ;;
+          -l)
+            # tmux refuses a command larger than its message size.
+            [ "${#5}" -le 16000 ] || { echo "command too long" >&2; exit 1; }
+            "$dir/bin/herdr" pane send-text w7:p3 "$5" ;;
           Enter) "$dir/bin/herdr" pane send-keys w7:p3 enter ;;
           *) exit 1 ;;
         esac ;;

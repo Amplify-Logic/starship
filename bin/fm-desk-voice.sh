@@ -60,7 +60,7 @@
 # the pane as a key. The one exception is words with line breaks for a Claude
 # primary: they keep their lines, typed with line feeds (a new line in
 # Claude, never Enter), or as one folded paste when a blank line is among them
-# (plain_lines, paste_submit).
+# or the message is long (plain_lines, paste_submit).
 # Outcomes, one line on stdout, exit 0:
 #   sent: <backend> <target>              typed and submit confirmed
 #   sent-unconfirmed: <backend> <target> (<verdict>)
@@ -321,6 +321,9 @@ UNSENT="$STATE/desk-voice/unsent"
 . "$SCRIPT_DIR/fm-control-lib.sh"
 
 DELIVERIES="$STATE/desk-voice/deliveries"
+# A message longer than this many characters reaches a Claude primary as one
+# folded paste (paste_submit) rather than typed.
+PASTE_OVER=1000
 CLIENT_ID_RE='^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$'
 
 # The pane environment keys read from the primary's process.
@@ -713,10 +716,9 @@ composer_text() {  # <backend> <target> [rows]
 # <text> with its spaces normalized and all whitespace removed, so two readings
 # of the same words compare equal however they wrap.
 squeezed() {  # <text>
-  local text=$1 whitespace=$' \t\r\n\v\f'
-  fm_composer_normalize_spaces_var text
-  text=${text//[$whitespace]/}
-  printf '%s' "${text//$'\xE2\x81\xA3'/}"
+  local text=$1
+  fm_composer_unspaced_var text
+  printf '%s' "$text"
 }
 
 # True when Claude's footer shows a stashed draft (`› stashed`). An unreadable
@@ -869,7 +871,7 @@ send_past_draft() {  # <backend> <target> <line>
   done
 }
 
-# Send a message with a blank line into a Claude primary's empty chat box.
+# Send a message with a blank line, or a long one, into a Claude primary's empty chat box.
 # A blank row in the box reads unknown under the strict blank-row rule, so the
 # words go in as one bracketed paste (paste_text) of at least four lines,
 # which Claude always folds into one `[Pasted text #N +M lines]` placeholder
@@ -1540,16 +1542,20 @@ send_once() {
   if [ -n "$(plain_lines "$text")" ]; then
     lines=$(plain_lines "$line") || die "cannot prepare transcript"
     lines=$(composer_safe_line "$lines")
-    case "$lines" in
-      *$'\n\n'*)
-        paste=1
-        while [ "$(printf '%s' "$lines" | tr -cd '\n' | wc -c)" -lt 3 ]; do lines+=$'\n'; done
-        ;;
-    esac
+    case "$lines" in *$'\n\n'*) paste=1 ;; esac
   fi
   line=$(plain_line "$line") || die "cannot prepare transcript"
   [ -n "$line" ] || refuse "nothing to deliver"
   line=$(composer_safe_line "$line")
+  # A long message also goes to a Claude primary as one folded paste: typed,
+  # it outgrows tmux's command size and wraps past what the proof can read.
+  if [ "${#line}" -gt "$PASTE_OVER" ]; then
+    paste=1
+    [ -n "$lines" ] || lines=$line
+  fi
+  if [ "$paste" = 1 ]; then
+    while [ "$(printf '%s' "$lines" | tr -cd '\n' | wc -c)" -lt 3 ]; do lines+=$'\n'; done
+  fi
 
   # Screenshots alone never go past a draft: the captain may be typing.
   [ -n "$text" ] || composer=empty
@@ -1561,8 +1567,11 @@ send_once() {
     # message in the composer: the typing, its Enter, and any mailbox fallback
     # finish first, and the outcome is still recorded.
     trap '' TERM INT HUP
+    # The words are a plain variable, never a command's environment, which
+    # Linux caps at 128 KiB per entry for every program the send runs.
+    PRIMARY_SUBMIT_LINES=$lines
     result=$(PRIMARY_SUBMIT_ROUTE=allow-hint PRIMARY_SUBMIT_COMPOSER=$composer PRIMARY_SUBMIT_EXPECT_HOME=$expect_home \
-      PRIMARY_SUBMIT_LINES=$lines PRIMARY_SUBMIT_PASTE=$paste primary_submit "$line" ${front[@]+"${front[@]}"}) || rc=$?
+      PRIMARY_SUBMIT_PASTE=$paste primary_submit "$line" ${front[@]+"${front[@]}"}) || rc=$?
   fi
   if [ "${#front[@]}" -gt 0 ] && [ "$rc" = 1 ]; then
     printf 'not-in-front\n'

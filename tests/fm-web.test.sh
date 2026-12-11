@@ -1668,6 +1668,50 @@ test_the_owners_line_breaks_show_and_the_paste_wrapper_does_not() {
   pass "the owner's line breaks show, and Claude's paste wrapper does not"
 }
 
+# A long paste stays tidy, as Claude Code keeps it: in the message box it folds
+# into one "[Pasted text #N +M lines]" placeholder that goes whole and is made
+# whole again on sending.
+test_a_long_paste_folds_in_the_box() {
+  command -v node >/dev/null 2>&1 || { echo "skip: node not found"; return 0; }
+  local home out
+  home=$(make_home foldpaste)
+  write_basic_transcript "$(transcript "$home")"
+  serve_home "$home"
+  curl -sS "http://127.0.0.1:$(cat "$home/web.test-port")/view.js" > "$home/view.js"
+  out=$(node - "$home/view.js" <<'JS'
+const V = require(process.argv[2]);
+const out = [];
+const long = Array.from({ length: 120 }, (_, i) => 'Line ' + i).join('\n');
+const line = 'word '.repeat(300).trim();
+out.push('folds: ' + [V.pasteFolds(long), V.pasteFolds(line), V.pasteFolds('a short\npaste'), V.pasteFolds('')].join(' '));
+out.push('labels: ' + V.pasteLabel(1, long) + ' ' + V.pasteLabel(2, line) + ' ' + V.pasteLabel(3, 'a\nb'));
+const pastes = { 1: { label: V.pasteLabel(1, long), text: long }, 2: { label: V.pasteLabel(2, line), text: line } };
+const box = 'see ' + pastes[1].label + ' and ' + pastes[2].label + ' and [Pasted text #9]';
+const sent = V.expandPastes(box, pastes);
+out.push('expanded whole: ' + (sent === 'see ' + long + ' and ' + line + ' and [Pasted text #9]'));
+out.push('a removed paste is not sent: ' + (V.expandPastes('just words', pastes) === 'just words'));
+const at = ('see ' + pastes[1].label).length;
+out.push('backspace: ' + JSON.stringify(V.dropPaste(box, at, pastes, true).value.slice(0, 9)) + ' caret ' + V.dropPaste(box, at, pastes, true).caret);
+out.push('delete: ' + JSON.stringify(V.dropPaste(box, 4, pastes, false).value.slice(0, 9)));
+out.push('elsewhere: ' + V.dropPaste(box, 2, pastes, true) + ' ' + V.dropPaste(box, at, pastes, false));
+const logPaste = 'an old session said [Pasted text #2] here';
+const nested = { 1: { label: '[Pasted text #1]', text: logPaste }, 2: { label: '[Pasted text #2]', text: 'second' } };
+out.push('nested: ' + V.expandPastes('[Pasted text #1] then [Pasted text #2]', nested));
+console.log(out.join('\n'));
+JS
+) || fail "the paste rules did not run: $out"
+  assert_contains "$out" "folds: true true false false" "a long or many-line paste folds, a short one stays inline"
+  assert_contains "$out" "labels: [Pasted text #1 +119 lines] [Pasted text #2] [Pasted text #3 +1 line]" "placeholders read as Claude Code's"
+  assert_contains "$out" "expanded whole: true" "each placeholder in the box is sent as its whole text"
+  assert_contains "$out" "a removed paste is not sent: true" "a placeholder taken out of the box takes its paste with it"
+  assert_contains "$out" 'backspace: "see  and " caret 4' "Backspace just after a placeholder takes it all"
+  assert_contains "$out" 'delete: "see  and "' "Delete just before a placeholder takes it all"
+  assert_contains "$out" "elsewhere: null null" "keys away from a placeholder do as they always do"
+  assert_contains "$out" "nested: an old session said [Pasted text #2] here then second" \
+    "a paste whose text holds another placeholder's label is sent as pasted"
+  pass "a long paste folds in the message box and is sent whole"
+}
+
 # Opening the address without signing in shows what this is and how to get in;
 # the look, the icons and the manifest load for anyone on this Mac, nothing else does.
 test_the_address_without_a_sign_in_explains_itself() {
@@ -2651,6 +2695,7 @@ test_a_reply_links_files_under_the_home_and_serves_them_read_only
 test_notices_fold_away_and_pasted_pictures_show_as_pictures
 test_the_front_line_is_hidden_from_the_chat
 test_the_owners_line_breaks_show_and_the_paste_wrapper_does_not
+test_a_long_paste_folds_in_the_box
 test_the_address_without_a_sign_in_explains_itself
 test_open_signs_in_once_with_a_link_that_is_not_the_token
 test_the_mirror_is_the_pane_and_the_strip_in_plain_words

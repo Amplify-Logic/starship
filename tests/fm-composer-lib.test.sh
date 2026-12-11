@@ -24,6 +24,24 @@ set -u
 # classify <bordered> <content> [idle_re] -> echoes the verdict.
 classify() { fm_composer_classify_content "$@"; }
 
+# --- The payload proof: what the box shows against what was sent -----------
+
+# A pasted page of text is compared in a moment, not the minutes bash's own
+# whitespace substitution took, and the verdicts stay the same: the whole text
+# or only its placeholder is proof, a shorter suffix is not.
+test_payload_proof_handles_a_long_paste_quickly() {
+  local long start
+  long=$(python3 -c 'print("\n".join("Line %d of a pasted transcript, with words" % i for i in range(400)), end="")')
+  start=$(date +%s)
+  fm_composer_payload_shown "$long" "[Pasted text #1 +399 lines]" || fail "the placeholder alone must prove a long paste"
+  fm_composer_payload_shown "$long" "$(printf '%s' "$long" | tr '\n' ' ')" || fail "the whole text, however it wraps, must prove it"
+  ! fm_composer_payload_shown "$long" "[Pasted text #1]${long: -40}" || fail "a placeholder plus a tail is not proof"
+  ! fm_composer_payload_shown "$long" "${long:100}" || fail "a shorter suffix is not proof"
+  fm_composer_payload_shown $'a\xE2\x81\xA3 b' 'ab' || fail "the invisible mark is ignored"
+  [ "$(( $(date +%s) - start ))" -le 5 ] || fail "the payload proof took $(( $(date +%s) - start ))s for a long paste"
+  pass "fm_composer_payload_shown: a long paste is proven in a moment, with the same verdicts"
+}
+
 # --- Safety fix: bare shell prompt is NOT an empty agent composer -----------
 
 test_bare_shell_glyphs_are_unknown() {
@@ -2280,3 +2298,4 @@ test_claude_external_imports_dialog_is_named
 test_kiro_near_gray_ghost_is_stripped_and_real_text_survives
 test_kiro_palette_gray_ghost_is_stripped_and_chromatic_indexes_survive
 test_composer_widening_is_kiro_only
+test_payload_proof_handles_a_long_paste_quickly
