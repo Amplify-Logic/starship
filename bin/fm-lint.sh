@@ -87,7 +87,8 @@
 # cannot apply the address-space limit at all) each root still runs in its
 # own ShellCheck process with identical diagnostics. It is not unbounded:
 # every root is capped by resident memory (FM_LINT_ROOT_RSS_KIB, default
-# 2 GiB on Darwin and 8 GiB elsewhere), and only one lint holds the machine
+# 5 GiB on Darwin and 8 GiB elsewhere). Darwin also runs one ShellCheck at a
+# time unless FM_LINT_JOBS says otherwise. Only one lint holds the machine
 # lock (FM_LINT_LOCK, default /tmp/fm-lint.lock). A second lint waits.
 # Crossing the resident cap stops that ShellCheck and names the root.
 #
@@ -361,7 +362,7 @@ fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds>
     wait "$FM_LINT_WORKER_RUN_PID" || invocation_rc=$?
     FM_LINT_WORKER_RUN_PID=
   else
-    fm_lint_exec_rss_capped "$path" "${FM_LINT_ROOT_RSS_KIB:-2097152}" \
+    fm_lint_exec_rss_capped "$path" "${FM_LINT_ROOT_RSS_KIB:-5242880}" \
       "$FM_LINT_SHELLCHECK" "$@" -- "$path" > "$root_out" 2> "$root_err" &
     FM_LINT_WORKER_RUN_PID=$!
     wait "$FM_LINT_WORKER_RUN_PID" || invocation_rc=$?
@@ -841,7 +842,14 @@ fm_lint_run_backend_purity() {
   }
 }
 
-JOBS=${FM_LINT_JOBS:-2}
+# Darwin runs one ShellCheck at a time. The heaviest file still needs more
+# than 2 GiB with source following turned off, and two of those would crowd
+# a 16 GiB machine. An explicit FM_LINT_JOBS or --jobs still wins.
+if [ -z "${FM_LINT_JOBS:-}" ] && [ "$(uname)" = Darwin ]; then
+  JOBS=1
+else
+  JOBS=${FM_LINT_JOBS:-2}
+fi
 TELEMETRY=${FM_LINT_TELEMETRY:-}
 FAST=0
 ANALYSIS_MODE=full
@@ -1249,8 +1257,10 @@ ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # cap's ~5.33 GiB wall caught bin/fm-spawn.sh, bin/fm-teardown.sh,
 # tests/fm-pending-reply.test.sh. CI runs one root per
 # lint job, so worst-case resident demand is ~8 GiB plus runner overhead,
-# inside the 16 GiB runner. Local lint defaults to two workers. A root that
-# exceeds its cap fails by name. Tests point production imports at
+# inside the 16 GiB runner. On Darwin the resident cap below is 5 GiB and
+# one ShellCheck runs at a time, because bin/fm-spawn.sh exceeds 2 GiB even
+# without source following. Elsewhere a local lint still defaults to two
+# workers. A root that exceeds its cap fails by name. Tests point production imports at
 # source=/dev/null so one test does not load that module's source graph;
 # CI still lints the module as its own root. The resident cap below stops a
 # ShellCheck that keeps growing anyway.
@@ -1258,7 +1268,7 @@ ROOT_MEMORY_KIB=${FM_LINT_ROOT_MEMORY_KIB:-12582912}
 if [ -n "${FM_LINT_ROOT_RSS_KIB:-}" ]; then
   ROOT_RSS_KIB=$FM_LINT_ROOT_RSS_KIB
 elif [ "$(uname)" = Darwin ]; then
-  ROOT_RSS_KIB=2097152
+  ROOT_RSS_KIB=5242880
 else
   ROOT_RSS_KIB=8388608
 fi
