@@ -265,7 +265,7 @@ fi
 if [ "$ADAPTER" = claude ]; then
   input=$(cat 2>/dev/null || printf '')
   if command -v jq >/dev/null 2>&1; then
-    IFS=$'\t' read -r MODEL EFFORT CONTEXT_USED QUOTA_USED COST <<EOF
+    IFS=$'\t' read -r MODEL EFFORT CONTEXT_USED QUOTA_USED QUOTA_WINDOW COST <<EOF
 $(printf '%s' "$input" | jq -r '
   [
     (.model.display_name // .model.id // "--" | tostring),
@@ -277,10 +277,14 @@ $(printf '%s' "$input" | jq -r '
         if . < 0 then 0 elif . > 100 then 100 else . end)
       else "--"
       end),
-    (if (.rate_limits.five_hour.used_percentage | type) == "number"
-      then (.rate_limits.five_hour.used_percentage | floor)
-      else "--"
-      end),
+    ([ (.rate_limits.five_hour.used_percentage
+          | if type == "number" then {used: floor, label: "5h"} else empty end),
+       (.rate_limits.seven_day.used_percentage
+          | if type == "number" then {used: floor, label: "wk"} else empty end) ]
+      | (map(.used) | max) as $binding
+      | if $binding == null then "--", "-"
+        else $binding, (map(select(.used == $binding) | .label) | join("/"))
+        end),
     (if (.cost.total_cost_usd | type) == "number"
       then .cost.total_cost_usd
       else "--"
@@ -288,6 +292,7 @@ $(printf '%s' "$input" | jq -r '
   ] | @tsv
 ' 2>/dev/null)
 EOF
+    [ "$QUOTA_WINDOW" != - ] || QUOTA_WINDOW=
   fi
 fi
 
