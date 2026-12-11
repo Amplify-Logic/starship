@@ -90,6 +90,8 @@
 # 5 GiB on Darwin and 8 GiB elsewhere). Darwin also runs one ShellCheck at a
 # time unless FM_LINT_JOBS says otherwise. Only one lint holds the machine
 # lock (FM_LINT_LOCK, default /tmp/fm-lint.lock). A second lint waits.
+# No ShellCheck starts while FM_LINT_SHELLCHECK_CEILING (default 2) are
+# already alive anywhere on the machine, whichever lint or lock owns them.
 # Crossing the resident cap stops that ShellCheck and names the root.
 #
 # If a source-following root exits with a memory failure, it is retried once
@@ -268,15 +270,15 @@ fm_lint_classify_root() {  # <rc> <root-stderr-file>
 # ulimit -v is not enforceable on macOS, so this watcher is what keeps a
 # source-following run from growing without a limit. Exit 251 is the memory
 # status the caller already classifies. The watcher replaces this process.
-fm_lint_exec_rss_capped() {  # <root-path> <cap-kib> <command...>
-  local root=$1 cap=$2
-  shift 2
+fm_lint_exec_rss_capped() {  # <root-path> <cap-kib> <pgid-file> <command...>
+  local root=$1 cap=$2 pgid_file=$3
+  shift 3
   # Own process group, matching the bounded watchdog: the worker's kill sweep
   # must not take this watcher down before it has stopped ShellCheck, and a
   # worker that dies outright is still noticed by the parent-pid check below.
   exec perl -e 'setpgrp(0, 0) or die "setpgrp: $!"; exec @ARGV or die "exec: $!"' \
-    perl -MPOSIX=WNOHANG,setpgid - "$root" "$cap" "$@" <<'PERL'
-my ($root, $cap) = (shift, shift);
+    perl -MPOSIX=WNOHANG,setpgid - "$root" "$cap" "$pgid_file" "$@" <<'PERL'
+my ($root, $cap, $pgid_file) = (shift, shift, shift);
 my $child = fork();
 exit 127 unless defined $child;
 if ($child == 0) {
@@ -286,6 +288,9 @@ if ($child == 0) {
   exit 127;
 }
 setpgid($child, $child);
+# The caller kills this group after the watcher returns unless the file is gone,
+# which happens only once ShellCheck has been reaped here.
+if (open my $pf, ">", $pgid_file) { print $pf "$child\n"; close $pf; }
 my $parent = getppid();
 my $footprint = ($^O eq "darwin" && -x "/usr/bin/footprint") ? "/usr/bin/footprint" : "";
 my $stop_group = sub {
@@ -298,6 +303,7 @@ while (1) {
   my $done = waitpid($child, WNOHANG);
   if ($done == $child) {
     my $status = $?;
+    unlink $pgid_file;
     exit(($status & 127) ? 128 + ($status & 127) : $status >> 8);
   }
   exit 127 if $done == -1;
@@ -333,6 +339,7 @@ while (1) {
     print STDERR "fm-lint: $root stopped: shellcheck used $rss KiB of memory, over the $cap KiB per-process limit\n";
     $stop_group->();
     waitpid($child, 0);
+    unlink $pgid_file;
     exit 251;
   }
   select undef, undef, undef, 0.1;
@@ -340,11 +347,31 @@ while (1) {
 PERL
 }
 
+# Machine-wide ShellCheck ceiling: a per-process cap does not bound the total,
+# and lints that do not share the machine lock (test suites, other checkouts)
+# once had 225 ShellCheck processes alive together. Wait until fewer than
+# FM_LINT_SHELLCHECK_CEILING (default 2) are alive before starting another.
+fm_lint_wait_shellcheck_slot() {  # <path>
+  local ceiling=${FM_LINT_SHELLCHECK_CEILING:-2} alive announced=0
+  while :; do
+    alive=$(ps -A -o comm= 2>/dev/null | awk '{ n = split($0, p, "/"); if (p[n] == "shellcheck") c++ } END { print c + 0 }')
+    [ "$alive" -ge "$ceiling" ] || return 0
+    if [ "$announced" -eq 0 ]; then
+      printf 'fm-lint: %s ShellCheck processes alive (ceiling %s); waiting before %s\n' \
+        "$alive" "$ceiling" "$1" >&2
+      announced=1
+    fi
+    sleep 0.5
+  done
+}
+
 # Run one ShellCheck invocation under the given deadline and the per-root
 # address-space limit, returning its exit status in FM_LINT_LAST_RC.
 fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds> <args...>
   local path=$1 root_out=$2 root_err=$3 rss_file=$4 seconds=$5 invocation_rc=0
+  local pgid_file=$rss_file.pgid pgid
   shift 5
+  fm_lint_wait_shellcheck_slot "$path"
   if [ "${FM_LINT_INTERNAL_BOUNDED:-none}" != none ]; then
     # The watchdog runs in a process group of its own (the same setpgrp hop the
     # workers use), so the owner's TERM-then-KILL group sweep cannot kill it
@@ -362,11 +389,19 @@ fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds>
     wait "$FM_LINT_WORKER_RUN_PID" || invocation_rc=$?
     FM_LINT_WORKER_RUN_PID=
   else
-    fm_lint_exec_rss_capped "$path" "${FM_LINT_ROOT_RSS_KIB:-5242880}" \
+    rm -f "$pgid_file"
+    fm_lint_exec_rss_capped "$path" "${FM_LINT_ROOT_RSS_KIB:-5242880}" "$pgid_file" \
       "$FM_LINT_SHELLCHECK" "$@" -- "$path" > "$root_out" 2> "$root_err" &
     FM_LINT_WORKER_RUN_PID=$!
     wait "$FM_LINT_WORKER_RUN_PID" || invocation_rc=$?
     FM_LINT_WORKER_RUN_PID=
+    # A watcher that returned without reaping its ShellCheck leaves the group
+    # id behind; stop that ShellCheck before the next one can start.
+    if [ -f "$pgid_file" ]; then
+      pgid=$(cat "$pgid_file" 2>/dev/null || true)
+      case "$pgid" in ''|*[!0-9]*) ;; *) kill -KILL -- "-$pgid" 2>/dev/null || true ;; esac
+      rm -f "$pgid_file"
+    fi
   fi
   FM_LINT_LAST_RC=$invocation_rc
 }
