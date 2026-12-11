@@ -1293,7 +1293,7 @@ winches() { [ -f "$1" ] && wc -l < "$1" | tr -d ' ' || echo 0; }
 
 test_repaint_asks_only_the_terminal_views_to_draw_again() {
   new_case true
-  local in_terminal elsewhere other_session out
+  local in_terminal elsewhere other_session watch i
   winch_logger "$C/in-terminal.log"; in_terminal=$LOGGER_PID
   winch_logger "$C/elsewhere.log"; elsewhere=$LOGGER_PID
   winch_logger "$C/other-session.log"; other_session=$LOGGER_PID
@@ -1306,15 +1306,22 @@ test_repaint_asks_only_the_terminal_views_to_draw_again() {
     printf '%s 910 ttys010 herdr\n' "$elsewhere"
     printf '%s 902 ttys011 herdr --session other\n' "$other_session"
   } > "$FAKE_PS"
-  out=$(desk repaint) || fail "repaint failed: $out"
-  assert_contains "$out" "Asked 1 Terminal view(s) to draw again." "repaint did not count the one Terminal view"
-  sleep 0.3
-  assert_equals 1 "$(winches "$C/in-terminal.log")" "the client in a Terminal window was not asked to draw again"
+  FM_DESK_REPAINT_EVERY=0.2 python3 "$DESK" repaint --watch &
+  watch=$!
+  i=0
+  while [ "$(winches "$C/in-terminal.log")" -lt 1 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  : > "$FAKE_PS"
+  i=0
+  while kill -0 "$watch" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+  kill -0 "$watch" 2>/dev/null && { kill "$watch"; fail "the watch kept running after the last Terminal view closed"; }
+  wait "$watch" 2>/dev/null
+  sleep 0.1
+  [ "$(winches "$C/in-terminal.log")" -ge 1 ] || fail "the client in a Terminal window was not asked to draw again"
   assert_equals 0 "$(winches "$C/elsewhere.log")" "a client outside Terminal was signalled"
   assert_equals 0 "$(winches "$C/other-session.log")" "a client of another session was signalled"
   kill "$in_terminal" "$elsewhere" "$other_session" 2>/dev/null
   wait "$in_terminal" "$elsewhere" "$other_session" 2>/dev/null
-  pass "desk: repaint asks only the Herdr clients in Terminal windows to draw again"
+  pass "desk: the repaint watch asks only the Herdr clients in Terminal windows to draw again"
 }
 
 test_the_repaint_watch_keeps_going_until_the_terminal_view_closes() {

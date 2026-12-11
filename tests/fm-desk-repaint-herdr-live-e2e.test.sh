@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live guard for the desk's repaint (bin/fm-desk.py repaint): what it relies on
+# Live guard for the desk's repaint (bin/fm-desk.py repaint --watch): what it relies on
 # from a real Herdr client.
 #
 # macOS Terminal redraws a whole row when any cell in it changes, and with a

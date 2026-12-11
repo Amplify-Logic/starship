@@ -2316,7 +2316,7 @@ A release that changed the foreground-client contract, the window-grid requireme
 
 ### Client repaint on SIGWINCH (desk repaint)
 
-`bin/fm-desk.py repaint` clears the stray lines macOS Terminal leaves across pane borders by sending each Terminal-hosted Herdr client SIGWINCH at an unchanged size.
+`bin/fm-desk.py repaint --watch` clears the stray lines macOS Terminal leaves across pane borders by sending each Terminal-hosted Herdr client SIGWINCH at an unchanged size.
 It relies on three Herdr facts: each such signal adds one full repaint of the client screen, that repaint never clears the screen first (no `ESC[2J`), and the programs in the panes get no SIGWINCH from it.
 
 Measured on 2026-12-05 against Herdr 0.9.5 on macOS 26.5.1 aarch64:

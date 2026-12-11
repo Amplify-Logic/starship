@@ -38,17 +38,17 @@ Usage:
                                 answer's words; a refusal exits 3, and with no
                                 terminal to ask and no --yes it starts nothing
                                 and exits 2
-  fm-desk.py repaint [--watch]  ask every Herdr client that shows the session in
-                                a macOS Terminal window to draw its whole
-                                screen again (SIGWINCH at an unchanged size),
-                                which clears the stray dark lines Terminal
-                                leaves across pane borders when it redraws only
-                                the rows that changed; with --watch, keep doing
-                                that every FM_DESK_REPAINT_EVERY seconds until
-                                no such client is left, one watch per home at a
-                                time (state/desk-repaint.lock). `open` and
-                                `onboard` start the watch in the background
-                                whenever a Terminal window shows the session
+  fm-desk.py repaint --watch    every FM_DESK_REPAINT_EVERY seconds, ask each
+                                Herdr client that shows the session in a macOS
+                                Terminal window to draw its whole screen again
+                                (SIGWINCH at an unchanged size), which clears
+                                the stray dark lines Terminal leaves across
+                                pane borders when it redraws only the rows that
+                                changed; it stops when no such client is left,
+                                one watch per home at a time
+                                (state/desk-repaint.lock). `open` and `onboard`
+                                start it in the background whenever a Terminal
+                                window shows the session
   fm-desk.py install-command    put `starship` and `onboard-starship` on PATH:
                                 each in ~/.local/bin becomes a link to this
                                 script, unless another command by that name is
@@ -185,7 +185,7 @@ SINGLE_KEYS = ("workspace", "main", "sidebar", "firstmate", "terminal")
 TERMINALS = {"terminal": "Terminal", "ghostty": "Ghostty"}
 # Terminal shows 24-bit color only from this macOS major version on.
 TERMINAL_TRUECOLOR_MACOS = 26
-# Seconds between two repaints of the Terminal views (cmd_repaint).
+# Seconds between two repaints of the Terminal views (cmd_repaint_watch).
 REPAINT_EVERY = 3.0
 
 
@@ -533,27 +533,21 @@ def repaint_every() -> float:
     return value if value > 0 else REPAINT_EVERY
 
 
-def repaint(clients: List[int]) -> int:
-    """Ask each Herdr client to draw its whole screen again; how many were asked.
+def repaint(clients: List[int]) -> None:
+    """Ask each Herdr client to draw its whole screen again.
 
     A Herdr client that gets SIGWINCH at an unchanged size rewrites every cell
     of its screen without clearing it first, and the panes inside get no
     signal, so nothing flickers and no program redraws.
     """
-    asked = 0
     for pid in clients:
         try:
             os.kill(pid, signal.SIGWINCH)
-            asked += 1
         except (ProcessLookupError, PermissionError):
             pass
-    return asked
 
 
-def cmd_repaint(watch: bool) -> int:
-    if not watch:
-        say("Asked %d Terminal view(s) to draw again." % repaint(terminal_clients(processes())))
-        return 0
+def cmd_repaint_watch() -> int:
     state = os.path.join(home_dir(), "state")
     try:
         os.makedirs(state, exist_ok=True)
@@ -1666,8 +1660,8 @@ def main(argv: List[str]) -> int:
             return cmd_install_command()
         if command == "onboard" and len(argv) == 1:
             return cmd_onboard()
-        if command == "repaint" and argv[1:] in ([], ["--watch"]):
-            return cmd_repaint(watch=len(argv) == 2)
+        if command == "repaint" and argv[1:] == ["--watch"]:
+            return cmd_repaint_watch()
         usage()
         return 2
     except Refused as error:
