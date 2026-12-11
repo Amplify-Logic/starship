@@ -304,6 +304,9 @@ FM_TEST_HERMETIC_HOME=$(mktemp -d "${TMPDIR:-/tmp}/fm-hermetic-home.XXXXXX") || 
 mkdir -p "$FM_TEST_HERMETIC_HOME/state"
 FM_TEST_CLEANUP_DIRS+=("$FM_TEST_HERMETIC_HOME")
 export FM_HOME="$FM_TEST_HERMETIC_HOME"
+# A suite's lints serialize among themselves, never behind a real lint holding
+# the machine lock (bin/fm-lint.sh), which could stall the suite for minutes.
+export FM_LINT_LOCK="$FM_TEST_HERMETIC_HOME/fm-lint.lock"
 
 # --- process-event runner reaping -------------------------------------------
 #

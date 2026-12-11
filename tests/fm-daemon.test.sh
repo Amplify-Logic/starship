@@ -6,10 +6,6 @@
 # (persistent-Enter-swallow, max-defer wedge alarms, fm-send typed-plane swallow
 # reporting, composer-pending ANSI parsing). The operator-visible inject flow
 # lives in fm-afk-inject-e2e and fm-wake-daemon-lifecycle-e2e.
-# Cross-file use of the helpers below lives in bin/fm-supervise-daemon.sh,
-# which CI lints as its own root. Following that program from this test loads
-# its whole source graph into one ShellCheck process.
-# shellcheck disable=SC2034,SC2329
 set -u
 
 # shellcheck source=tests/wake-helpers.sh
@@ -506,6 +502,7 @@ EOF
   chmod +x "$fakebin/fm-wake-drain.sh"
   (
     FM_DAEMON_DIR="$fakebin"
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     handle_wake() { printf '%s\n' "$1" >> "$attempts"; [ "$1" != 'signal: first' ]; }
     ! handle_durable_wakes fallback "$state"
   ) || fail "a failed wake classification was acknowledged"
@@ -550,6 +547,7 @@ printf 'WAKE_ACK_REQUIRED: retry --ack-through 1 --recovery-generation gen\n' >&
 EOF
   chmod +x "$fakebin/fm-wake-drain.sh"
   (
+    # shellcheck disable=SC2034 # Read by the sourced daemon code.
     FM_DAEMON_DIR="$fakebin"
     # shellcheck disable=SC2329 # Invoked indirectly by the function under test.
     _fm_status_read_span() { return 1; }
@@ -855,7 +853,9 @@ test_stale_diagnostic_wedge_survives_busy_housekeeping() {
       && echo $(( $(date +%s) - 500 )) > "$state/.subsuper-paused-$key"
 
     (
+      # shellcheck disable=SC2329 # Called by the sourced daemon code.
       kill() { printf 'kill %s\n' "$*" >> "$action_log"; }
+      # shellcheck disable=SC2329 # Called by the sourced daemon code.
       fm_backend_send_text_submit() { printf 'interrupt %s\n' "$*" >> "$action_log"; }
       LOG="$dir/daemon.log" FM_STATE_OVERRIDE="$state" handle_wake "$reason" "$state"
       PATH="$fakebin:$PATH" FM_FAKE_TMUX_WINDOW="$win" FM_FAKE_TMUX_CAPTURE="$pane" \
@@ -1696,6 +1696,7 @@ test_housekeeping_overdue_initial_publication_reconciles_resume() {
       FM_HOME="$dir" FM_STATE_OVERRIDE="$state" . "$ROOT/bin/fm-wake-lib.sh"
       original_append=$(declare -f fm_wake_status_append_self_announced)
       eval "${original_append/fm_wake_status_append_self_announced ()/original_append_impl ()}"
+      # shellcheck disable=SC2329 # Called by the sourced daemon code.
       fm_wake_status_append_self_announced() {
         case "$3" in blocked*)
           [ "$timing" != before ] || printf 'working: resumed\n' >> "$2"
@@ -3452,6 +3453,7 @@ test_wedge_alarm_shutdown_stops_active_notifier_group() {
     pid=$!
     while [ ! -s "$child_file" ]; do sleep 0.05; done
     child=$(cat "$child_file")
+    # shellcheck disable=SC2034 # Read by the sourced daemon code.
     WEDGE_ALARM_NOTIFIER_PID=$pid
     wedge_alarm_stop_active_notifier
     if kill -0 "$child" 2>/dev/null; then
@@ -3484,6 +3486,7 @@ test_inject_wedge_alarm_throttles_when_marker_cannot_be_written() {
   state="$dir/state"; log="$dir/alert.log"; daemon_log="$dir/daemon.log"
   escalate_add "$state" "needs-decision: pick A"
   chmod u-w "$state"
+  # shellcheck disable=SC2034 # Read by the sourced daemon code.
   WEDGE_ALARM_LAST_EPOCH=0
   LOG="$daemon_log" FM_WEDGE_ALARM_LOG="$log" FM_MAX_DEFER_SECS=600 \
     FM_WEDGE_ALARM_CHANNEL=osascript FM_SUPERVISOR_BACKEND=herdr \
@@ -3671,6 +3674,7 @@ test_discover_supervisor_hc() {
 # adapter's two-threads error, anything else: that thread id).
 t3_discovery_stub() {
   fm_backend_source t3code || fail "could not source the t3code adapter"
+  # shellcheck disable=SC2329 # Called by the sourced daemon code.
   fm_backend_t3code_thread_for_home() {
     printf '%s\n' "$1" >> "${FM_FAKE_T3_CALLS:?}"
     case "${FM_FAKE_T3_THREAD:-}" in
@@ -3759,7 +3763,9 @@ test_pane_is_busy_t3code_trusts_native_verdict_without_capture() {
   dir=$(make_supercase primary-t3code-busy)
   (
     fm_backend_source t3code || fail "could not source the t3code adapter"
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_capture() { : > "$dir/capture-called"; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_t3code_probe() {
       [ "$1" = thread-captain ] || : > "$dir/unexpected-probe"
       printf '%s' "${FM_FAKE_T3_ROW:?}"
@@ -3783,7 +3789,9 @@ test_pane_is_busy_herdr_native_busy_state() {
   local dir
   dir=$(make_supercase primary-herdr-busy)
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_busy_state() { [ "$1" = herdr ] && [ "$2" = "default:w1:p2" ] || fail "unexpected busy_state args: $1 $2"; printf 'busy'; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_capture() { fail "capture should not be consulted when busy_state is conclusive"; }
     FM_STATE_OVERRIDE="$dir/state" FM_DAEMON_PRIMARY_HARNESS=claude pane_is_busy "default:w1:p2" herdr \
       || fail "pane_is_busy should report busy from herdr's native busy_state"
@@ -3793,7 +3801,9 @@ test_pane_is_busy_herdr_native_busy_state() {
 
 test_primary_busy_guard_is_harness_scoped() {
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_busy_state() { printf 'unknown'; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_capture() { printf 'esc interrupt\n'; }
     if FM_DAEMON_PRIMARY_HARNESS=claude pane_is_busy "default:w1:p2" herdr; then
       fail "OpenCode's rendered signature must not classify a Claude primary busy"
@@ -3816,16 +3826,19 @@ test_pane_is_busy_defaults_to_tmux_when_backend_omitted() {
 
 test_pane_input_pending_herdr_dispatch() {
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_composer_state() { [ "$1" = herdr ] && [ "$2" = "default:w1:p2" ] || fail "unexpected composer_state args: $1 $2"; printf 'pending'; }
     pane_input_pending "default:w1:p2" herdr || fail "pane_input_pending should report pending from herdr composer_state"
   ) || fail "herdr pane_input_pending (pending case) subshell failed"
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_composer_state() { printf 'empty'; }
     if pane_input_pending "default:w1:p2" herdr; then
       fail "pane_input_pending should report not-pending for an empty herdr composer"
     fi
   ) || fail "herdr pane_input_pending (empty case) subshell failed"
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_composer_state() { printf 'future-state'; }
     pane_input_pending "default:w1:p2" herdr \
       || fail "pane_input_pending should defer on an unrecognized composer state"
@@ -3839,9 +3852,13 @@ test_inject_msg_herdr_busy_guard_defers() {
   state="$dir/state"
   afk_enter "$state"
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_target_exists() { [ "$1" = herdr ] && [ "$2" = "default:w1:p2" ] || fail "unexpected target_exists args: $1 $2"; return 0; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     pane_is_busy() { return 0; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_composer_state() { fail "composer_state should not be consulted once the busy-guard already deferred"; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_send_text_submit() { fail "send_text_submit should not run when the busy-guard defers"; }
     if FM_SUPERVISOR_BACKEND=herdr FM_SUPERVISOR_TARGET="default:w1:p2" inject_msg "hello" "$state"; then
       fail "inject_msg should defer (return non-zero) when the herdr supervisor pane is busy"
@@ -3856,9 +3873,13 @@ test_inject_msg_herdr_composer_guard_defers() {
   state="$dir/state"
   afk_enter "$state"
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_target_exists() { return 0; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     pane_is_busy() { return 1; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_composer_state() { [ "$1" = herdr ] && [ "$2" = "default:w1:p2" ] || fail "unexpected composer_state args: $1 $2"; printf 'pending'; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_send_text_submit() { fail "send_text_submit should not run when the composer-guard defers"; }
     if FM_SUPERVISOR_BACKEND=herdr FM_SUPERVISOR_TARGET="default:w1:p2" inject_msg "hello" "$state"; then
       fail "inject_msg should defer when the herdr composer has pending input"
@@ -3873,8 +3894,11 @@ test_inject_msg_herdr_pane_gone_defers() {
   state="$dir/state"
   afk_enter "$state"
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_target_exists() { return 1; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     pane_is_busy() { fail "busy guard should not be consulted once the pane-exists check already failed"; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_send_text_submit() { fail "send_text_submit should not run when the pane does not exist"; }
     if FM_SUPERVISOR_BACKEND=herdr FM_SUPERVISOR_TARGET="default:w1:gone" inject_msg "hello" "$state"; then
       fail "inject_msg should defer when the herdr target does not exist"
@@ -3889,9 +3913,13 @@ test_inject_msg_herdr_submits_through_backend_dispatch() {
   state="$dir/state"
   afk_enter "$state"
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_target_exists() { return 0; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     pane_is_busy() { return 1; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_composer_state() { printf 'empty'; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_send_text_submit() {
       [ "$1" = herdr ] && [ "$2" = "default:w1:p2" ] || fail "unexpected send_text_submit args: $1 $2"
       printf '%s\n' "$3" > "$dir/sent.log"
@@ -3916,9 +3944,13 @@ test_inject_msg_defers_on_dead_shell_unknown() {
   state="$dir/state"
   afk_enter "$state"
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_target_exists() { return 0; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     pane_is_busy() { return 1; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_composer_state() { printf 'unknown'; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_send_text_submit() { fail "send_text_submit must NOT run when the composer is a dead shell (unknown)"; }
     if FM_SUPERVISOR_BACKEND=herdr FM_SUPERVISOR_TARGET="default:w1:p2" inject_msg "hello" "$state"; then
       fail "inject_msg should defer (never inject) when the composer reads unknown (dead shell / unreadable)"
@@ -3933,9 +3965,13 @@ test_inject_msg_defers_on_unrecognized_composer_state() {
   state="$dir/state"
   afk_enter "$state"
   (
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_target_exists() { return 0; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     pane_is_busy() { return 1; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_composer_state() { printf 'future-state'; }
+    # shellcheck disable=SC2329 # Called by the sourced daemon code.
     fm_backend_send_text_submit() { fail "send_text_submit must not run for an unrecognized composer state"; }
     if FM_SUPERVISOR_BACKEND=herdr FM_SUPERVISOR_TARGET="default:w1:p2" inject_msg "hello" "$state"; then
       fail "inject_msg should defer on an unrecognized composer state"

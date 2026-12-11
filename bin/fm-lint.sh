@@ -261,7 +261,9 @@ fm_lint_classify_root() {  # <rc> <root-stderr-file>
   esac
 }
 
-# Stop one ShellCheck when its process group exceeds the resident cap.
+# Stop one ShellCheck when its process group exceeds the resident cap. On macOS
+# the larger of RSS and the physical footprint counts, so pages the kernel has
+# compressed or swapped out still count against the cap.
 # ulimit -v is not enforceable on macOS, so this watcher is what keeps a
 # source-following run from growing without a limit. Exit 251 is the memory
 # status the caller already classifies. The watcher replaces this process.
@@ -284,6 +286,7 @@ if ($child == 0) {
 }
 setpgid($child, $child);
 my $parent = getppid();
+my $footprint = ($^O eq "darwin" && -x "/usr/bin/footprint") ? "/usr/bin/footprint" : "";
 my $stop_group = sub {
   kill "TERM", -$child;
   select undef, undef, undef, 0.2;
@@ -301,12 +304,29 @@ while (1) {
     $stop_group->();
     exit 143;
   }
-  my $rss = 0;
-  if (open my $ps, "-|", "ps", "-g", $child, "-o", "rss=") {
+  my ($rss, @pids) = (0);
+  if (open my $ps, "-|", "ps", "-A", "-o", "pid=,pgid=,rss=") {
     while (<$ps>) {
-      $rss += $1 if /^\s*(\d+)/;
+      next unless /^\s*(\d+)\s+(\d+)\s+(\d+)/ && $2 == $child;
+      push @pids, $1;
+      $rss += $3;
     }
     close $ps;
+  }
+  my $fp;
+  if ($footprint && @pids && defined(my $reader = open $fp, "-|")) {
+    if (!$reader) {
+      open STDERR, ">", "/dev/null";
+      exec $footprint, map { ("-p", $_) } @pids;
+      exit 127;
+    }
+    my %unit = (B => 1 / 1024, KB => 1, MB => 1024, GB => 1024 * 1024);
+    my $physical = 0;
+    while (<$fp>) {
+      $physical += $1 * $unit{$2} if /^\s*phys_footprint:\s*([\d.]+)\s*(B|KB|MB|GB)\s*$/;
+    }
+    close $fp;
+    $rss = int($physical) if $physical > $rss;
   }
   if ($cap > 0 && $rss > $cap) {
     print STDERR "fm-lint: $root stopped: shellcheck used $rss KiB of memory, over the $cap KiB per-process limit\n";
