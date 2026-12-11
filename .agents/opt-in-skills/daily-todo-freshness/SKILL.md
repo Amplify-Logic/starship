@@ -1,15 +1,19 @@
 ---
 name: daily-todo-freshness
 description: >-
-  Agent-only verification procedure for any captain-facing "waiting on you" surface.
-  Load before producing or updating a daily to-do, needs-you, waiting-on-you, or morning-brief page, before re-checking the `recheck:` items a channel-intake claim lists, and before claiming in chat that a person or thread is waiting on the captain.
-  Owns the clock rule, re-reading each item at its source, the other-party acknowledgement check, the closing rules, the pre-publish re-read, and labelling discipline.
+  Load before producing or updating a daily to-do, needs-you or morning-brief page, before re-checking a channel-intake claim's `recheck:` items, and before telling the captain that a person or thread is waiting on them.
 user-invocable: false
 metadata:
   internal: true
 ---
 
 # daily-todo-freshness
+
+## When to load
+
+- Before producing or updating a daily to-do, needs-you, waiting-on-you, or morning-brief page.
+- Before re-checking the `recheck:` items a channel-intake claim lists.
+- Before claiming in chat that a person or thread is waiting on the captain.
 
 Load this before producing or updating any captain-facing to-do, needs-you, or waiting-on-you surface, and before claiming in chat that anything is waiting on the captain.
 This skill is the single owner of the verification procedure for those surfaces.

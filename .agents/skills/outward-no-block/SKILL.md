@@ -1,8 +1,7 @@
 ---
 name: outward-no-block
 description: >-
-  Switch this home's worker outward check off (No Block) when the captain invokes /outward-no-block or explicitly asks for no block.
-  Every worker then sends, replies, answers invites, changes the calendar, runs Zapier and controls the browser whenever its instructions say to.
+  Use when the captain invokes /outward-no-block or asks for no block: turns the worker outward check off, so every worker sends, replies, answers invites, changes the calendar, runs Zapier and uses the browser as told.
 user-invocable: true
 metadata:
   internal: true

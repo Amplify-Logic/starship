@@ -363,6 +363,8 @@ fm_brief_task_placeholders_present() {  # <file>
   spec=$(fm_brief_task_heading_body "$file" "## Firstmate spec")
   [ "$(printf '%s' "$intent" | tr -d '[:space:]')" = '{TASK}' ] && return 0
   [ "$(printf '%s' "$spec" | tr -d '[:space:]')" = '{FIRSTMATE_SPEC}' ] && return 0
+  # The scaffold puts the spec placeholder on its `Goal:` line.
+  printf '%s\n' "$spec" | grep -Eq '^[[:space:]]*Goal:[[:space:]]*[{]FIRSTMATE_SPEC[}][[:space:]]*$' && return 0
   return 1
 }
 
@@ -476,10 +478,10 @@ fm_pr_target_block() {
   cat <<'EOF'
 
 ## PR target
-This repository may be a fork, and `gh` defaults a fork's pull request to the parent repository, so always name the repository your worktree's `origin` points at.
-Resolve it once from the remote itself - `ORIGIN_REPO=$(git remote get-url origin | sed -E 's#^[^/]*//[^/]*/##; s#^[^:/]*:##; s#\.git$##')` - and pass `--repo "$ORIGIN_REPO"` on PR creation.
-Do not resolve it with a bare `gh repo view`: on a fork that reports the parent repository, which is the mistake this guards against.
-Before you append the done line, confirm the PR URL the forge printed is under `$ORIGIN_REPO`; if it is not, close that PR and raise it again against `$ORIGIN_REPO`.
+This repository may be a fork, and `gh` sends a fork's pull request to the parent repository by default.
+Resolve origin once with `ORIGIN_REPO=$(git remote get-url origin | sed -E 's#^[^/]*//[^/]*/##; s#^[^:/]*:##; s#\.git$##')` and pass `--repo "$ORIGIN_REPO"` on PR creation.
+Do not resolve it with a bare `gh repo view`, which reports the parent.
+Before the done line, confirm the PR URL is under `$ORIGIN_REPO`; if not, close that PR and raise it again there.
 EOF
 }
 
@@ -491,7 +493,7 @@ fm_readable_rule() {  # <what>
   local doc
   doc="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docs/house-style.md"
   # shellcheck disable=SC2016 # the backticks are Markdown in the brief, not a command
-  printf '%s for a person, as `%s` sets out: open with a short plain-words summary they can take in within about a minute (what was found or changed, what it means, what they need to decide), keep sentences short with no jargon or internal labels, list any decisions as a short numbered list with a recommendation for each, and put evidence, tables and detail below under a clear heading.\n' "$1" "$doc"
+  printf '%s for a person, as `%s` sets out: open with a short plain-words summary they can take in within about a minute (what changed or was found, what it means, what to decide), keep sentences short and free of jargon, list decisions as a numbered list with a recommendation each, and put detail below under a clear heading.\n' "$1" "$doc"
 }
 
 # Single owner of the public PR text instruction shared by every ship mode that
@@ -511,15 +513,11 @@ fm_pr_text_block() {
 ## Public PR text
 $(fm_readable_rule "Whenever you write PR text yourself, write it")
 Describe the change itself; never quote the captain's request or add a section holding it.
-Personal and work details never go into a public repository's PR titles, descriptions or comments; this home keeps the words it means in a private list.
-Before you open or edit a PR, comment on one, or pass \`--intent\` or a gate answer to no-mistakes, write the draft text to a file and run \`$check --text <file>\` (or pipe the text to \`$check --text\`).
-It names the line and column of every listed word and key or token shape the text contains, never the word itself; on a public repository, rewrite each of those places and check it again, while a private repository's PR may keep listed words.
-When the PR is for public Starship itself, run it as \`--text --new-names\`, which also names every word that never appeared in Starship before and every customer data shape; rewrite each out, or append a \`needs-decision:\` status line naming the new words so the owner can approve each once.
-For \`--intent\`, the Definition of done's one exception to keeping the captain's words says how to rewrite it.
-Once the PR exists, check what was actually published the same way: the title and description, and every comment on it, including those the pipeline posted.
-For example, pipe each of \`gh-axi api "repos/\$ORIGIN_REPO/pulls/<number>" --jq '.title, .body'\`, \`gh-axi api --paginate "repos/\$ORIGIN_REPO/issues/<number>/comments" --jq '.[].body'\`, \`gh-axi api --paginate "repos/\$ORIGIN_REPO/pulls/<number>/comments" --jq '.[].body'\` and \`gh-axi api --paginate "repos/\$ORIGIN_REPO/pulls/<number>/reviews" --jq '.[].body'\` into \`$check --text\`.
-On a public repository, edit each placed word out of the title, description or comment, leaving any no-mistakes appendix untouched.
-A Claude worker's publishing commands are refused on a public repository while their text holds a listed word or a token shape, naming the line it is on, so rewrite and retry rather than routing around the refusal.
+Personal and work details, kept in this home's private word list, never go into a public repository's PR text or comments.
+Before you open or edit a PR, comment on one, or pass \`--intent\` or a gate answer to no-mistakes, write the draft text to a file and run \`$check --text <file>\`; for public Starship itself add \`--new-names\`.
+It names the line and column of each listed word, token shape and (with \`--new-names\`) new word or customer data shape, never the word: on a public repository rewrite each and check again, or append a \`needs-decision:\` line naming new words the owner should approve; a private repository may keep listed words.
+Once the PR exists, check what was published the same way, the pipeline's text included: pipe \`gh-axi api "repos/\$ORIGIN_REPO/pulls/<number>" --jq '.title, .body'\` and, for each of \`issues/<number>/comments\`, \`pulls/<number>/comments\` and \`pulls/<number>/reviews\`, \`gh-axi api --paginate "repos/\$ORIGIN_REPO/<path>" --jq '.[].body'\` into \`$check --text\`; on a public repository edit each placed word out, leaving any no-mistakes appendix untouched.
+A Claude worker's publishing commands to a public repository are refused while their text holds a listed word or token shape; rewrite and retry rather than routing around the refusal.
 EOF
 }
 

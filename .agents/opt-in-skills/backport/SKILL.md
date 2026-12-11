@@ -1,8 +1,7 @@
 ---
 name: backport
 description: >-
-  Load at the home's weekly Backport pass on Sunday night, when a Backport card arrives from another Starship, when the owner answers a Backport card, and before building, sending or holding anything from a Backport card.
-  Owns the weekly pass: gathering, sorting, writing at most three cards, the check and the fresh reader, the owner's tap, and what each answer starts.
+  Load at the weekly Backport pass on Sunday night, when a Backport card arrives from another Starship or the owner answers one, and before building, sending or holding anything from a card.
 user-invocable: false
 metadata:
   internal: true

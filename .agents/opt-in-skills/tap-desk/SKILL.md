@@ -1,14 +1,21 @@
 ---
 name: tap-desk
 description: >-
-  Load before putting captain decisions or a ready-to-merge PR in front of the captain, before publishing or refreshing the phone tap page, at every wake while that page is published (to read and route its taps), before the daily seven-day default run, and before holding a decision the captain could let firstmate default.
-  Owns how firstmate publishes the tap page, reads taps back, tells the captain what landed, and marks decisions easy to undo.
+  Load before putting decisions or a ready PR in front of the captain, before publishing or refreshing the phone tap page, at every wake while it is published, before the daily default run, and before holding a defaultable decision.
 user-invocable: false
 metadata:
   internal: true
 ---
 
 # tap-desk
+
+## When to load
+
+- Before putting captain decisions or a ready-to-merge PR in front of the captain.
+- Before publishing or refreshing the phone tap page.
+- At every wake while that page is published, to read and route its taps.
+- Before the daily seven-day default run.
+- Before holding a decision the captain could let firstmate default.
 
 The captain answers held decisions from the phone with one tap each, never by voice and never as chat questions.
 Ready merges are answered on the Factory pane, which shows each PR's short section beside the merge choice; the page carries merge cards only while `config/tap-desk-merges` turns phone merging on (`bin/fm-tap-desk.sh` header).

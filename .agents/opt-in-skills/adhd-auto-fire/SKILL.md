@@ -1,9 +1,7 @@
 ---
 name: adhd-auto-fire
 description: >-
-  Agent-only ADHD auto-fire trigger for Firstmate's divergent-ideation front-end.
-  Load before committing to a genuinely divergent, fuzzy, high-leverage decision (design, architecture, API/schema shape, naming, strategy, approach-selection, hard/ambiguous debugging).
-  Owns when to fan out via bin/fm-adhd.sh, when to refuse, when to offer on a borderline call, and the mandatory ~2x cost announcement.
+  Load before committing to a genuinely divergent, fuzzy, high-leverage decision: design, architecture, API or schema shape, naming, strategy, approach choice, or hard debugging. Owns when to fan out with bin/fm-adhd.sh and its cost note.
 user-invocable: false
 metadata:
   internal: true

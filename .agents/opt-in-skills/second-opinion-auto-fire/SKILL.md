@@ -1,9 +1,7 @@
 ---
 name: second-opinion-auto-fire
 description: >-
-  Agent-only second-opinion auto-fire trigger for Firstmate's convergent rival-model review front-end.
-  Load before committing to an architectural, security-sensitive, schema/API-contract, or otherwise high-stakes design or decision output.
-  Owns when to stress-test via bin/fm-second-opinion.sh, when to refuse, when to add the different-vendor Grok pass, when to offer on a borderline call, and the mandatory announcement of which usage pool each review drew.
+  Load before committing to an architectural, security-sensitive, schema or API contract, or otherwise high-stakes design or decision. Owns when to run bin/fm-second-opinion.sh, when to add the Grok pass, and the usage note.
 user-invocable: false
 metadata:
   internal: true

@@ -1,9 +1,7 @@
 ---
 name: adhd
 description: >-
-  Captain-invocable divergent ideation via the ADHD CLI.
-  Use when the captain invokes /adhd or asks to fan out options for a named design, architecture, API/schema, naming, strategy, approach-selection, or hard/ambiguous debugging decision.
-  Runs bin/fm-adhd.sh with bounded defaults, saves distilled output, and requires a cost announcement (~2x a single reasoning pass).
+  Use when the captain invokes /adhd or asks to fan out options for a named design, architecture, API or schema, naming, strategy, approach or hard debugging decision. Runs bin/fm-adhd.sh and announces its ~2x cost.
 user-invocable: true
 metadata:
   internal: true
