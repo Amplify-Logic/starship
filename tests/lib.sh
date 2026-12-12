@@ -846,6 +846,17 @@ if [ "${FM_TEST_SKIP_ORPHAN_REAP:-0}" != 1 ]; then
   fm_test_reap_orphans
 fi
 
+# Prints Pi's regular-TUI option when the given Pi executable's help advertises
+# it, mirroring bin/fm-spawn.sh's pi_supports_tui_mode, so live tests keep
+# launching older Pi releases that predate the flag.
+fm_pi_tui_mode_args() {  # <pi-executable>
+  local help
+  help=$("$1" --help 2>&1) || return 0
+  if printf '%s\n' "$help" | grep -Eq -- '(^|[[:space:]])--tui-mode([[:space:]=]|$)'; then
+    printf '%s\n' '--tui-mode regular'
+  fi
+}
+
 # --- live-capability gate ---------------------------------------------------
 #
 # fm_live_gate <policy> <vars> [tool ...]
@@ -879,17 +890,6 @@ fi
 # Every path that lets a live run proceed also exports DISABLE_AUTOUPDATER=1,
 # so a live harness invocation never lets Claude Code's auto-updater rewrite
 # the installed binary out from under the host.
-
-# Prints Pi's regular-TUI option when the given Pi executable's help advertises
-# it, mirroring bin/fm-spawn.sh's pi_supports_tui_mode, so live tests keep
-# launching older Pi releases that predate the flag.
-fm_pi_tui_mode_args() {  # <pi-executable>
-  local help
-  help=$("$1" --help 2>&1) || return 0
-  if printf '%s\n' "$help" | grep -Eq -- '(^|[[:space:]])--tui-mode([[:space:]=]|$)'; then
-    printf '%s\n' '--tui-mode regular'
-  fi
-}
 
 fm_live_gate() {
   local policy=$1 vars=$2
