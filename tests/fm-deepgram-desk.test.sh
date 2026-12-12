@@ -2358,6 +2358,9 @@ test_desk_voice_prompt_reads_the_question_the_screen_waits_on() {
   out=$(printf '  Working on it now.\n%s\n> and then add a test\n%s\n%b\n' "$rule" "$rule" "$busy" | "$DESK" prompt --stdin) \
     || fail "prompt --stdin failed: $out"
   [ -z "$out" ] || fail "a draft typed into Antigravity's chat box while it works waits on no prompt, got '$out'"
+  out=$(printf '%s\n> a long draft that wraps onto\n a second row here\n%s\n%b\n' "$rule" "$rule" "$busy" | "$DESK" prompt --stdin) \
+    || fail "prompt --stdin failed: $out"
+  [ -z "$out" ] || fail "a draft that wraps in Antigravity's chat box while it works waits on no prompt, got '$out'"
   out=$(printf '%s\n  Allow this command?\n\n> Allow once\n  Deny\n\n%b\n' "$rule" "$busy" | "$DESK" prompt --stdin) \
     || fail "prompt --stdin failed: $out"
   assert_equals "$out" "choice${tab}Allow this command?${tab}" "an unnumbered picker under the same busy footer still counts"
