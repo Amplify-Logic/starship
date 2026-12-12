@@ -2348,6 +2348,28 @@ test_desk_voice_prompt_reads_the_question_the_screen_waits_on() {
   assert_equals "$out" "yesno${tab}Allow external CLAUDE.md file imports?${tab}" "a dialog with unnumbered options asks yes or no"
   out=$("$DESK" prompt --stdin < "$dialogs/claude-2.1.283-idle-composer.ansi") || fail "prompt --stdin failed: $out"
   [ -z "$out" ] || fail "Claude's idle chat box waits on no prompt, got '$out'"
+  # Antigravity's screen while it works: an empty chat box between rules and
+  # a busy footer reading esc to cancel. No prompt is open.
+  local rule=$'\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200'
+  local busy="esc to cancel                                   auto \302\267 Gemini 4 Neon \302\267 medium"
+  out=$(printf '  Working on it now.\n\342\243\267  Loading...\n%s\n>\n%s\n%b\n' "$rule" "$rule" "$busy" | "$DESK" prompt --stdin) \
+    || fail "prompt --stdin failed: $out"
+  [ -z "$out" ] || fail "Antigravity's empty chat box while it works waits on no prompt, got '$out'"
+  out=$(printf '  Working on it now.\n%s\n> and then add a test\n%s\n%b\n' "$rule" "$rule" "$busy" | "$DESK" prompt --stdin) \
+    || fail "prompt --stdin failed: $out"
+  [ -z "$out" ] || fail "a draft typed into Antigravity's chat box while it works waits on no prompt, got '$out'"
+  out=$(printf '%s\n> a long draft that wraps onto\n a second row here\n%s\n%b\n' "$rule" "$rule" "$busy" | "$DESK" prompt --stdin) \
+    || fail "prompt --stdin failed: $out"
+  [ -z "$out" ] || fail "a draft that wraps in Antigravity's chat box while it works waits on no prompt, got '$out'"
+  out=$(printf '%s\n> first para\n\nsecond para\n%s\n%b\n' "$rule" "$rule" "$busy" | "$DESK" prompt --stdin) \
+    || fail "prompt --stdin failed: $out"
+  [ -z "$out" ] || fail "a draft with a blank row in Antigravity's chat box while it works waits on no prompt, got '$out'"
+  out=$(printf '%s\n  Allow this command?\n\n> Allow once\n  Deny\n\n%b\n' "$rule" "$busy" | "$DESK" prompt --stdin) \
+    || fail "prompt --stdin failed: $out"
+  assert_equals "$out" "choice${tab}Allow this command?${tab}" "an unnumbered picker under the same busy footer still counts"
+  out=$(printf '%s\n  Keep going?\n\n> Yes\n  No\n\n%b\n' "$rule" "$busy" | "$DESK" prompt --stdin) \
+    || fail "prompt --stdin failed: $out"
+  assert_equals "$out" "yesno${tab}Keep going?${tab}" "an unnumbered yes or no under the same busy footer still counts"
   desk_send_done "$home"
   pass "fm-desk-voice prompt: names the yes or no, question or picker the primary's screen waits on, and nothing else"
 }
