@@ -914,7 +914,7 @@ auto_budget() {
   . "$SCRIPT_DIR/fm-timeout-lib.sh"
   # shellcheck source=bin/fm-lane-vitals-lib.sh
   . "$SCRIPT_DIR/fm-lane-vitals-lib.sh"
-  # shellcheck source=bin/fm-classify-lib.sh
+  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
   . "$SCRIPT_DIR/fm-classify-lib.sh"
   [ "$mode" != admit ] || [ -n "$min_gpu_free_gb" ] || want_gpu=0
   fm_lane_vitals_probe "$os" "$want_gpu"
@@ -933,7 +933,7 @@ auto_budget() {
   if [ -d "$STATE" ]; then
     # shellcheck source=bin/fm-secondmate-registry-lib.sh
     . "$SCRIPT_DIR/fm-secondmate-registry-lib.sh"
-    # shellcheck source=bin/fm-wake-lib.sh
+    # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
     . "$SCRIPT_DIR/fm-wake-lib.sh"
     if fm_local_firstmate_state_dirs "$STATE" 2>/dev/null; then
       have_states=1

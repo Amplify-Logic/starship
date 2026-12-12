@@ -81,7 +81,7 @@ if [ -f "$private/attempt" ] && [ "$(head -n 1 "$private/attempt")" = "$boot_id"
   exit 1
 fi
 
-# shellcheck source=bin/backends/herdr.sh
+# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
 . "$FM_HOME/bin/backends/herdr.sh"
 fm_backend_herdr_server_ensure "$session" 9>&-
 stand_down_or_refuse
@@ -94,7 +94,7 @@ printf 'pane=%s\n' "$pane" >> "$private/attempt"
 printf -v launch '%q --pane %q' "$self" "$FM_HOME"
 fm_backend_herdr_cli "$session" pane run "$pane" "$launch" >/dev/null
 
-# shellcheck source=bin/fm-wake-lib.sh
+# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
 . "$FM_HOME/bin/fm-wake-lib.sh"
 for _ in $(seq 1 300); do
   fm_session_lock_inspect "$STATE"

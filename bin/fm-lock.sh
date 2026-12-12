@@ -158,7 +158,7 @@ rm -f "$probe" 2>/dev/null || {
   echo "error: cannot clean session-lock publication probe; operate read-only until resolved" >&2
   exit 1
 }
-# shellcheck source=bin/fm-wake-lib.sh
+# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
 . "$SCRIPT_DIR/fm-wake-lib.sh"
 # shellcheck source=bin/fm-lease-lib.sh
 . "$SCRIPT_DIR/fm-lease-lib.sh"
@@ -212,7 +212,7 @@ commit_lock_session() {
   # Optional fork receipt: publication belongs to the verified lock transaction,
   # never to a successful launcher command or an unbound PID observation.
   if [ -f "$SCRIPT_DIR/fm-primary-handoff-lib.sh" ]; then
-    # shellcheck source=bin/fm-primary-handoff-lib.sh
+    # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
     . "$SCRIPT_DIR/fm-primary-handoff-lib.sh"
     fm_handoff_ack_acquired "$(cat "$LOCK")" || {
       echo "error: cannot acknowledge handoff session ownership" >&2

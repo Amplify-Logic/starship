@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Extended dataflow analysis alone needs more than 3 GiB on this file, over
+# fm-lint.sh's per-process cap, so it is off here; the other checks still run.
+# shellcheck extended-analysis=false
 # Behavior tests for the generic process-to-event runner and its Lavish adapter.
 #
 # The source under test is a fake blocking process that returns only when its

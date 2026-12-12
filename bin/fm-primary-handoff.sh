@@ -112,9 +112,9 @@ FM_HOME=${FM_HOME:-$FM_ROOT}
 STATE=${FM_STATE_OVERRIDE:-$FM_HOME/state}
 CONFIG=${FM_CONFIG_OVERRIDE:-$FM_HOME/config}
 
-# shellcheck source=bin/fm-primary-handoff-lib.sh
+# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
 . "$FM_ROOT/bin/fm-primary-handoff-lib.sh"
-# shellcheck source=bin/fm-wake-lib.sh
+# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
 . "$FM_ROOT/bin/fm-wake-lib.sh"
 # shellcheck source=bin/fm-merge-running-lib.sh
 . "$FM_ROOT/bin/fm-merge-running-lib.sh"
@@ -484,6 +484,7 @@ cmd_execute() (
     *) trigger=manual ;;
   esac
   token="$(fm_handoff_now)-$$-$RANDOM-$RANDOM"
+  # shellcheck disable=SC2034 # Read by sourced library code.
   started_at=$(fm_handoff_now)
   phase=planning
   from=$active
@@ -492,6 +493,7 @@ cmd_execute() (
   shutdown_requested=no
   incoming_pid=
   completed_at=
+  # shellcheck disable=SC2034 # Read by sourced library code.
   cooldown_until=
   fm_handoff_write_record || {
     return 1
@@ -604,6 +606,7 @@ fresh_ask_age() {
 fresh_refusal() {  # <step> <from>
   local step=$1 from=$2 coord age profile
   # fm_handoff_route_detect sets these; they stay this function's own.
+  # shellcheck disable=SC2034 # Read by sourced library code.
   local route='' herdr_session='' herdr_pane='' herdr_workspace='' tmux_pane='' tmux_socket=''
   if fm_handoff_afk_active; then
     printf 'The first mate is in away or quiet mode. Come back first, then start a fresh session.\n'
@@ -628,6 +631,7 @@ fresh_refusal() {  # <step> <from>
     printf 'No first mate session is running, so there is nothing to refresh.\n'
     return 0
   fi
+  # shellcheck disable=SC2034 # Read by sourced library code.
   if ! profile=$(fm_handoff_profile_from_pid "$FM_HANDOFF_LIVE_HOLDER_PID") \
     && ! profile=$(fm_handoff_read_active_profile 2>/dev/null); then
     printf 'Starship cannot tell which first mate is running, so it cannot start the same one fresh.\n'

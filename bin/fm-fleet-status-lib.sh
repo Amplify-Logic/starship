@@ -703,7 +703,7 @@ _fm_fleet_backend_ready() {
 # the backend they are a fold-only cost that a frame never pays.
 _fm_fleet_classify_ready() {
   [ "${_FM_FLEET_CLASSIFY_READY:-}" = 1 ] && return 0
-  # shellcheck source=bin/fm-classify-lib.sh
+  # shellcheck source=/dev/null # fm-dod-lib.sh, sourced next, already pulls it in.
   . "$_FM_FLEET_LIB_DIR/fm-classify-lib.sh" 2>/dev/null || return 1
   # shellcheck source=bin/fm-dod-lib.sh
   . "$_FM_FLEET_LIB_DIR/fm-dod-lib.sh" 2>/dev/null || return 1

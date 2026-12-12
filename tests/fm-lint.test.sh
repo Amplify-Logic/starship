@@ -487,6 +487,10 @@ case "$target" in
     perl -e 'my $s = ""; for (1..40) { $s .= "x" x (4 * 1048576); select undef, undef, undef, 0.05; }'
     exit 0
     ;;
+  *slow-root*)
+    sleep 30
+    exit 0
+    ;;
 esac
 printf '%s\n' "$target" >> "${FM_TEST_STUB_LOG:-/dev/null}"
 exit 0
@@ -1974,6 +1978,27 @@ test_resident_cap_stops_a_growing_shellcheck() {
   pass "a growing ShellCheck is stopped at the resident cap and named"
 }
 
+test_local_deadline_stops_a_slow_shellcheck() {
+  local tmp fakebin out rc roots_log
+  tmp=$(fm_test_tmproot fm-lint-local-deadline)
+  fakebin=$(fm_fakebin "$tmp")
+  fm_lint_stub_reactive_shellcheck "$fakebin"
+  roots_log="$tmp/lint.roots.tsv"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/slow-root.sh"
+  rc=0
+  out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 \
+    FM_LINT_LOCK="$tmp/lint.lock" \
+    FM_LINT_ROOT_SECONDS=1 \
+    "$LINT" --telemetry "$tmp/lint.tsv" "$tmp/slow-root.sh" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "a ShellCheck past its local deadline unexpectedly passed"$'\n'"$out"
+  assert_contains "$out" "slow-root.sh stopped: shellcheck ran longer than" \
+    "the local deadline did not name the root and say why it stopped"
+  assert_contains "$out" "reason=timeout" "the local deadline was not reported as a timeout"
+  awk -F '\t' '$1 == "end" && $3 ~ /slow-root\.sh$/ && $10 == "timeout" { found=1 } END { exit !found }' \
+    "$roots_log" || fail "the sidecar did not record the local deadline stop"
+  pass "a local ShellCheck past its deadline is stopped and named"
+}
+
 test_machine_lock_queues_a_second_lint() {
   local tmp fakebin lock first_pid second_pid second_log waited
   tmp=$(fm_test_tmproot fm-lint-machine-lock)
@@ -2595,6 +2620,7 @@ test_worker_trees_stop_on_signal
 test_root_deadline_names_the_root_and_reaps_the_tree
 test_root_memory_limit_reports_a_named_death
 test_resident_cap_stops_a_growing_shellcheck
+test_local_deadline_stops_a_slow_shellcheck
 test_machine_lock_queues_a_second_lint
 test_memory_failure_retries_without_external_sources
 test_memory_fallback_spends_only_the_remaining_root_deadline

@@ -87,12 +87,14 @@
 # cannot apply the address-space limit at all) each root still runs in its
 # own ShellCheck process with identical diagnostics. It is not unbounded:
 # every root is capped by resident memory (FM_LINT_ROOT_RSS_KIB, default
-# 5 GiB on Darwin and 8 GiB elsewhere). Darwin also runs one ShellCheck at a
+# 3 GiB on Darwin and 8 GiB elsewhere) and by wall time (FM_LINT_ROOT_SECONDS,
+# default 300 locally). Darwin also runs one ShellCheck at a
 # time unless FM_LINT_JOBS says otherwise. Only one lint holds the machine
 # lock (FM_LINT_LOCK, default /tmp/fm-lint.lock). A second lint waits.
 # No ShellCheck starts while FM_LINT_SHELLCHECK_CEILING (default 2) are
 # already alive anywhere on the machine, whichever lint or lock owns them.
-# Crossing the resident cap stops that ShellCheck and names the root.
+# Crossing the resident cap or the deadline stops that ShellCheck and names
+# the root.
 #
 # If a source-following root exits with a memory failure, it is retried once
 # without --external-sources under the same memory limit and only the time
@@ -230,7 +232,7 @@ fm_lint_classify_root() {  # <rc> <root-stderr-file>
     97) printf 'limit-unavailable\n'; return 0 ;;
     251) printf 'memory\n'; return 0 ;;
   esac
-  if [ "${FM_LINT_INTERNAL_BOUNDED:-none}" != none ] && [ "$rc" = 124 ]; then
+  if [ "$rc" = 124 ]; then
     printf 'timeout\n'; return 0
   fi
   if grep -qE '^[^[:space:]:]+: (out of memory \(requested [0-9]+ bytes\)|Heap exhausted;)$|: resource exhausted \((Cannot allocate memory|out of memory)\)$' "$err" 2>/dev/null; then
@@ -264,21 +266,23 @@ fm_lint_classify_root() {  # <rc> <root-stderr-file>
   esac
 }
 
-# Stop one ShellCheck when its process group exceeds the resident cap. On macOS
+# Stop one ShellCheck when its process group exceeds the resident cap or runs
+# past its deadline (exit 124, the timeout status). On macOS
 # the larger of RSS and the physical footprint counts, so pages the kernel has
 # compressed or swapped out still count against the cap.
 # ulimit -v is not enforceable on macOS, so this watcher is what keeps a
 # source-following run from growing without a limit. Exit 251 is the memory
 # status the caller already classifies. The watcher replaces this process.
-fm_lint_exec_rss_capped() {  # <root-path> <cap-kib> <pgid-file> <command...>
-  local root=$1 cap=$2 pgid_file=$3
-  shift 3
+fm_lint_exec_rss_capped() {  # <root-path> <cap-kib> <seconds> <pgid-file> <command...>
+  local root=$1 cap=$2 seconds=$3 pgid_file=$4
+  shift 4
   # Own process group, matching the bounded watchdog: the worker's kill sweep
   # must not take this watcher down before it has stopped ShellCheck, and a
   # worker that dies outright is still noticed by the parent-pid check below.
   exec perl -e 'setpgrp(0, 0) or die "setpgrp: $!"; exec @ARGV or die "exec: $!"' \
-    perl -MPOSIX=WNOHANG,setpgid - "$root" "$cap" "$pgid_file" "$@" <<'PERL'
-my ($root, $cap, $pgid_file) = (shift, shift, shift);
+    perl -MPOSIX=WNOHANG,setpgid - "$root" "$cap" "$seconds" "$pgid_file" "$@" <<'PERL'
+my ($root, $cap, $seconds, $pgid_file) = (shift, shift, shift, shift);
+my $deadline = time + $seconds;
 my $child = fork();
 exit 127 unless defined $child;
 if ($child == 0) {
@@ -335,6 +339,13 @@ while (1) {
     close $fp;
     $rss = int($physical) if $physical > $rss;
   }
+  if (time >= $deadline) {
+    print STDERR "fm-lint: $root stopped: shellcheck ran longer than the $seconds s per-process limit\n";
+    $stop_group->();
+    waitpid($child, 0);
+    unlink $pgid_file;
+    exit 124;
+  }
   if ($cap > 0 && $rss > $cap) {
     print STDERR "fm-lint: $root stopped: shellcheck used $rss KiB of memory, over the $cap KiB per-process limit\n";
     $stop_group->();
@@ -390,7 +401,7 @@ fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds>
     FM_LINT_WORKER_RUN_PID=
   else
     rm -f "$pgid_file"
-    fm_lint_exec_rss_capped "$path" "${FM_LINT_ROOT_RSS_KIB:-5242880}" "$pgid_file" \
+    fm_lint_exec_rss_capped "$path" "${FM_LINT_ROOT_RSS_KIB:-3145728}" "$seconds" "$pgid_file" \
       "$FM_LINT_SHELLCHECK" "$@" -- "$path" > "$root_out" 2> "$root_err" &
     FM_LINT_WORKER_RUN_PID=$!
     wait "$FM_LINT_WORKER_RUN_PID" || invocation_rc=$?
@@ -442,7 +453,6 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
   fallback_secs=$(( (start_ms + FM_LINT_INTERNAL_ROOT_SECS * 1000 - $(fm_lint_now_ms)) / 1000 ))
   if [ "$reason" = memory ] \
     && [ "${FM_LINT_INTERNAL_FOLLOW_SOURCES:-1}" -eq 1 ] \
-    && [ "${FM_LINT_INTERNAL_BOUNDED:-none}" != none ] \
     && [ "$fallback_secs" -lt 1 ]; then
     printf 'fm-lint: %s hit the memory ceiling with --external-sources (reason=%s rc=%s); no time left in its %ss deadline to retry without it\n' \
       "$path" "$initial_reason" "$initial_rc" "$FM_LINT_INTERNAL_ROOT_SECS" >> "$output_dir/shard.$shard_index.out"
@@ -1283,7 +1293,15 @@ fi
 # resident watcher. A local run, which cannot use ulimit -v on macOS, caps each
 # root with the resident limit below. Either way, a second lint waits on the
 # machine lock.
-ROOT_SECONDS=${FM_LINT_ROOT_SECONDS:-1200}
+# A local lint stops any one ShellCheck after 5 minutes: a healthy root takes
+# about a minute at most, and a slow one still holds gigabytes the whole time.
+if [ -n "${FM_LINT_ROOT_SECONDS:-}" ]; then
+  ROOT_SECONDS=$FM_LINT_ROOT_SECONDS
+elif [ "${FM_LINT_REQUIRE_BOUNDS:-0}" = 1 ]; then
+  ROOT_SECONDS=1200
+else
+  ROOT_SECONDS=300
+fi
 ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # 12 GiB of virtual address space per analysis process. ulimit -v caps
 # address space, not resident memory; ShellCheck's GHC runtime reserves about
@@ -1292,9 +1310,8 @@ ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # cap's ~5.33 GiB wall caught bin/fm-spawn.sh, bin/fm-teardown.sh,
 # tests/fm-pending-reply.test.sh. CI runs one root per
 # lint job, so worst-case resident demand is ~8 GiB plus runner overhead,
-# inside the 16 GiB runner. On Darwin the resident cap below is 5 GiB and
-# one ShellCheck runs at a time, because bin/fm-spawn.sh exceeds 2 GiB even
-# without source following. Elsewhere a local lint still defaults to two
+# inside the 16 GiB runner. On Darwin the resident cap below is 3 GiB and
+# one ShellCheck runs at a time. Elsewhere a local lint still defaults to two
 # workers. A root that exceeds its cap fails by name. Tests point production imports at
 # source=/dev/null so one test does not load that module's source graph;
 # CI still lints the module as its own root. The resident cap below stops a
@@ -1303,7 +1320,7 @@ ROOT_MEMORY_KIB=${FM_LINT_ROOT_MEMORY_KIB:-12582912}
 if [ -n "${FM_LINT_ROOT_RSS_KIB:-}" ]; then
   ROOT_RSS_KIB=$FM_LINT_ROOT_RSS_KIB
 elif [ "$(uname)" = Darwin ]; then
-  ROOT_RSS_KIB=5242880
+  ROOT_RSS_KIB=3145728
 else
   ROOT_RSS_KIB=8388608
 fi

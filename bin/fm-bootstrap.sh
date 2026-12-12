@@ -226,11 +226,11 @@ PROJECTS="${FM_PROJECTS_OVERRIDE:-$FM_HOME/projects}"
 CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
 STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
 DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
-# shellcheck source=bin/fm-classify-lib.sh disable=SC1091
+# shellcheck source=/dev/null disable=SC1091 # Analyzed separately as a canonical lint root.
 . "$SCRIPT_DIR/fm-classify-lib.sh"
 # shellcheck source=bin/fm-tasks-axi-lib.sh disable=SC1091
 . "$SCRIPT_DIR/fm-tasks-axi-lib.sh"
-# shellcheck source=bin/fm-backlog-transition-lib.sh disable=SC1091
+# shellcheck source=/dev/null disable=SC1091 # Analyzed separately as a canonical lint root.
 . "$SCRIPT_DIR/fm-backlog-transition-lib.sh"
 # shellcheck source=bin/fm-quota-axi-lib.sh disable=SC1091
 . "$SCRIPT_DIR/fm-quota-axi-lib.sh"
@@ -250,7 +250,7 @@ DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 . "$SCRIPT_DIR/fm-secondmate-nudge-lib.sh"
 # shellcheck source=bin/fm-startup-memory-budget-lib.sh disable=SC1091
 . "$SCRIPT_DIR/fm-startup-memory-budget-lib.sh"
-# shellcheck source=bin/fm-x-lib.sh disable=SC1091
+# shellcheck source=/dev/null disable=SC1091 # Analyzed separately as a canonical lint root.
 . "$SCRIPT_DIR/fm-x-lib.sh"
 # shellcheck source=bin/fm-backend.sh disable=SC1091
 . "$SCRIPT_DIR/fm-backend.sh"
@@ -435,7 +435,7 @@ fleet_sync() {
 }
 
 secondmate_sync() {
-  # shellcheck source=bin/fm-wake-lib.sh disable=SC1091
+  # shellcheck source=/dev/null disable=SC1091 # Analyzed separately as a canonical lint root.
   . "$SCRIPT_DIR/fm-wake-lib.sh"
   # Placement-specific secondmate sync: EVERY home, local or remote, follows the
   # primary checkout's current default-branch commit. The local path is purely
@@ -1432,7 +1432,7 @@ backlog_record_reconcile() {
   fi
   # Keep the wake/lock library's source-time state-directory creation inside
   # this mutating sweep, so FM_BOOTSTRAP_DETECT_ONLY remains read-only.
-  # shellcheck source=bin/fm-wake-lib.sh disable=SC1091
+  # shellcheck source=/dev/null disable=SC1091 # Analyzed separately as a canonical lint root.
   . "$SCRIPT_DIR/fm-wake-lib.sh"
 
   # Finish any close an interrupted cleanup recorded but never landed.
@@ -1849,7 +1849,7 @@ treehouse_pool_report() {
   rm -f "$records"
 }
 
-# shellcheck source=bin/fm-record-hygiene-lib.sh
+# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
 . "$SCRIPT_DIR/fm-record-hygiene-lib.sh"
 
 detect_local_config() {
