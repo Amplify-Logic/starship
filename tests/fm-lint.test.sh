@@ -2153,6 +2153,67 @@ SH
   pass "memory failures retry without source following, exclude cross-file codes, and preserve a real fallback finding"
 }
 
+test_local_memory_failure_retries_with_extended_analysis_off() {
+  local tmp fakebin fixture log out rc rss_kib
+  tmp=$(fm_test_tmproot fm-lint-analysis-fallback)
+  fakebin=$(fm_fakebin "$tmp")
+  fixture="$tmp/spawn.sh"
+  log="$tmp/attempts.log"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture"
+  # Both source-following and no-source attempts exhaust memory; only an
+  # attempt with extended analysis off fits, as bin/fm-spawn.sh does on Darwin.
+  cat > "$fakebin/shellcheck" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+  printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+  exit 0
+fi
+follow=no
+analysis=on
+while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+  case "$1" in
+    --external-sources) follow=yes ;;
+    --extended-analysis=false) analysis=off ;;
+  esac
+  shift
+done
+printf '%s\t%s\n' "$follow" "$analysis" >> "$FM_TEST_ATTEMPT_LOG"
+if [ "$analysis" = on ]; then
+  printf 'shellcheck: Heap exhausted;\n' >&2
+  exit 251
+fi
+exit 0
+SH
+  chmod +x "$fakebin/shellcheck"
+
+  : > "$log"
+  rc=0
+  out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS=0 \
+    FM_TEST_ATTEMPT_LOG="$log" \
+    "$LINT" --telemetry "$tmp/local.tsv" "$fixture" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || fail "a clean local retry with extended analysis off did not pass"$'\n'"$out"
+  [ "$(cat "$log")" = "$(printf 'yes\ton\nno\ton\nno\toff')" ] \
+    || fail "the local memory failure was not retried once more with extended analysis off"$'\n'"$(cat "$log")"
+  assert_contains "$out" "spawn.sh still hit the memory ceiling without --external-sources; retried with extended analysis turned off" \
+    "the extended-analysis retry warning did not name the file"$'\n'"$out"
+  awk -F '\t' '$1 == "end" && $3 ~ /spawn\.sh$/ && $9 == 0 && $10 == "analysis-fallback" && $12 == 0 { found=1 } END { exit !found }' \
+    "$tmp/local.roots.tsv" || fail "the clean extended-analysis retry was not recorded as analysis-fallback"
+
+  if fm_lint_bounds_supported; then
+    : > "$log"
+    rc=0
+    out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS=1 \
+      FM_TEST_ATTEMPT_LOG="$log" \
+      "$LINT" --telemetry "$tmp/bounded.tsv" "$fixture" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "a required-bounds memory failure passed with extended analysis off"$'\n'"$out"
+    [ "$(cat "$log")" = "$(printf 'yes\ton\nno\ton')" ] \
+      || fail "a required-bounds run took the extended-analysis retry"$'\n'"$(cat "$log")"
+    assert_not_contains "$out" "extended analysis turned off" \
+      "a required-bounds run announced the extended-analysis retry"
+  fi
+  pass "a local memory failure past the no-source retry is retried once with extended analysis off; required bounds never are"
+}
+
 test_local_timeout_retries_without_external_sources() {
   local tmp fakebin fixture log out rc
   tmp=$(fm_test_tmproot fm-lint-timeout-fallback)
@@ -2678,6 +2739,7 @@ test_resident_cap_stops_a_growing_shellcheck
 test_local_deadline_stops_a_slow_shellcheck
 test_machine_lock_queues_a_second_lint
 test_memory_failure_retries_without_external_sources
+test_local_memory_failure_retries_with_extended_analysis_off
 test_memory_fallback_spends_only_the_remaining_root_deadline
 test_local_timeout_retries_without_external_sources
 test_memory_evidence_outranks_findings_and_signal_reasons
