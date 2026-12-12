@@ -62,7 +62,9 @@
 # --partition <k>of<n> (n up to 99, no leading zeros) splits the selected
 # inventory across n CI runners, each with those same concurrency-limited
 # workers. Partitions of the full canonical set are complete, disjoint, and
-# byte-weight balanced; --list-files exposes their actual roots.
+# balanced by the transitive ShellCheck source graph (the root plus every
+# file its source directives reach; a root's own size piles the slow graphs
+# into one shard). --list-files exposes their actual roots.
 # --changed --partition splits only the changed roots the same way, and an
 # empty partition is a successful no-op for ShellCheck while still running
 # workflow lint and backend-purity checks.
@@ -1215,9 +1217,13 @@ if [ "$CHANGED_MODE" -eq 1 ] && [ "$FAST" -eq 0 ] && [ "$FORCE_CHANGED" -eq 0 ];
 fi
 # Stable largest-first packing is shared by cross-runner partition selection
 # and the two local workers. Weights are a scheduling proxy, never a skip rule.
+# The weight is the transitive ShellCheck source graph: ShellCheck's time
+# follows that graph, and weighing only the root file piled the slow graphs
+# onto one CI shard. A quadratic term on the graph size (in KiB) keeps a
+# graph that is twice as large from counting as merely twice the work.
 TAB=$(printf '\t')
 fm_lint_root_weights() {
-  local index=1 path weight
+  local index=1 path
   for path in "${ROOTS[@]}"; do
     case "$path" in
       *"$TAB"*|*$'\n'*)
@@ -1225,14 +1231,87 @@ fm_lint_root_weights() {
         return 2
         ;;
     esac
-    weight=1
-    if [ -f "$path" ]; then
-      weight=$(wc -c < "$path" 2>/dev/null | tr -d '[:space:]')
-    fi
-    case "$weight" in ''|*[!0-9]*) weight=1 ;; esac
-    printf '%s\t%s\t%s\n' "$weight" "$index" "$path"
-    index=$((index + 1))
   done
+  {
+    wc -c bin/*.sh bin/backends/*.sh tests/*.sh 2>/dev/null \
+      | awk '$2 != "total" && $2 ~ /\.sh$/ { printf "S\t%s\t%s\n", $1, $2 }'
+    index=1
+    for path in "${ROOTS[@]}"; do
+      printf 'R\t%s\t%s\n' "$index" "$path"
+      index=$((index + 1))
+    done
+  } | awk -F '\t' '
+    function resolve_source(consumer, target,    dir) {
+      if (target ~ /^\//) return ""
+      if (target ~ /\//) return target
+      dir = consumer
+      sub(/\/[^\/]*$/, "", dir)
+      if (dir == consumer) return target
+      return dir "/" target
+    }
+    function bytes_of(path,    cmd, n) {
+      if (path in bytes) return bytes[path]
+      n = 0
+      cmd = "wc -c < \"" path "\" 2>/dev/null"
+      if ((cmd | getline n) > 0) {
+        gsub(/[[:space:]]/, "", n)
+        if (n !~ /^[0-9]+$/) n = 0
+      }
+      close(cmd)
+      bytes[path] = n + 0
+      return bytes[path]
+    }
+    function scan_sources(path,    line, target, resolved) {
+      if (path in scanned) return
+      scanned[path] = 1
+      while ((getline line < path) > 0) {
+        if (line ~ /^[[:space:]]*# shellcheck source=/) {
+          target = line
+          sub(/^[[:space:]]*# shellcheck source=/, "", target)
+          sub(/[[:space:]].*$/, "", target)
+          resolved = resolve_source(path, target)
+          if (resolved != "") kids[path, ++ncount[path]] = resolved
+        }
+      }
+      close(path)
+    }
+    function walk(path,    i, child, sum) {
+      if (path in visiting) return 0
+      visiting[path] = 1
+      scan_sources(path)
+      sum = bytes_of(path)
+      for (i = 1; i <= ncount[path]; i++) {
+        child = kids[path, i]
+        if (!(child in seen)) {
+          seen[child] = 1
+          sum += walk(child)
+        }
+      }
+      delete visiting[path]
+      return sum
+    }
+    $1 == "S" {
+      bytes[$3] = $2 + 0
+      next
+    }
+    $1 == "R" {
+      count++
+      idx[count] = $2
+      root[count] = $3
+    }
+    END {
+      for (r = 1; r <= count; r++) {
+        delete seen
+        delete visiting
+        seen[root[r]] = 1
+        graph = walk(root[r])
+        kb = int(graph / 1024)
+        weight = graph + kb * kb
+        if (weight < 1) weight = 1
+        printf "%d\t%s\t%s\n", weight, idx[r], root[r]
+      }
+    }
+  '
 }
 
 if [ -n "$PARTITION" ] && [ "${#ROOTS[@]}" -gt 0 ]; then
@@ -1555,8 +1634,8 @@ if [ "$ROOT_COUNT" -gt 0 ]; then
   fm_lint_root_weights > "$WEIGHTS" || exit $?
 
   # Largest-first deterministic greedy assignment balances the two worker
-  # queues without affecting replay order. Direct bytes are a stable portable
-  # proxy after the expensive dynamic adapter source fan-out is cut.
+  # queues without affecting replay order. The weight is the transitive
+  # ShellCheck source graph, the same proxy the CI partitions use.
   LC_ALL=C sort -t "$TAB" -k1,1nr -k2,2n "$WEIGHTS" > "$WEIGHTS.sorted"
   while IFS="$TAB" read -r weight index path; do
     worker=0

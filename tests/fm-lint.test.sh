@@ -260,6 +260,33 @@ test_canonical_partitions_preserve_full_lint() {
   pass "two- and four-way canonical lint partitions preserve complete source-aware coverage and reject weakened modes"
 }
 
+test_partitions_spread_the_largest_source_graphs() {
+  local tmp part root shard seen
+  seen=" "
+  # These four production roots pull in the largest ShellCheck source graphs.
+  # Weighing a root only by its own size put several minute-long graphs on one
+  # hosted shard, and that shard then ran past the job limit.
+  tmp=$(fm_test_tmproot fm-lint-spread)
+  for part in 1 2 3 4; do
+    CI=true "$LINT" --partition "${part}of4" --list-files > "$tmp/$part"
+  done
+  for root in bin/fm-spawn.sh bin/fm-teardown.sh bin/fm-bootstrap.sh bin/fm-watch.sh; do
+    shard=
+    for part in 1 2 3 4; do
+      if grep -qx "$root" "$tmp/$part"; then
+        shard=$part
+        break
+      fi
+    done
+    [ -n "$shard" ] || fail "$root was not placed in a lint partition"
+    case "$seen" in
+      *" $shard "*) fail "$root landed in partition $shard with another large source graph" ;;
+    esac
+    seen="$seen$shard "
+  done
+  pass "the four largest source graphs land in four different lint partitions"
+}
+
 # fm_lint_stub_git <fakebin-dir>: install a git stub for the changed-file mode
 # tests below. Its answers are driven by env vars the caller sets before
 # invoking fm-lint.sh, so those tests can steer git state without depending on
@@ -2712,6 +2739,7 @@ test_now_ms_accepts_any_decimal_separator
 test_help_reports_the_complete_interface
 test_list_files_reports_the_shell_inventory
 test_canonical_partitions_preserve_full_lint
+test_partitions_spread_the_largest_source_graphs
 test_fast_mode_disables_extended_analysis
 test_ci_defaults_to_full_analysis
 test_ci_rejects_explicit_fast_mode
