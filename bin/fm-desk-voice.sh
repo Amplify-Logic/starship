@@ -1138,7 +1138,8 @@ suggestion() (
 # it. A numbered option may instead be followed by further options alone; an
 # unnumbered one needs that footer as the last row. A pointer row with nothing
 # after it, or one with a rule right above it and a rule closing its rows
-# before any blank row or footer (a draft may wrap), is a chat box,
+# before any footer or numbered option (a draft may wrap or hold blank
+# rows), is a chat box,
 # never an option, even when a busy footer reads Esc to cancel (Antigravity's
 # while it works). The question is the row
 # ending in ? nearest above the options, below the dialog's top rule, and the
@@ -1159,7 +1160,7 @@ person_prompt() {  # <plain-screen>
       for (i = 1; i <= NR; i++) if (row[i] ~ ptr) last = i
       if (!last || label(row[last]) == "") exit 1
       if (last > 1 && rule(row[last - 1])) {
-        for (i = last + 1; i <= NR && row[i] ~ /[^ \t\r]/ && !rule(row[i]) && tolower(row[i]) !~ /esc to cancel|enter to select|enter to confirm/; i++) ;
+        for (i = last + 1; i <= NR && !rule(row[i]) && row[i] !~ opt && tolower(row[i]) !~ /esc to cancel|enter to select|enter to confirm/; i++) ;
         if (i <= NR && rule(row[i])) exit 1
       }
       numbered = row[last] ~ opt
