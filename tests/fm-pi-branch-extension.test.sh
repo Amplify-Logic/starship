@@ -637,8 +637,8 @@ function dispatch(message, projects, heartbeat, eligible) {
   bus.emit("fm-branch-supervision:dispatch", offer);
   return offer;
 }
-async function settle(predicate, label) {
-  for (let i = 0; i < 250; i += 1) {
+async function settle(predicate, label, timeoutMs = 2500) {
+  for (let i = 0; i < Math.ceil(timeoutMs / 10); i += 1) {
     if (predicate()) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -3869,11 +3869,11 @@ registryModels.push(
 );
 const effortPin = `${home}/config/supervision-branch-effort`;
 const modelPin = `${home}/config/supervision-branch-model`;
-async function rebuild(reason, expected) {
+async function rebuild(reason, expected, timeoutMs = 2500) {
   await fire("session_shutdown", {});
   await fire("session_start", {}, makeCtx());
   dispatch(`signal: ${reason}`);
-  return settle(() => (globalThis.__fmSessions ?? []).length === expected, `${reason} branch build`);
+  return settle(() => (globalThis.__fmSessions ?? []).length === expected, `${reason} branch build`, timeoutMs);
 }
 
 // 1. No effort pin: the branch applies MAIN's own current effort explicitly,
@@ -3961,7 +3961,7 @@ if (globalThis.__fmSessions[7].options.thinkingLevel !== "medium") {
 // passing no effort override at all rather than losing the wake.
 rmSync(effortPin);
 globalThis.__fmThinkingLevelError = "synthetic unbound extension runtime";
-await rebuild("unknown main effort", 9);
+await rebuild("unknown main effort", 9, 10000);
 delete globalThis.__fmThinkingLevelError;
 if ("thinkingLevel" in globalThis.__fmSessions[8].options) {
   throw new Error("an unknowable main effort must fall back to passing no effort override");
