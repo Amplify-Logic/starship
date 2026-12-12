@@ -1136,7 +1136,10 @@ suggestion() (
 # a pointer (❯ › >) is an option, where a visible chat box would otherwise be,
 # and a dialog footer (Esc to cancel, Enter to select or to confirm) follows
 # it. A numbered option may instead be followed by further options alone; an
-# unnumbered one needs that footer as the last row. The question is the row
+# unnumbered one needs that footer as the last row. A pointer row with nothing
+# after it, or one with a rule right above and right below it, is a chat box,
+# never an option, even when a busy footer reads Esc to cancel (Antigravity's
+# while it works). The question is the row
 # ending in ? nearest above the options, below the dialog's top rule, and the
 # heading the first row under that rule; without a question the heading
 # stands in, and without either the question is empty. It is yesno when one
@@ -1145,6 +1148,7 @@ person_prompt() {  # <plain-screen>
   printf '%s\n' "$1" | LC_ALL=C awk '
     function lead(s) { match(s, /^[ \t]*/); return RLENGTH }
     function trim(s) { sub(/^[ \t\r]+/, "", s); sub(/[ \t\r]+$/, "", s); gsub(/\t/, " ", s); return s }
+    function rule(s) { return s ~ /^[ \t]*(─|━|-)(─|━|-)(─|━|-)/ }
     function label(s) { s = trim(s); sub(/^(❯|›|>|↓|↑)[ \t]*/, "", s); sub(/^[0-9]+\.[ \t]+/, "", s); return trim(s) }
     { gsub(/\302\240/, " "); row[NR] = $0 }
     END {
@@ -1152,7 +1156,8 @@ person_prompt() {  # <plain-screen>
       ptr = "^[ \t]*(❯|›|>)"
       last = 0
       for (i = 1; i <= NR; i++) if (row[i] ~ ptr) last = i
-      if (!last) exit 1
+      if (!last || label(row[last]) == "") exit 1
+      if (last > 1 && last < NR && rule(row[last - 1]) && rule(row[last + 1])) exit 1
       numbered = row[last] ~ opt
       footer = 0; other = 0; tail = ""
       for (i = last + 1; i <= NR; i++) {
@@ -1177,7 +1182,7 @@ person_prompt() {  # <plain-screen>
       }
       question = ""; heading = ""; top = 0
       for (i = first - 1; i >= 1 && i >= first - 15; i--) {
-        if (row[i] ~ /^[ \t]*(─|━|-)(─|━|-)(─|━|-)/) { top = i; break }
+        if (rule(row[i])) { top = i; break }
         t = trim(row[i])
         if (question == "" && t ~ /\?$/ && lead(row[i]) < 4) question = t
       }
