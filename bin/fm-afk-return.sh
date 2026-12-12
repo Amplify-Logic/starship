@@ -68,7 +68,7 @@ RETURN_GRACE=${FM_GUARD_GRACE:-300}
 # The posture-record owner: path helpers only; every read goes through its
 # subcommands. It sources fm-classify-lib.sh, which has no side effects, so the
 # advertised read-only guard stays literal.
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-afk-contract.sh
 . "$SCRIPT_DIR/fm-afk-contract.sh"
 CONTRACT="$SCRIPT_DIR/fm-afk-contract.sh"
 # Functions only: decodes the stored hold reasons the catch-up listing shows.
@@ -78,7 +78,7 @@ CONTRACT="$SCRIPT_DIR/fm-afk-contract.sh"
 # Canonical names of the shared supervision records (FM_SUP_AWAY_GAP_NAME for the
 # away-mode host-alarm availability ledger folded into catch-up below). Sourcing is
 # side-effect free, so the advertised read-only `guard` mode stays literal.
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-supervision-lib.sh
 . "$SCRIPT_DIR/fm-supervision-lib.sh"
 HOST_ALARM_GAPS="$STATE/$FM_SUP_AWAY_GAP_NAME"
 
@@ -943,7 +943,7 @@ main() {
   # backlog reader. `guard` returned above without sourcing fm-wake-lib.sh,
   # whose initialization creates the state directory, so the advertised
   # read-only guard is literal.
-  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+  # shellcheck source=bin/fm-wake-lib.sh
   . "$SCRIPT_DIR/fm-wake-lib.sh"
   # shellcheck source=bin/fm-tasks-axi-lib.sh
   . "$SCRIPT_DIR/fm-tasks-axi-lib.sh"

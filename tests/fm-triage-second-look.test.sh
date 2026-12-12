@@ -30,7 +30,7 @@ set -u
 # shellcheck source=tests/wake-helpers.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/wake-helpers.sh"
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-classify-lib.sh
 # shellcheck disable=SC1091
 . "$ROOT/bin/fm-classify-lib.sh"
 
@@ -1098,7 +1098,7 @@ test_daemon_second_look_never_runs_without_dropped_lines() {
 # skipped under sourcing via its own BASH_SOURCE guard.
 if [ -z "${FM_TEST_DAEMON_SOURCED:-}" ]; then
   export FM_TEST_DAEMON_SOURCED=1
-  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+  # shellcheck source=bin/fm-supervise-daemon.sh
   # shellcheck disable=SC1091
   . "$ROOT/bin/fm-supervise-daemon.sh"
 fi

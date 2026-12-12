@@ -339,7 +339,7 @@ fi
 publish_context_sample() {
   local used=$1
   [ "$used" != -- ] || return 0
-  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+  # shellcheck source=bin/fm-primary-handoff-lib.sh
   . "$FM_ROOT/bin/fm-primary-handoff-lib.sh" 2>/dev/null \
     && fm_handoff_write_context_sample "$((100 - used))" 2>/dev/null \
     || true
@@ -394,7 +394,7 @@ BOLD=$'\033[1m'
 BR=$'\033[91;1m'
 X=$'\033[0m'
 
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-fleet-status-lib.sh
 . "$FM_ROOT/bin/fm-fleet-status-lib.sh"
 
 # save_metrics: the primary's own figures for --replay, best effort, so a

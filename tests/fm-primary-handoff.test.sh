@@ -648,7 +648,7 @@ test_concurrent_coordination_lock() {
   write_active claude-fable
   start_fake_holder
   # Steal the coordination lock as another supervisor.
-  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+  # shellcheck source=bin/fm-wake-lib.sh
   . "$ROOT/bin/fm-wake-lib.sh"
   STATE="$HOME_FIX/state"
   fm_lock_try_acquire "$STATE/.primary-handoff.lock" || fail "could not acquire coord lock for test"
@@ -872,12 +872,10 @@ test_wakes_survive_flush() {
   write_active claude-fable
   start_fake_holder
   # Pre-seed a durable wake; flush must not drop it.
-  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+  # shellcheck source=bin/fm-wake-lib.sh
   . "$ROOT/bin/fm-wake-lib.sh"
   STATE="$HOME_FIX/state"
-  # shellcheck disable=SC2034 # Read by sourced library code.
   FM_WAKE_QUEUE="$STATE/.wake-queue"
-  # shellcheck disable=SC2034 # Read by sourced library code.
   FM_WAKE_QUEUE_LOCK="$STATE/.wake-queue.lock"
   fm_wake_append signal worker1 'pre-rotation wake' || fail "could not seed wake"
   wake_line=$(cat "$HOME_FIX/state/.wake-queue")

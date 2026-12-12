@@ -301,7 +301,7 @@ if ! x_shim_locked_scan_needed; then
   migration_complete && exit 0
 fi
 
-# shellcheck source=/dev/null disable=SC1091 # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-wake-lib.sh disable=SC1091
 . "$SCRIPT_DIR/fm-wake-lib.sh"
 
 # From here on this run takes the full sweep: it excludes the recorded watcher,

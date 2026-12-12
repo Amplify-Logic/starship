@@ -529,7 +529,6 @@ unit_mode_refresh_preserves_quiet() {
   lock="$qhome/state/.supervise-daemon.lock"
   mkdir -p "$lock"
   printf '%s' "$sleep_pid" > "$lock/pid"
-  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
   ( . "$ROOT/bin/fm-wake-lib.sh"; fm_pid_identity "$sleep_pid" > "$lock/pid-identity" 2>/dev/null ) || true
   # The exact real-entry shape: a bare direct re-write with no explicit mode,
   # simulating the terminal-side fm-afk-start.sh redundant write that would
@@ -562,7 +561,6 @@ unit_mode_quiet_daemon_to_away() {
     lock="$qhome/state/.supervise-daemon.lock"
     mkdir -p "$lock"
     printf '%s' "$sleep_pid" > "$lock/pid"
-    # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
     ( . "$ROOT/bin/fm-wake-lib.sh"; fm_pid_identity "$sleep_pid" > "$lock/pid-identity" 2>/dev/null ) || true
 
     FM_HOME="$qhome" FM_STATE_OVERRIDE="$qhome/state" FM_SUPERVISOR_TARGET=unused \

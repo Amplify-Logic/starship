@@ -199,11 +199,11 @@ FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 # window_to_task, and the status-span reader). The SAME library backs the
 # always-on watcher's triage, so the captain-relevant verb set and the
 # classification predicates have exactly one definition.
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-classify-lib.sh
 . "$FM_DAEMON_DIR/fm-classify-lib.sh"
 # The away-posture record owner: while state/.afk-contract exists an item held
 # for the captain is never rechecked (the watcher applies the same rule).
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-afk-contract.sh
 . "$FM_DAEMON_DIR/fm-afk-contract.sh"
 
 # Supervisor-pane discovery (FM_SUPERVISOR_TARGET_DEFAULT,
@@ -216,7 +216,7 @@ FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 # Canonical names of the shared supervision records (FM_SUP_AWAY_GAP_NAME for the
 # away-mode host-alarm availability ledger this daemon appends to). Sourcing is
 # side-effect free.
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-supervision-lib.sh
 . "$FM_DAEMON_DIR/fm-supervision-lib.sh"
 
 # The single owner of semantic busy state for recorded tasks
@@ -2196,7 +2196,7 @@ fm_super_main() {
 
   # Source the portable lock helpers (works on macOS where flock is absent).
   # Export FM_STATE_OVERRIDE so the lib resolves the same state dir.
-  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+  # shellcheck source=bin/fm-wake-lib.sh
   FM_STATE_OVERRIDE="$STATE" . "$FM_DAEMON_DIR/fm-wake-lib.sh"
 
   local WATCH="$FM_DAEMON_DIR/fm-watch.sh"

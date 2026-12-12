@@ -106,11 +106,11 @@ FM_SENTINEL_CLAIM_LEASE=${FM_SENTINEL_CLAIM_LEASE_SECS:-30}
 FM_SENTINEL_CHECK_WAIT=${FM_SENTINEL_CHECK_WAIT_SECS:-15}
 FM_SENTINEL_JOB_PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-supervision-lib.sh
 . "$FM_SENTINEL_DIR/fm-supervision-lib.sh"
 # shellcheck source=bin/fm-primary-scope-lib.sh
 . "$FM_SENTINEL_DIR/fm-primary-scope-lib.sh"
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-wake-lib.sh
 . "$FM_SENTINEL_DIR/fm-wake-lib.sh"
 
 FM_SENTINEL_STATE=$(cd "$FM_SENTINEL_STATE" 2>/dev/null && pwd -P) || exit 1

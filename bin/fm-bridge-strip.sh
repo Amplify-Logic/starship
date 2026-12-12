@@ -96,7 +96,7 @@ PLUGIN_ID=starship.bridge
 PLUGIN_DIR="$ROOT/herdr-plugins/starship-bridge"
 ME=fm-bridge-strip.sh
 
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/fm-fleet-status-lib.sh
 . "$SCRIPT_DIR/fm-fleet-status-lib.sh"
 
 # The code a running loop holds in memory: this script and every library it
@@ -230,7 +230,6 @@ read_crew() {  # <home>
   CALL_KIND=-
   CALLS_SIGNAL=-
   reading=$(fm_fleet_status_counts "$1/state" overview 2>/dev/null) || return 0
-  # shellcheck disable=SC2034 # Read by sourced library code.
   IFS=$'\t' read -r records working stopped validating paused attention ready \
     known age decisions failed lost night kind id title calls _ready_list <<EOF
 $reading

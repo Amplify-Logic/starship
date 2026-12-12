@@ -64,7 +64,7 @@ PRIMARY_SOURCE=firstmate-primary-visible-v1
 
 # fm_backend_herdr_presentation_capable owns the capability verdict shared
 # with fm-spawn.sh's herdr arm.
-# shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+# shellcheck source=bin/backends/herdr.sh
 . "$SCRIPT_DIR/backends/herdr.sh"
 # shellcheck source=bin/fm-cursor-model-lib.sh
 . "$SCRIPT_DIR/fm-cursor-model-lib.sh"
@@ -578,7 +578,7 @@ case "$MODE" in
     export FM_VISIBLE_STATUS_ALL_ACTIVE=1
     fm_backend_herdr_presentation_capable || exit 0
     if ! declare -F fm_lock_try_acquire >/dev/null 2>&1; then
-      # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+      # shellcheck source=bin/fm-wake-lib.sh
       . "$SCRIPT_DIR/fm-wake-lib.sh"
     fi
     # Single flight per home: a pass already under way is doing this work, and

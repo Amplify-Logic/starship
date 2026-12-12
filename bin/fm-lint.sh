@@ -91,19 +91,17 @@
 # default 300 locally). Darwin also runs one ShellCheck at a
 # time unless FM_LINT_JOBS says otherwise. Only one lint holds the machine
 # lock (FM_LINT_LOCK, default /tmp/fm-lint.lock). A second lint waits.
-# No ShellCheck starts while FM_LINT_SHELLCHECK_CEILING (default 2) are
-# already alive anywhere on the machine, whichever lint or lock owns them.
 # Crossing the resident cap or the deadline stops that ShellCheck and names
 # the root.
 #
-# If a source-following root exits with a memory failure, it is retried once
-# without --external-sources under the same memory limit and only the time
-# left in that root's original deadline; with under a second left, the
-# memory failure stands without a retry. A clean retry passes
-# with an explicit memory-fallback reason and warning; only the same
-# cross-file-dependent codes omitted in local no-source lint are excluded.
-# Other findings and failed retries still fail lint. The retry's diagnostics
-# replace the failed attempt's output; peak RSS is the maximum of both attempts.
+# On a local run only, a source-following root that hits the resident cap or
+# the local deadline is retried once without --external-sources under its own
+# deadline. A clean retry passes with an explicit memory-fallback or
+# timeout-fallback reason and warning; only the same cross-file-dependent codes
+# omitted in local no-source lint are excluded. Other findings and failed
+# retries still fail lint. The retry's diagnostics replace the failed attempt's
+# output; peak RSS is the maximum of both attempts. A required-bounds run never
+# retries: its memory or timeout failure stands.
 #
 # Per-root evidence is incremental: workers append begin/end records (root,
 # mode, shard, start, end, duration, final exit status, reason, peak RSS when
@@ -114,6 +112,7 @@
 # <telemetry-without-.tsv>.roots.tsv (or <telemetry>.roots.tsv if there is no
 # .tsv suffix); otherwise it lives only in the
 # run's scratch dir. Reason values are ok, findings, memory-fallback,
+# timeout-fallback,
 # timeout, memory, signal:<sig>, limit-unavailable, or error:<rc>.
 # Memory requires process-level evidence (a GHC exhaustion status or runtime
 # error on stderr), not an echoed source excerpt or an OOM phrase in a
@@ -358,31 +357,12 @@ while (1) {
 PERL
 }
 
-# Machine-wide ShellCheck ceiling: a per-process cap does not bound the total,
-# and lints that do not share the machine lock (test suites, other checkouts)
-# once had 225 ShellCheck processes alive together. Wait until fewer than
-# FM_LINT_SHELLCHECK_CEILING (default 2) are alive before starting another.
-fm_lint_wait_shellcheck_slot() {  # <path>
-  local ceiling=${FM_LINT_SHELLCHECK_CEILING:-2} alive announced=0
-  while :; do
-    alive=$(ps -A -o comm= 2>/dev/null | awk '{ n = split($0, p, "/"); if (p[n] == "shellcheck") c++ } END { print c + 0 }')
-    [ "$alive" -ge "$ceiling" ] || return 0
-    if [ "$announced" -eq 0 ]; then
-      printf 'fm-lint: %s ShellCheck processes alive (ceiling %s); waiting before %s\n' \
-        "$alive" "$ceiling" "$1" >&2
-      announced=1
-    fi
-    sleep 0.5
-  done
-}
-
 # Run one ShellCheck invocation under the given deadline and the per-root
 # address-space limit, returning its exit status in FM_LINT_LAST_RC.
 fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds> <args...>
   local path=$1 root_out=$2 root_err=$3 rss_file=$4 seconds=$5 invocation_rc=0
   local pgid_file=$rss_file.pgid pgid
   shift 5
-  fm_lint_wait_shellcheck_slot "$path"
   if [ "${FM_LINT_INTERNAL_BOUNDED:-none}" != none ]; then
     # The watchdog runs in a process group of its own (the same setpgrp hop the
     # workers use), so the owner's TERM-then-KILL group sweep cannot kill it
@@ -417,8 +397,9 @@ fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds>
   FM_LINT_LAST_RC=$invocation_rc
 }
 
-# Run one selected root, retry memory failures without source following, record
-# its lifecycle in the roots log, and append the final diagnostics.
+# Run one selected root, retry a local memory or timeout failure without source
+# following, record its lifecycle in the roots log, and append the final
+# diagnostics.
 fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
   local index=$1 path=$2 output_dir=$3 shard_index=$4
   local root_out="$output_dir/root.$shard_index.$index.out"
@@ -428,7 +409,6 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
   local fallback_err="$output_dir/root.$shard_index.$index.fallback.err"
   local fallback_rss="$output_dir/root.$shard_index.$index.fallback.rss"
   local start_ms end_ms duration_ms invocation_rc=0 reason rss_kib initial_rc initial_reason
-  local fallback_secs
   local final_follow_sources=${FM_LINT_INTERNAL_FOLLOW_SOURCES:-1}
   local -a fallback_args
   start_ms=$(fm_lint_now_ms)
@@ -447,35 +427,25 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
   reason=$(fm_lint_classify_root "$invocation_rc" "$root_err")
   initial_rc=$invocation_rc
   initial_reason=$reason
-  # The retry spends what is left of this root's one deadline rather than a
-  # fresh one, so both attempts together still fit the budget CI sized its job
-  # timeout around.
-  fallback_secs=$(( (start_ms + FM_LINT_INTERNAL_ROOT_SECS * 1000 - $(fm_lint_now_ms)) / 1000 ))
-  if [ "$reason" = memory ] \
+  if { [ "$reason" = memory ] || [ "$reason" = timeout ]; } \
     && [ "${FM_LINT_INTERNAL_FOLLOW_SOURCES:-1}" -eq 1 ] \
-    && [ "$fallback_secs" -lt 1 ]; then
-    printf 'fm-lint: %s hit the memory ceiling with --external-sources (reason=%s rc=%s); no time left in its %ss deadline to retry without it\n' \
-      "$path" "$initial_reason" "$initial_rc" "$FM_LINT_INTERNAL_ROOT_SECS" >> "$output_dir/shard.$shard_index.out"
-    rss_kib=$(fm_lint_root_rss "$rss_file")
-    cat "$root_out" "$root_err" >> "$output_dir/shard.$shard_index.out"
-  elif [ "$reason" = memory ] \
-    && [ "${FM_LINT_INTERNAL_FOLLOW_SOURCES:-1}" -eq 1 ]; then
+    && [ "${FM_LINT_INTERNAL_BOUNDED:-none}" = none ]; then
     fallback_args=()
     for arg in "${FM_LINT_WORKER_ARGS[@]}"; do
       [ "$arg" = --external-sources ] || fallback_args+=("$arg")
     done
     [ -z "$LOCAL_NOX_EXCLUDE" ] || fallback_args+=("--exclude=$LOCAL_NOX_EXCLUDE")
     fm_lint_exec_root "$path" "$fallback_out" "$fallback_err" "$fallback_rss" \
-      "$fallback_secs" "${fallback_args[@]}"
+      "$FM_LINT_INTERNAL_ROOT_SECS" "${fallback_args[@]}"
     final_follow_sources=0
     invocation_rc=$FM_LINT_LAST_RC
     reason=$(fm_lint_classify_root "$invocation_rc" "$fallback_err")
     rss_kib=$(fm_lint_max_root_rss \
       "$(fm_lint_root_rss "$rss_file")" "$(fm_lint_root_rss "$fallback_rss")")
-    printf 'fm-lint: %s hit the memory ceiling with --external-sources (reason=%s rc=%s); retried without it' \
-      "$path" "$initial_reason" "$initial_rc" >> "$output_dir/shard.$shard_index.out"
+    printf 'fm-lint: %s hit the %s limit with --external-sources (reason=%s rc=%s); retried locally without it' \
+      "$path" "$initial_reason" "$initial_reason" "$initial_rc" >> "$output_dir/shard.$shard_index.out"
     if [ "$reason" = ok ]; then
-      reason=memory-fallback
+      reason=$initial_reason-fallback
       invocation_rc=0
       printf '; fallback passed with cross-file codes excluded (%s)\n' "$LOCAL_NOX_EXCLUDE" \
         >> "$output_dir/shard.$shard_index.out"
@@ -496,7 +466,7 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
       "$start_ms" "$end_ms" "$duration_ms" "$invocation_rc" "$reason" "$rss_kib" "$final_follow_sources" \
       >> "$FM_LINT_INTERNAL_ROOTS_LOG"
   fi
-  if [ "${FM_LINT_INTERNAL_PROGRESS:-0}" = 1 ] || { [ "$reason" != ok ] && [ "$reason" != findings ] && [ "$reason" != memory-fallback ]; }; then
+  if [ "${FM_LINT_INTERNAL_PROGRESS:-0}" = 1 ] || { [ "$reason" != ok ] && [ "$reason" != findings ] && [ "$reason" != memory-fallback ] && [ "$reason" != timeout-fallback ]; }; then
     printf 'fm-lint: end %s reason=%s rc=%s duration_ms=%s rss_kib=%s\n' \
       "$path" "$reason" "$invocation_rc" "$duration_ms" "$rss_kib" >&2
   fi
@@ -1307,15 +1277,20 @@ ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # address space, not resident memory; ShellCheck's GHC runtime reserves about
 # a third of that space, leaving ~8 GiB usable heap per root. Measured x86_64
 # demand for the heaviest roots is near 5.5-6 GiB: the 8 GiB address-space
-# cap's ~5.33 GiB wall caught bin/fm-spawn.sh, bin/fm-teardown.sh,
+# cap's ~5.33 GiB wall caught bin/fm-spawn.sh, bin/fm-teardown.sh, and
 # tests/fm-pending-reply.test.sh. CI runs one root per
 # lint job, so worst-case resident demand is ~8 GiB plus runner overhead,
 # inside the 16 GiB runner. On Darwin the resident cap below is 3 GiB and
 # one ShellCheck runs at a time. Elsewhere a local lint still defaults to two
-# workers. A root that exceeds its cap fails by name. Tests point production imports at
-# source=/dev/null so one test does not load that module's source graph;
-# CI still lints the module as its own root. The resident cap below stops a
-# ShellCheck that keeps growing anyway.
+# workers. A root that exceeds its cap fails by name.
+# File directives must not turn off source following or extended analysis to
+# fit a cap. Only a local run may retry one root without --external-sources,
+# after that root hits the resident cap or the local deadline. Three tests
+# are the exception: tests/fm-daemon.test.sh,
+# tests/fm-launch-prompt-signals-live-e2e.test.sh and
+# tests/fm-stat-shadowing.test.sh grew past 11 GiB following the production
+# scripts they source, so they point those imports at /dev/null and each
+# script is linted as its own root.
 ROOT_MEMORY_KIB=${FM_LINT_ROOT_MEMORY_KIB:-12582912}
 if [ -n "${FM_LINT_ROOT_RSS_KIB:-}" ]; then
   ROOT_RSS_KIB=$FM_LINT_ROOT_RSS_KIB

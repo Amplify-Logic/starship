@@ -1334,7 +1334,6 @@ SH
 
   # New fields and the open-loop gate must not create work in a disabled home.
   # shellcheck disable=SC1091
-  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
   . "$ROOT/bin/fm-public-followup-lib.sh"
   fm_pf_has_open_loops "$home/state" \
     && fail "a relay-disabled home must not grow an open-loop registry"

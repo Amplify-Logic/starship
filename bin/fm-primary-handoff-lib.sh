@@ -522,7 +522,7 @@ fm_handoff_next_profile() {
 fm_handoff_flush_durable() {
   # Serialize against wake-queue appends, then release. Durable backlog/meta
   # records are already on disk; this is the explicit flush gate.
-  # shellcheck source=/dev/null # Already analyzed where this file first sources it.
+  # shellcheck source=bin/fm-wake-lib.sh
   . "$FM_ROOT/bin/fm-wake-lib.sh"
   fm_lock_acquire_wait "$FM_WAKE_QUEUE_LOCK"
   if [ "${FM_HANDOFF_INJECT_FAIL:-}" = flush ]; then

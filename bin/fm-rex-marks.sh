@@ -170,9 +170,9 @@ meta_value() { # <meta> <key>
 LIBS_LOADED=0
 load_status_libs() {
   [ "$LIBS_LOADED" = 1 ] && return 0
-  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+  # shellcheck source=bin/fm-wake-lib.sh
   . "$SCRIPT_DIR/fm-wake-lib.sh" || return 1
-  # shellcheck source=/dev/null # Analyzed separately as a canonical lint root.
+  # shellcheck source=bin/fm-classify-lib.sh
   . "$SCRIPT_DIR/fm-classify-lib.sh" || return 1
   LIBS_LOADED=1
 }
