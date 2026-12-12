@@ -173,7 +173,8 @@ run_arm() {
   "$TMUX" -L "$SOCKET" kill-session -t "$SESSION" 2>/dev/null || true
   rm -f "$HOME_DIR/state/.lock"
   local -a pi_args
-  pi_args=(pi -ns -np -nc --no-themes --offline --approve --session-dir "$SESSION_DIR")
+  # shellcheck disable=SC2207
+  pi_args=(pi $(fm_pi_tui_mode_args pi) -ns -np -nc --no-themes --offline --approve --session-dir "$SESSION_DIR")
   if [ "$load_extension" = yes ]; then
     pi_args+=(-e "$EXT")
   else
