@@ -2314,6 +2314,28 @@ not ok - could not attach a real foreground Herdr viewer over a sized pty
 Re-run this guard after every Herdr upgrade.
 A release that changed the foreground-client contract, the window-grid requirement, or the nested-viewer refusal would fail here first, and the detached regressions would keep passing while saying nothing about it.
 
+### Client repaint on SIGWINCH (desk repaint)
+
+`bin/fm-desk.py repaint --watch` clears the stray lines macOS Terminal leaves across pane borders by sending each Terminal-hosted Herdr client SIGWINCH at an unchanged size.
+It relies on three Herdr facts: each such signal adds one full repaint of the client screen, that repaint never clears the screen first (no `ESC[2J`), and the programs in the panes get no SIGWINCH from it.
+
+Measured on 2026-12-05 against Herdr 0.9.5 on macOS 26.5.1 aarch64:
+
+```sh
+HERDR_LAB_HELPER=bin/fm-herdr-lab.sh \
+  tests/fm-desk-repaint-herdr-live-e2e.test.sh
+```
+
+```text
+ok - herdr 0.9.5: each SIGWINCH at an unchanged size repaints the whole client screen
+ok - the repaint rewrites every cell without clearing the screen
+ok - the programs in the panes get no SIGWINCH from the repaint
+```
+
+Terminal's own rendering is not checked by this guard.
+It was checked once by hand on 2026-12-10, in a real Terminal window (B612 Mono, no box-drawing glyphs) on a temporary virtual display, attached to a lab session with one row that kept changing and then went still:
+while the row changed, a two-pixel seam sat across every vertical border at the top of that row; once it went still the seam stayed with no repaint; one SIGWINCH to the client removed it on every border; and 10 repaints at half-second intervals, recorded at 30 frames a second, showed no blank or dimmed frame.
+
 ### Presentation version floor
 
 Default-on presentation projection is floored at Herdr 0.8.0.

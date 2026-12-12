@@ -1271,6 +1271,104 @@ PY
   pass "desk: a resumed first mate someone may be using is never stopped, only named in a note"
 }
 
+# winch_logger <log>: start a real process that writes a line to <log> on every
+# SIGWINCH; sets LOGGER_PID once it is listening. It stands in for a Herdr client.
+winch_logger() {
+  : > "$1.ready"
+  python3 -c '
+import signal, sys, time
+log = sys.argv[1]
+signal.signal(signal.SIGWINCH, lambda *_: open(log, "a").write("winch\n"))
+open(log + ".ready", "w").write("up\n")
+while True:
+    time.sleep(0.05)
+' "$1" &
+  LOGGER_PID=$!
+  local i=0
+  while [ ! -s "$1.ready" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+  [ -s "$1.ready" ] || fail "the stand-in Herdr client did not start"
+}
+
+winches() { [ -f "$1" ] && wc -l < "$1" | tr -d ' ' || echo 0; }
+
+test_repaint_asks_only_the_terminal_views_to_draw_again() {
+  new_case true
+  local in_terminal elsewhere other_session watch i
+  winch_logger "$C/in-terminal.log"; in_terminal=$LOGGER_PID
+  winch_logger "$C/elsewhere.log"; elsewhere=$LOGGER_PID
+  winch_logger "$C/other-session.log"; other_session=$LOGGER_PID
+  {
+    printf '900 1 ?? /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n'
+    printf '901 900 ttys009 login -pfl owner /bin/bash -c exec -la zsh /bin/zsh\n'
+    printf '902 901 ttys009 -zsh\n'
+    printf '%s 902 ttys009 herdr\n' "$in_terminal"
+    printf '910 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty -e herdr\n'
+    printf '%s 910 ttys010 herdr\n' "$elsewhere"
+    printf '%s 902 ttys011 herdr --session other\n' "$other_session"
+  } > "$FAKE_PS"
+  FM_DESK_REPAINT_EVERY=0.2 python3 "$DESK" repaint --watch &
+  watch=$!
+  i=0
+  while [ "$(winches "$C/in-terminal.log")" -lt 1 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  : > "$FAKE_PS"
+  i=0
+  while kill -0 "$watch" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+  kill -0 "$watch" 2>/dev/null && { kill "$watch"; fail "the watch kept running after the last Terminal view closed"; }
+  wait "$watch" 2>/dev/null
+  sleep 0.1
+  [ "$(winches "$C/in-terminal.log")" -ge 1 ] || fail "the client in a Terminal window was not asked to draw again"
+  assert_equals 0 "$(winches "$C/elsewhere.log")" "a client outside Terminal was signalled"
+  assert_equals 0 "$(winches "$C/other-session.log")" "a client of another session was signalled"
+  kill "$in_terminal" "$elsewhere" "$other_session" 2>/dev/null
+  wait "$in_terminal" "$elsewhere" "$other_session" 2>/dev/null
+  pass "desk: the repaint watch asks only the Herdr clients in Terminal windows to draw again"
+}
+
+test_the_repaint_watch_keeps_going_until_the_terminal_view_closes() {
+  new_case true
+  local client watch second i
+  winch_logger "$C/client.log"; client=$LOGGER_PID
+  printf '900 1 ?? /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n%s 900 ttys009 herdr\n' \
+    "$client" > "$FAKE_PS"
+  FM_DESK_REPAINT_EVERY=0.2 python3 "$DESK" repaint --watch &
+  watch=$!
+  i=0
+  while [ "$(winches "$C/client.log")" -lt 3 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  [ "$(winches "$C/client.log")" -ge 3 ] || fail "the watch did not keep asking the Terminal view to draw again"
+  FM_DESK_REPAINT_EVERY=0.2 python3 "$DESK" repaint --watch &
+  second=$!
+  i=0
+  while kill -0 "$second" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+  kill -0 "$second" 2>/dev/null && fail "a second watch kept running beside the first"
+  : > "$FAKE_PS"
+  i=0
+  while kill -0 "$watch" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+  kill -0 "$watch" 2>/dev/null && { kill "$watch"; fail "the watch kept running after the last Terminal view closed"; }
+  wait "$watch" "$second" 2>/dev/null
+  kill "$client" 2>/dev/null; wait "$client" 2>/dev/null
+  pass "desk: the repaint watch runs once per home and stops with the last Terminal view"
+}
+
+test_open_starts_the_repaint_watch_only_for_a_terminal_view() {
+  new_case true
+  layout
+  local client i
+  desk open >/dev/null || fail "open failed"
+  sleep 0.5
+  [ -e "$FM_HOME/state/desk-repaint.lock" ] && fail "open started the repaint watch with no Terminal view"
+  winch_logger "$C/client.log"; client=$LOGGER_PID
+  printf '900 1 ?? /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n' >> "$FAKE_PS"
+  printf '%s 900 ttys009 herdr --session default\n' "$client" >> "$FAKE_PS"
+  FM_DESK_REPAINT_EVERY=0.2 desk open >/dev/null || fail "the second open failed"
+  i=0
+  while [ "$(winches "$C/client.log")" -lt 2 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  [ "$(winches "$C/client.log")" -ge 2 ] || fail "open did not start the repaint watch for the Terminal view"
+  : > "$FAKE_PS"
+  sleep 0.6
+  kill "$client" 2>/dev/null; wait "$client" 2>/dev/null
+  pass "desk: open starts the repaint watch when a Terminal view shows the session"
+}
+
 fm_test_run \
   test_an_empty_session_gets_the_whole_desk_in_order \
   test_onboard_brings_up_the_whole_desk_and_the_web_page_at_once \
@@ -1308,4 +1406,7 @@ fm_test_run \
   test_a_workspace_the_desk_creates_gets_its_main_tab_named \
   test_an_existing_tab_is_never_renamed_to_main \
   test_a_renamed_main_tab_that_is_not_first_is_found_by_its_label \
-  test_install_command_links_starship_and_keeps_a_foreign_one
+  test_install_command_links_starship_and_keeps_a_foreign_one \
+  test_repaint_asks_only_the_terminal_views_to_draw_again \
+  test_the_repaint_watch_keeps_going_until_the_terminal_view_closes \
+  test_open_starts_the_repaint_watch_only_for_a_terminal_view

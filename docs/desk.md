@@ -40,6 +40,11 @@ Without a layout it opens nothing and points you at `onboard-starship`.
 
 Each window is a full Herdr client of the same session, so they mirror each other and you can switch between them, for example a large font for showing someone the setup and a small one for working.
 
+While a Terminal window shows the session, the desk also keeps it clean of stray dark lines across the pane borders.
+Terminal redraws only the rows that change, and with a font that has no line-drawing characters of its own, such as B612 Mono, the border on a redrawn row no longer meets the one above it.
+So a small background watch, started by `starship` or `onboard-starship` and one per home at a time, asks each Terminal window's Herdr client every 3 seconds to draw its whole screen again, without clearing it first and without disturbing the programs in the panes; it stops when no Terminal window shows the session, and Ghostty windows are left alone.
+A row that keeps changing, such as Claude Code's spinner during a long reply, can still show its line between two repaints.
+
 ## What it never does
 
 It never restarts or moves a pane, tab or workspace, never renames one it did not just create, and never touches another workspace, including the workers' own.
