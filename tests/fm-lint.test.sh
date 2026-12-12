@@ -2053,7 +2053,12 @@ test_machine_lock_queues_a_second_lint() {
 }
 
 test_memory_failure_retries_without_external_sources() {
-  local tmp fakebin fixture out rc log rss_kib
+  local tmp fakebin fixture out rc log rss_kib require_bounds=0 mode
+  local -a modes=(0)
+  if fm_lint_bounds_supported; then
+    require_bounds=1
+    modes=(1 0)
+  fi
   tmp=$(fm_test_tmproot fm-lint-memory-fallback)
   fakebin=$(fm_fakebin "$tmp")
   fixture="$tmp/teardown.sh"
@@ -2084,38 +2089,34 @@ exit 0
 SH
   chmod +x "$fakebin/shellcheck"
 
-  : > "$log"
-  rc=0
-  out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 \
-    FM_TEST_FALLBACK_LOG="$log" "$LINT" --telemetry "$tmp/pass.tsv" "$fixture" 2>&1) || rc=$?
-  [ "$rc" -eq 0 ] || fail "a clean local no-source fallback did not pass"$'\n'"$out"
-  assert_grep $'source_directives\t1' "$tmp/pass.tsv" "telemetry lost the root's source directive"
-  assert_grep $'source_followed_directives\t0' "$tmp/pass.tsv" \
-    "telemetry counted a source directive that the passing fallback did not follow"
-  [ "$(cat "$log")" = "$(printf 'yes\tnone\nno\tSC1091,SC2034,SC2153,SC2329')" ] \
-    || fail "the memory failure did not retry without external sources and exclude only cross-file codes"$'\n'"$(cat "$log")"
-  assert_contains "$out" "hit the memory limit with --external-sources (reason=memory rc=251); retried locally without it" \
-    "the fallback was not identified in the output"
-  assert_contains "$out" "fallback passed with cross-file codes excluded (SC1091,SC2034,SC2153,SC2329)" \
-    "the narrower fallback result was not disclosed"
-  awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ && $9 == 0 && $10 == "memory-fallback" && $12 == 0 { found=1 } END { exit !found }' \
-    "$tmp/pass.roots.tsv" || fail "the clean fallback was not recorded distinctly"
-  assert_grep $'meta\tbounds_enforced\t0' "$tmp/pass.roots.tsv" \
-    "the local fallback unexpectedly enforced bounds"
-
-  if fm_lint_bounds_supported; then
+  for mode in "${modes[@]}"; do
     : > "$log"
     rc=0
-    out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS=1 \
-      FM_TEST_FALLBACK_LOG="$log" "$LINT" --telemetry "$tmp/bounded.tsv" "$fixture" 2>&1) || rc=$?
-    [ "$rc" -ne 0 ] || fail "a required-bounds memory failure passed through a no-source retry"$'\n'"$out"
-    [ "$(cat "$log")" = "$(printf 'yes\tnone')" ] \
-      || fail "a required-bounds run retried without external sources"$'\n'"$(cat "$log")"
-    awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ && $10 == "memory" && $12 == 1 { found=1 } END { exit !found }' \
-      "$tmp/bounded.roots.tsv" || fail "the required-bounds memory failure was not recorded as it stood"
-    rss_kib=$(awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ { print $11 }' "$tmp/bounded.roots.tsv")
-    case "$rss_kib" in ''|*[!0-9]*) fail "the bounded root lost per-root RSS reporting: $rss_kib" ;; esac
-  fi
+    out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS="$mode" \
+      FM_TEST_FALLBACK_LOG="$log" "$LINT" --telemetry "$tmp/pass.$mode.tsv" "$fixture" 2>&1) || rc=$?
+    [ "$rc" -eq 0 ] || fail "a clean no-source fallback did not pass (bounded=$mode)"$'\n'"$out"
+    assert_grep $'source_directives\t1' "$tmp/pass.$mode.tsv" "telemetry lost the root's source directive"
+    assert_grep $'source_followed_directives\t0' "$tmp/pass.$mode.tsv" \
+      "telemetry counted a source directive that the passing fallback did not follow"
+    [ "$(cat "$log")" = "$(printf 'yes\tnone\nno\tSC1091,SC2034,SC2153,SC2329')" ] \
+      || fail "the memory failure did not retry without external sources and exclude only cross-file codes"$'\n'"$(cat "$log")"
+    assert_contains "$out" "hit the memory ceiling with --external-sources (reason=memory rc=251)" \
+      "the fallback was not identified in the output"
+    assert_contains "$out" "fallback passed with cross-file codes excluded (SC1091,SC2034,SC2153,SC2329)" \
+      "the narrower fallback result was not disclosed"
+    awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ && $9 == 0 && $10 == "memory-fallback" { found=1 } END { exit !found }' \
+      "$tmp/pass.$mode.roots.tsv" || fail "the clean fallback was not recorded distinctly"
+    rss_kib=$(awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ { print $11 }' "$tmp/pass.$mode.roots.tsv")
+    if [ "$mode" -eq 1 ]; then
+      assert_grep $'meta\tbounds_enforced\t1' "$tmp/pass.$mode.roots.tsv" \
+        "the bounded fallback did not enforce bounds"
+      case "$rss_kib" in ''|*[!0-9]*) fail "the fallback attempts lost per-root RSS reporting: $rss_kib" ;; esac
+    else
+      assert_grep $'meta\tbounds_enforced\t0' "$tmp/pass.$mode.roots.tsv" \
+        "the unbounded fallback unexpectedly enforced bounds"
+      [ "$rss_kib" = unavailable ] || fail "the unbounded fallback unexpectedly reported RSS: $rss_kib"
+    fi
+  done
 
   if ! pinned_ready; then
     pass "SKIP (ShellCheck $REQUIRED not resolved): real fallback finding check"
@@ -2141,7 +2142,7 @@ SH
   printf '#!/usr/bin/env bash\nx=$1\nprintf "%%s\\n" $x\n' > "$fixture"
   rc=0
   out=$(PATH="$fakebin:$PATH" FM_REAL_SHELLCHECK="$real_shellcheck" \
-    FM_LINT_JOBS=1 \
+    FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS="$require_bounds" \
     "$LINT" --telemetry "$tmp/finding.tsv" "$fixture" 2>&1) || rc=$?
   [ "$rc" -eq 1 ] || fail "a real ShellCheck finding in the fallback did not fail lint (exit $rc)"$'\n'"$out"
   assert_contains "$out" "fallback reason=findings rc=1" \
@@ -2149,7 +2150,7 @@ SH
   assert_contains "$out" "SC2086" "the real fallback finding was not reported"
   awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ && $9 == 1 && $10 == "findings" { found=1 } END { exit !found }' \
     "$tmp/finding.roots.tsv" || fail "the fallback finding was not recorded as a failure"
-  pass "local memory failures retry without source following, required-bounds ones stand, and a real fallback finding fails"
+  pass "memory failures retry without source following, exclude cross-file codes, and preserve a real fallback finding"
 }
 
 test_local_timeout_retries_without_external_sources() {
@@ -2185,7 +2186,7 @@ SH
   [ "$rc" -eq 0 ] || fail "a clean local retry after the deadline did not pass"$'\n'"$out"
   [ "$(cat "$log")" = "$(printf 'follow\nfallback')" ] \
     || fail "the local timeout did not retry once without external sources"$'\n'"$(cat "$log")"
-  assert_contains "$out" "hit the timeout limit with --external-sources (reason=timeout rc=124); retried locally without it" \
+  assert_contains "$out" "hit the local deadline with --external-sources (reason=timeout rc=124); retried without it" \
     "the timeout retry was not identified in the output"$'\n'"$out"
   awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ && $9 == 0 && $10 == "timeout-fallback" && $12 == 0 { found=1 } END { exit !found }' \
     "$tmp/local.roots.tsv" || fail "the clean timeout retry was not recorded distinctly"
@@ -2203,6 +2204,71 @@ SH
       "$tmp/bounded.roots.tsv" || fail "the required-bounds timeout was not recorded as it stood"
   fi
   pass "a local timeout retries once without source following; a required-bounds timeout stands"
+}
+
+test_memory_fallback_spends_only_the_remaining_root_deadline() {
+  if ! fm_lint_bounds_supported; then
+    pass "SKIP (host cannot enforce the bounded envelope): fallback deadline check"
+    return
+  fi
+  local tmp fakebin fixture log out rc duration_ms
+  tmp=$(fm_test_tmproot fm-lint-fallback-deadline)
+  fakebin=$(fm_fakebin "$tmp")
+  fixture="$tmp/teardown.sh"
+  log="$tmp/attempts.log"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture"
+  cat > "$fakebin/shellcheck" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+  printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+  exit 0
+fi
+for arg in "$@"; do
+  if [ "$arg" = --external-sources ]; then
+    printf 'follow\n' >> "$FM_TEST_ATTEMPT_LOG"
+    sleep "$FM_TEST_FIRST_SECS"
+    printf 'shellcheck: Heap exhausted;\n' >&2
+    exit 251
+  fi
+done
+printf 'fallback\n' >> "$FM_TEST_ATTEMPT_LOG"
+sleep 60
+exit 0
+SH
+  chmod +x "$fakebin/shellcheck"
+
+  # A 3s first attempt leaves about 3s of the 6s deadline, so the retry is
+  # killed there; a fresh deadline would let the root run for about 9s.
+  : > "$log"
+  rc=0
+  out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS=1 \
+    FM_LINT_ROOT_SECONDS=6 FM_LINT_ROOT_GRACE=1 \
+    FM_TEST_ATTEMPT_LOG="$log" FM_TEST_FIRST_SECS=3 \
+    "$LINT" --telemetry "$tmp/partial.tsv" "$fixture" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "a fallback cut off by the root deadline unexpectedly passed"
+  [ "$(cat "$log")" = "$(printf 'follow\nfallback')" ] \
+    || fail "the root did not retry once with its remaining time"$'\n'"$(cat "$log")"
+  assert_contains "$out" "fallback reason=timeout" \
+    "the fallback was not stopped by the root's remaining deadline"$'\n'"$out"
+  duration_ms=$(awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ { print $8 }' "$tmp/partial.roots.tsv")
+  [ "$duration_ms" -lt 7000 ] \
+    || fail "the first attempt and fallback together exceeded the root deadline plus grace: ${duration_ms}ms"
+
+  # With under a second of the deadline left, no retry starts.
+  : > "$log"
+  rc=0
+  out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS=1 \
+    FM_LINT_ROOT_SECONDS=6 FM_LINT_ROOT_GRACE=1 \
+    FM_TEST_ATTEMPT_LOG="$log" FM_TEST_FIRST_SECS=5.2 \
+    "$LINT" --telemetry "$tmp/spent.tsv" "$fixture" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "a memory failure with no deadline left unexpectedly passed"
+  [ "$(cat "$log")" = follow ] \
+    || fail "a fallback started with no time left in the root deadline"$'\n'"$(cat "$log")"
+  assert_contains "$out" "no time left in its 6s deadline to retry without it" \
+    "the skipped fallback was not explained"$'\n'"$out"
+  awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ && $10 == "memory" && $12 == 1 { found=1 } END { exit !found }' \
+    "$tmp/spent.roots.tsv" || fail "the unretried memory failure was not recorded as a source-following memory failure"
+  pass "a memory fallback runs only within the time left in its root's original deadline"
 }
 
 test_memory_evidence_outranks_findings_and_signal_reasons() {
@@ -2610,6 +2676,7 @@ test_resident_cap_stops_a_growing_shellcheck
 test_local_deadline_stops_a_slow_shellcheck
 test_machine_lock_queues_a_second_lint
 test_memory_failure_retries_without_external_sources
+test_memory_fallback_spends_only_the_remaining_root_deadline
 test_local_timeout_retries_without_external_sources
 test_memory_evidence_outranks_findings_and_signal_reasons
 test_source_excerpt_with_oom_text_stays_findings

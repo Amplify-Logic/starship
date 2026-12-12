@@ -94,14 +94,17 @@
 # Crossing the resident cap or the deadline stops that ShellCheck and names
 # the root.
 #
-# On a local run only, a source-following root that hits the resident cap or
-# the local deadline is retried once without --external-sources under its own
-# deadline. A clean retry passes with an explicit memory-fallback or
-# timeout-fallback reason and warning; only the same cross-file-dependent codes
-# omitted in local no-source lint are excluded. Other findings and failed
-# retries still fail lint. The retry's diagnostics replace the failed attempt's
-# output; peak RSS is the maximum of both attempts. A required-bounds run never
-# retries: its memory or timeout failure stands.
+# If a source-following root exits with a memory failure, it is retried once
+# without --external-sources under the same memory limit. A required-bounds
+# run gives the retry only the time left in that root's original deadline;
+# with under a second left, the memory failure stands without a retry. A local
+# run also retries a root that hit the local deadline, and gives either retry
+# a deadline of its own; a required-bounds timeout stands. A clean retry passes
+# with an explicit memory-fallback or timeout-fallback reason and warning;
+# only the same cross-file-dependent codes omitted in local no-source lint are
+# excluded. Other findings and failed retries still fail lint. The retry's
+# diagnostics replace the failed attempt's output; peak RSS is the maximum of
+# both attempts.
 #
 # Per-root evidence is incremental: workers append begin/end records (root,
 # mode, shard, start, end, duration, final exit status, reason, peak RSS when
@@ -397,8 +400,8 @@ fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds>
   FM_LINT_LAST_RC=$invocation_rc
 }
 
-# Run one selected root, retry a local memory or timeout failure without source
-# following, record its lifecycle in the roots log, and append the final
+# Run one selected root, retry a memory failure (and, locally, a timeout)
+# without source following, record its lifecycle in the roots log, and append the final
 # diagnostics.
 fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
   local index=$1 path=$2 output_dir=$3 shard_index=$4
@@ -409,6 +412,7 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
   local fallback_err="$output_dir/root.$shard_index.$index.fallback.err"
   local fallback_rss="$output_dir/root.$shard_index.$index.fallback.rss"
   local start_ms end_ms duration_ms invocation_rc=0 reason rss_kib initial_rc initial_reason
+  local fallback_secs limit_label
   local final_follow_sources=${FM_LINT_INTERNAL_FOLLOW_SOURCES:-1}
   local -a fallback_args
   start_ms=$(fm_lint_now_ms)
@@ -427,23 +431,43 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
   reason=$(fm_lint_classify_root "$invocation_rc" "$root_err")
   initial_rc=$invocation_rc
   initial_reason=$reason
-  if { [ "$reason" = memory ] || [ "$reason" = timeout ]; } \
+  # The retry spends what is left of this root's one deadline rather than a
+  # fresh one, so both attempts together still fit the budget CI sized its job
+  # timeout around. A local retry gets its own deadline.
+  fallback_secs=$(( (start_ms + FM_LINT_INTERNAL_ROOT_SECS * 1000 - $(fm_lint_now_ms)) / 1000 ))
+  if [ "${FM_LINT_INTERNAL_BOUNDED:-none}" = none ]; then
+    fallback_secs=$FM_LINT_INTERNAL_ROOT_SECS
+  fi
+  if [ "$reason" = timeout ]; then
+    limit_label='local deadline'
+  else
+    limit_label='memory ceiling'
+  fi
+  if [ "$reason" = memory ] \
     && [ "${FM_LINT_INTERNAL_FOLLOW_SOURCES:-1}" -eq 1 ] \
-    && [ "${FM_LINT_INTERNAL_BOUNDED:-none}" = none ]; then
+    && [ "${FM_LINT_INTERNAL_BOUNDED:-none}" != none ] \
+    && [ "$fallback_secs" -lt 1 ]; then
+    printf 'fm-lint: %s hit the memory ceiling with --external-sources (reason=%s rc=%s); no time left in its %ss deadline to retry without it\n' \
+      "$path" "$initial_reason" "$initial_rc" "$FM_LINT_INTERNAL_ROOT_SECS" >> "$output_dir/shard.$shard_index.out"
+    rss_kib=$(fm_lint_root_rss "$rss_file")
+    cat "$root_out" "$root_err" >> "$output_dir/shard.$shard_index.out"
+  elif { [ "$reason" = memory ] \
+      || { [ "$reason" = timeout ] && [ "${FM_LINT_INTERNAL_BOUNDED:-none}" = none ]; }; } \
+    && [ "${FM_LINT_INTERNAL_FOLLOW_SOURCES:-1}" -eq 1 ]; then
     fallback_args=()
     for arg in "${FM_LINT_WORKER_ARGS[@]}"; do
       [ "$arg" = --external-sources ] || fallback_args+=("$arg")
     done
     [ -z "$LOCAL_NOX_EXCLUDE" ] || fallback_args+=("--exclude=$LOCAL_NOX_EXCLUDE")
     fm_lint_exec_root "$path" "$fallback_out" "$fallback_err" "$fallback_rss" \
-      "$FM_LINT_INTERNAL_ROOT_SECS" "${fallback_args[@]}"
+      "$fallback_secs" "${fallback_args[@]}"
     final_follow_sources=0
     invocation_rc=$FM_LINT_LAST_RC
     reason=$(fm_lint_classify_root "$invocation_rc" "$fallback_err")
     rss_kib=$(fm_lint_max_root_rss \
       "$(fm_lint_root_rss "$rss_file")" "$(fm_lint_root_rss "$fallback_rss")")
-    printf 'fm-lint: %s hit the %s limit with --external-sources (reason=%s rc=%s); retried locally without it' \
-      "$path" "$initial_reason" "$initial_reason" "$initial_rc" >> "$output_dir/shard.$shard_index.out"
+    printf 'fm-lint: %s hit the %s with --external-sources (reason=%s rc=%s); retried without it' \
+      "$path" "$limit_label" "$initial_reason" "$initial_rc" >> "$output_dir/shard.$shard_index.out"
     if [ "$reason" = ok ]; then
       reason=$initial_reason-fallback
       invocation_rc=0
@@ -1284,8 +1308,8 @@ ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # one ShellCheck runs at a time. Elsewhere a local lint still defaults to two
 # workers. A root that exceeds its cap fails by name.
 # File directives must not turn off source following or extended analysis to
-# fit a cap. Only a local run may retry one root without --external-sources,
-# after that root hits the resident cap or the local deadline. Three tests
+# fit a cap. Only fm_lint_run_root's fallback retry may analyze one root
+# without --external-sources, and a timeout triggers it only locally. Three tests
 # are the exception: tests/fm-daemon.test.sh,
 # tests/fm-launch-prompt-signals-live-e2e.test.sh and
 # tests/fm-stat-shadowing.test.sh grew past 11 GiB following the production
