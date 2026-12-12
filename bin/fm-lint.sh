@@ -1217,10 +1217,12 @@ if [ "$CHANGED_MODE" -eq 1 ] && [ "$FAST" -eq 0 ] && [ "$FORCE_CHANGED" -eq 0 ];
 fi
 # Stable largest-first packing is shared by cross-runner partition selection
 # and the two local workers. Weights are a scheduling proxy, never a skip rule.
-# The weight is the transitive ShellCheck source graph: ShellCheck's time
-# follows that graph, and weighing only the root file piled the slow graphs
-# onto one CI shard. A quadratic term on the graph size (in KiB) keeps a
-# graph that is twice as large from counting as merely twice the work.
+# The weight is the transitive ShellCheck source graph: 1000 per followed
+# source directive in the closure plus the closure's bytes. ShellCheck's time
+# tracks how many source directives it follows more than how many bytes it
+# reads, and weighing only the root file piled the slow graphs onto one CI
+# shard. Directives pointing at an absolute path such as /dev/null are not
+# followed and add nothing.
 TAB=$(printf '\t')
 fm_lint_root_weights() {
   local index=1 path
@@ -1280,6 +1282,7 @@ fm_lint_root_weights() {
       visiting[path] = 1
       scan_sources(path)
       sum = bytes_of(path)
+      directives += ncount[path]
       for (i = 1; i <= ncount[path]; i++) {
         child = kids[path, i]
         if (!(child in seen)) {
@@ -1303,10 +1306,10 @@ fm_lint_root_weights() {
       for (r = 1; r <= count; r++) {
         delete seen
         delete visiting
+        directives = 0
         seen[root[r]] = 1
         graph = walk(root[r])
-        kb = int(graph / 1024)
-        weight = graph + kb * kb
+        weight = directives * 1000 + graph
         if (weight < 1) weight = 1
         printf "%d\t%s\t%s\n", weight, idx[r], root[r]
       }
@@ -1635,7 +1638,8 @@ if [ "$ROOT_COUNT" -gt 0 ]; then
 
   # Largest-first deterministic greedy assignment balances the two worker
   # queues without affecting replay order. The weight is the transitive
-  # ShellCheck source graph, the same proxy the CI partitions use.
+  # ShellCheck source graph (followed source directives times 1000 plus
+  # closure bytes), the same proxy the CI partitions use.
   LC_ALL=C sort -t "$TAB" -k1,1nr -k2,2n "$WEIGHTS" > "$WEIGHTS.sorted"
   while IFS="$TAB" read -r weight index path; do
     worker=0

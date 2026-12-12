@@ -263,14 +263,15 @@ test_canonical_partitions_preserve_full_lint() {
 test_partitions_spread_the_largest_source_graphs() {
   local tmp part root shard seen
   seen=" "
-  # These four production roots pull in the largest ShellCheck source graphs.
-  # Weighing a root only by its own size put several minute-long graphs on one
-  # hosted shard, and that shard then ran past the job limit.
+  # These four roots pull in the largest ShellCheck source graphs (the most
+  # followed source directives). Weighing a root only by its own size put
+  # several minute-long graphs on one hosted shard, and that shard then ran
+  # past the job limit. Each of the four must land in its own partition.
   tmp=$(fm_test_tmproot fm-lint-spread)
   for part in 1 2 3 4; do
     CI=true "$LINT" --partition "${part}of4" --list-files > "$tmp/$part"
   done
-  for root in bin/fm-spawn.sh bin/fm-teardown.sh bin/fm-bootstrap.sh bin/fm-watch.sh; do
+  for root in bin/fm-spawn.sh tests/fm-watch-open-decisions.test.sh bin/fm-teardown.sh bin/fm-watch.sh; do
     shard=
     for part in 1 2 3 4; do
       if grep -qx "$root" "$tmp/$part"; then
