@@ -8,7 +8,9 @@
 # report, decision, or PR the ask refers to, without added speaker labels or
 # direct address) and `{FIRSTMATE_SPEC}`
 # under `## Firstmate spec` (build instructions, which are never the captain's
-# intent). bin/fm-dod-lib.sh owns the no-mistakes `--intent` contract those
+# intent). The spec scaffold asks for four short parts instead of prescribed
+# steps: `Goal:` (which holds the placeholder), `Why:`, `Done when:`, and
+# `Out of scope:`. bin/fm-dod-lib.sh owns the no-mistakes `--intent` contract those
 # subsections feed; bin/fm-spawn.sh refuses leftover placeholders and a
 # `## Captain's intent` line opening with a Captain label or address. Secondmate
 # charters still use a single `{TASK}` charter fill. Firstmate may adjust other
@@ -814,7 +816,10 @@ IFS= read -r -d '' TASK_SECTION <<'EOF' || true
 {TASK}
 
 ## Firstmate spec
-{FIRSTMATE_SPEC}
+Goal: {FIRSTMATE_SPEC}
+Why:
+Done when:
+Out of scope:
 EOF
 TASK_SECTION=${TASK_SECTION%$'\n'}
 
@@ -858,9 +863,9 @@ fi
 OUTWARD_SECTION="# Outward actions
 Outward permission: $OUTWARD_LINE
 $OUTWARD_SCOPE
-Reading, searching, listing and creating drafts in connected accounts such as mail, calendar and files are always fine, and so is reading a page already open through the Claude in Chrome tools.
-Sending, replying, forwarding, answering or changing calendar events, sharing, trashing, Zapier actions, and opening a URL, clicking, typing or running scripts through the Claude in Chrome tools need the captain's word, and a check refuses them unless this job or this home allows them.
-When the check refuses something the job needs, do not retry it or reach the same result another way; append \`blocked:\` naming the refused action and stop."
+Reading, searching, listing and drafting in connected accounts, and reading a page already open in Claude in Chrome, are always fine.
+Sending, replying, forwarding, answering or changing calendar events, sharing, trashing, Zapier actions, and opening, clicking, typing or running scripts in Claude in Chrome need the captain's word; a check refuses them unless this job or this home allows them.
+If the check refuses something the job needs, do not retry it or reach the same result another way; append \`blocked:\` naming the refused action and stop."
 
 # One shared string keeps the ship and scout push-back line identical. A worker
 # that sees a better approach suggests it through the decision channel; it never
@@ -936,7 +941,7 @@ The report must stand alone: what you did, what you found, the evidence (command
 $(fm_readable_rule "Write it")
 Then write \`$DATA/$ID/page.html\` beside it: one self-contained page that shows the same work in the format that best presents it - tables for records, side-by-side comparisons for options, a timeline for a sequence of events - readable in light and dark and at any width.
 Build the page on Starship's house style, pasting \`$FM_ROOT/assets/house-style/paper.css\` into it and starting from \`$FM_ROOT/assets/house-style/template.html\` when that layout fits.
-\`report.md\` stays the source: the page presents what the report says and adds nothing it lacks, and the captain opens the page to read the work before deciding.
+\`report.md\` stays the source: the page adds nothing the report lacks, and the captain reads the page before deciding.
 $LAVISH_LINE
 Before reporting done, read and follow \`$FM_ROOT/.agents/skills/captain-hold-lifecycle/SKILL.md\` and pass its shared completion gate for the report and any visual review.
 Only when the reviewed inventory is empty, run \`FM_HOME=$(shell_quote "$FM_HOME") bash $(shell_quote "$FM_ROOT/bin/fm-captain-hold.sh") complete $(shell_quote "$ID") --none\`.
@@ -947,7 +952,7 @@ When the report is complete, append \`done [at=<epoch>]: {one-line conclusion}\`
 If your findings reveal work that should ship (e.g. you reproduced a bug and the fix is clear), say so in the report; firstmate may promote this task in place, and you would then receive mode-specific ship instructions as a follow-up message.
 EOF
 append_brief_include
-echo "scaffolded: $BRIEF (scout; replace {TASK} and {FIRSTMATE_SPEC})"
+echo "scaffolded: $BRIEF (scout; replace {TASK}; fill the Firstmate spec Goal, Why, Done when and Out of scope)"
 exit 0
 fi
 
@@ -1030,11 +1035,11 @@ $DOD
 EOF
 append_brief_include
 if [ "$PR_TEXT" = manual ]; then
-  echo "scaffolded: $BRIEF (ship, mode=$MODE pr=manual; replace {TASK} and {FIRSTMATE_SPEC})"
+  echo "scaffolded: $BRIEF (ship, mode=$MODE pr=manual; replace {TASK}; fill the Firstmate spec Goal, Why, Done when and Out of scope)"
 elif [ "$FORGE" = none ]; then
-  echo "scaffolded: $BRIEF (ship, mode=$MODE; replace {TASK} and {FIRSTMATE_SPEC})"
+  echo "scaffolded: $BRIEF (ship, mode=$MODE; replace {TASK}; fill the Firstmate spec Goal, Why, Done when and Out of scope)"
 elif [ "$FORGE" = gerrit ]; then
-  echo "scaffolded: $BRIEF (ship, mode=$MODE forge=$FORGE shape=$SHAPE; replace {TASK} and {FIRSTMATE_SPEC})"
+  echo "scaffolded: $BRIEF (ship, mode=$MODE forge=$FORGE shape=$SHAPE; replace {TASK}; fill the Firstmate spec Goal, Why, Done when and Out of scope)"
 else
-  echo "scaffolded: $BRIEF (ship, mode=$MODE forge=$FORGE; replace {TASK} and {FIRSTMATE_SPEC})"
+  echo "scaffolded: $BRIEF (ship, mode=$MODE forge=$FORGE; replace {TASK}; fill the Firstmate spec Goal, Why, Done when and Out of scope)"
 fi

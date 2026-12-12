@@ -264,6 +264,19 @@ fm_composer_normalize_spaces_var() {  # <varname>
   printf -v "$__fmns_name" '%s' "$__fmns_text"
 }
 
+# fm_composer_unspaced_var: in place through the named variable, the text with
+# Unicode whitespace mapped (fm_composer_normalize_spaces_var), then every
+# whitespace character and every U+2063 mark removed: the shape the payload
+# proofs compare. ASCII whitespace goes through one tr because bash's own
+# ${var//[...]/} slows with the square of the matches, which on bash 3.2 held
+# a pasted page of text for minutes.
+fm_composer_unspaced_var() {  # <varname>
+  local __fmun_name=$1 __fmun_text
+  fm_composer_normalize_spaces_var "$__fmun_name"
+  __fmun_text=$(printf '%s' "${!__fmun_name}" | LC_ALL=C tr -d ' \t\r\n\v\f')
+  printf -v "$__fmun_name" '%s' "${__fmun_text//$'\xE2\x81\xA3'/}"
+}
+
 # fm_composer_normalize_trim_var: the one whitespace-normalizing trim shared by
 # this owner and every structural row scan - map Unicode whitespace onto ASCII
 # space, then strip leading and trailing whitespace, in place through the named
@@ -2803,12 +2816,8 @@ fm_composer_proof_lines() {  # <text>
 # is not proof.
 fm_composer_payload_shown() {  # <text> <after>
   local text=$1 after=$2 literal
-  fm_composer_normalize_spaces_var text
-  fm_composer_normalize_spaces_var after
-  text=${text//[$' \t\r\n\v\f']/}
-  text=${text//$'\xE2\x81\xA3'/}
-  after=${after//[$' \t\r\n\v\f']/}
-  after=${after//$'\xE2\x81\xA3'/}
+  fm_composer_unspaced_var text
+  fm_composer_unspaced_var after
   [ -n "$text" ] && [ -n "$after" ] || return 1
   [ "$after" = "$text" ] && return 0
   literal=$after

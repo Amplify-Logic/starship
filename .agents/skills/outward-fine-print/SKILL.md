@@ -1,8 +1,7 @@
 ---
 name: outward-fine-print
 description: >-
-  Switch this home's worker outward style to fine print when the captain invokes /outward-fine-print or explicitly asks to go back to fine print or per-job outward permissions.
-  Workers then act outward (send, reply, answer invites, change the calendar, run Zapier, control the browser) only with their job's own permission or a narrow standing permission.
+  Use when the captain invokes /outward-fine-print or asks to go back to fine print or per-job outward permissions: workers then act outward only with their job's own or a narrow standing permission.
 user-invocable: true
 metadata:
   internal: true

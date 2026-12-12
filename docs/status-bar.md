@@ -110,8 +110,11 @@ them shortest-first, joined by `/` - `5h/wk`.
 A tie too wide for the token's eight-character bound collapses to its shortest binding window; the
 percentage stays the tied one, and the windows the token no longer spells out remain just as binding,
 so the shortest window's reset does not restore the whole allowance.
-Adapters whose payload carries no window - Claude, Pi, and Cursor - render the bare percentage their
-own contracts already specify, unchanged.
+Claude reports a five-hour (`5h`) and a seven-day (`wk`) window, either of which an account may lack.
+Its adapter shows whichever reported window has the higher used percentage and names it, `5h/wk` when
+the two tie, and `--` when neither is reported.
+Adapters whose payload carries no window - Pi and Cursor - render the bare percentage their own
+contracts already specify, unchanged.
 
 The account role is dim and is a ROLE word such as `Team`, `Max`, or `Plus`.
 It is rendered only from a verified account name: an explicit `--role`, else `FM_PRIMARY_ACCOUNT_ROLE`
@@ -150,7 +153,7 @@ Unavailable provider metrics are dim and never silently converted to zero.
 ### Claude Code
 
 Tracked `.claude/settings.json` registers `bin/fm-status-bar.sh --adapter claude` through Claude's native `statusLine` command API.
-The command consumes Claude's model, effort, context-used (`context_window.used_percentage`, falling back to deriving used from `remaining_percentage` when used is absent), five-hour quota, and cumulative-cost JSON fields.
+The command consumes Claude's model, effort, context-used (`context_window.used_percentage`, falling back to deriving used from `remaining_percentage` when used is absent), quota (`rate_limits.five_hour.used_percentage` and `rate_limits.seven_day.used_percentage`, showing the binding one of whichever are present), and cumulative-cost JSON fields.
 When context used is numeric and the home has an identifiable session owner, the renderer also persists a durable sample to `state/.primary-context` for the optional primary-handoff context axis (see [`docs/primary-handoff.md`](primary-handoff.md)), deriving remaining as `100 - used` for the sample API.
 The renderer emits nothing unless `bin/fm-primary.sh` supplied `FM_PRIMARY_HARNESS=claude`.
 This keeps the tracked project setting inert for an unguarded manual Claude launch.
@@ -591,7 +594,7 @@ rm -rf "$tmp_root"
 Observed output:
 
 ```text
-⚓ Claude Fable·high │ 🧠35% ⚡️12% │ 🚢0 ⏸0 ⚠0 │ 👁 0s │ $2.35 │ 💤--
+⚓ Claude Fable·high │ 🧠35% ⚡️12%5h │ 🚢0 ⏸0 ⚠0 │ 👁 0s │ $2.35 │ 💤--
 ```
 
 Pi's installed extension was loaded in a real 140-column Pi TUI with an isolated configuration and no model login:

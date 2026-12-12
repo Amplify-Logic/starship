@@ -1,15 +1,20 @@
 ---
 name: macos-computer-use
 description: >-
-  Agent-only procedure for operating a macOS app's interface on the captain's Mac - reading a window, clicking, typing, choosing a menu item or answering a dialog - or a page in the captain's own browser.
-  Load before any such step, before briefing a worker to take one, and when a `Do it:` or `Stop:` line from the desk floater's offer arrives.
-  Owns the order of means (app scripting connection first, then accessibility-first Peekaboo, screenshots last), the act-by-element and batch-then-settle loop, the focus and dialog guard, the browser recipe, the per-app recipe cards, the Peekaboo pin and removal, and how the step a desk floater Do it tap approves is taken.
+  Load before operating a macOS app's interface or a page in the captain's own browser on the captain's Mac, before briefing a worker to do so, and when a desk floater `Do it:` or `Stop:` line arrives.
 user-invocable: false
 metadata:
   internal: true
 ---
 
 # macos-computer-use
+
+## When to load
+
+- Before operating a macOS app's interface on the captain's Mac: reading a window, clicking, typing, choosing a menu item or answering a dialog.
+- Before operating a page in the captain's own browser.
+- Before briefing a worker to take any such step.
+- When a `Do it:` or `Stop:` line from the desk floater's offer arrives.
 
 The captain uses this Mac while the automation runs.
 Every step here is built so the automation never moves the captain's cursor, never types into an app the captain is using, and never answers a dialog the task did not allow.

@@ -83,7 +83,9 @@ If it is still not read in after two minutes, or the first mate is no longer wor
 This only shows what is waiting; it does not change how the message is delivered.
 
 A message box at the bottom sends to the same first mate.
-A message can hold up to 200,000 characters, enough for a long pasted transcript.
+A message can hold up to 200,000 characters, enough for a long pasted transcript; a longer one is not sent, and the page shows the server's reason.
+A long paste, over 800 characters or 10 lines, folds in the box into one `[Pasted text #1 +120 lines]` placeholder, as Claude Code shows it, and the send puts the whole text back in its place.
+Backspace just after a placeholder, or Delete just before it, takes it out whole, and its text with it.
 Enter sends and Shift+Enter starts a new line.
 When Claude Code offers a suggested next message, the grey text in the terminal's input, the empty message box shows the same words, and Tab fills them in, as in the terminal.
 The page reads the suggestion from the first mate's own chat box through `bin/fm-desk-voice.sh suggestion`, only while the first mate is ready and the box holds nothing typed; it types nothing there.

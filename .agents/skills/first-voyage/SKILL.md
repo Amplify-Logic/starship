@@ -1,8 +1,7 @@
 ---
 name: first-voyage
 description: >-
-  Load when the session-start digest prints a `FIRST VOYAGE:` line (this primary home has not met its owner yet), or when the owner asks to pick that first conversation up after it stopped partway.
-  Owns the first conversation with a new owner: the opening, the four questions, the house rules, the owner's own private repository, the first project or folder of their own work and the first report, and what gets recorded where.
+  Load when the session-start digest prints a `FIRST VOYAGE:` line (this primary home has not met its owner yet), or when the owner asks to resume that first conversation after it stopped partway.
 user-invocable: false
 metadata:
   internal: true

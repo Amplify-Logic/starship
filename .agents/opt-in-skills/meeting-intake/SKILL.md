@@ -1,14 +1,20 @@
 ---
 name: meeting-intake
 description: >-
-  Load on a `check:` wake whose line starts `meetings:`, on a captain inbox note that begins `Meeting follow-ups ready to start` or `Meeting items waiting for the captain's decision`, when the captain asks by chat or voice what was said or agreed in a past meeting or call, and when the captain asks during a call being recorded to act on what was just said.
-  Owns running the meeting intake, what firstmate may start from a meeting on its own, how review items are held for the captain, and answering meeting questions.
+  Load on a `meetings:` check wake, on an inbox note starting `Meeting follow-ups ready to start` or `Meeting items waiting for the captain's decision`, and when the captain asks about or acts on what a meeting said.
 user-invocable: false
 metadata:
   internal: true
 ---
 
 # meeting-intake
+
+## When to load
+
+- On a `check:` wake whose line starts `meetings:`.
+- On a captain inbox note that begins `Meeting follow-ups ready to start` or `Meeting items waiting for the captain's decision`.
+- When the captain asks by chat or voice what was said or agreed in a past meeting or call.
+- When the captain asks during a call being recorded to act on what was just said.
 
 `bin/fm-meetings.sh` turns finished meetings and calls into Starship work: calls recorded by the call recorder, meetings recorded by Anarlog, and whatever other source the home configures.
 Its header owns the mechanics: when a meeting counts as finished, the speaker pass, the exclusion rule, the sorting rules, the config keys and the records.

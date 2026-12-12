@@ -1,8 +1,7 @@
 ---
 name: outward-broad
 description: >-
-  Switch this home's worker outward style to broad switches when the captain invokes /outward-broad, optionally naming switches, or explicitly asks for broad outward switches.
-  Every worker may then do whole kinds of outward action - send email, reply to email, respond to invites, change calendar, control browser, use Zapier - without a per-job permission.
+  Use when the captain invokes /outward-broad, optionally naming switches, or asks for broad outward switches: every worker may then do whole kinds of outward action without a per-job permission.
 user-invocable: true
 metadata:
   internal: true

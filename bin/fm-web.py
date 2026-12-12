@@ -48,7 +48,9 @@ saved into state/desk-voice/shots/, goes through
 `bin/fm-desk-voice.sh send --source web --stdin`, which types into the
 primary's own chat only when that is safe and otherwise uses the durable
 mailbox. The words go on standard input, never as one argument, so a long
-paste is not refused by the 128 KiB single-argument limit on Linux.
+paste is not refused by the 128 KiB single-argument limit on Linux. In the
+message box a long paste folds into one "[Pasted text #N +M lines]"
+placeholder that the send makes whole again (VIEW_JS pasteFolds).
 
 A local second mate with the direct line on (docs/direct-line.md) is a second
 chat on the page: every conversation reading carries `mates`, each one that
@@ -4424,7 +4426,41 @@ VIEW_JS = r"""
     return out;
   }
 
-  var api = { stepWords: stepWords, foldChat: foldChat, quietLabel: quietLabel, msgTime: msgTime, nowWords: nowWords, promptWords: promptWords, took: took, linkLabel: linkLabel,
+  /* A long paste folds in the message box into one placeholder, as Claude Code
+     folds it: "[Pasted text #N +M lines]", or "[Pasted text #N]" for one long
+     line. The send puts each placeholder's text back in its place. */
+  var PASTE_FOLD_CHARS = 800, PASTE_FOLD_LINES = 10;
+  function pasteFolds(text) {
+    text = String(text || '');
+    return text.length > PASTE_FOLD_CHARS || text.split('\n').length > PASTE_FOLD_LINES;
+  }
+  function pasteLabel(n, text) {
+    var breaks = String(text || '').replace(/\r\n?/g, '\n').split('\n').length - 1;
+    return '[Pasted text #' + n + (breaks ? ' +' + plural(breaks, 'line', 'lines') : '') + ']';
+  }
+  /* The box's words with every placeholder still in them made whole again. */
+  function expandPastes(value, pastes) {
+    var out = String(value || ''), byLabel = {};
+    Object.keys(pastes || {}).forEach(function (n) { if (pastes[n]) byLabel[pastes[n].label] = pastes[n].text; });
+    var labels = Object.keys(byLabel);
+    if (!labels.length) return out;
+    var re = new RegExp(labels.map(function (l) { return l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|'), 'g');
+    return out.replace(re, function (m) { return byLabel[m]; });
+  }
+  /* A placeholder goes whole, as Claude Code's does: Backspace just after one,
+     or Delete just before one, takes it all out. Null when the caret touches none. */
+  function dropPaste(value, caret, pastes, back) {
+    value = String(value || '');
+    var keys = Object.keys(pastes || {});
+    for (var i = 0; i < keys.length; i++) {
+      var label = pastes[keys[i]].label, at = back ? caret - label.length : caret;
+      if (at >= 0 && value.substr(at, label.length) === label)
+        return { value: value.slice(0, at) + value.slice(at + label.length), caret: at };
+    }
+    return null;
+  }
+  var api = { pasteFolds: pasteFolds, pasteLabel: pasteLabel, expandPastes: expandPastes, dropPaste: dropPaste,
+              stepWords: stepWords, foldChat: foldChat, quietLabel: quietLabel, msgTime: msgTime, nowWords: nowWords, promptWords: promptWords, took: took, linkLabel: linkLabel,
               waitingWords: waitingWords, WAIT_LONG_MS: WAIT_LONG_MS,
               linkParts: linkParts, plainText: plainText, KEYS: KEYS, keyStrip: keyStrip,
               keyAction: keyAction, noteFor: noteFor, withLook: withLook, callMeta: callMeta, tabScroll: tabScroll, atEnd: atEnd, follows: follows, keepPlace: keepPlace };
@@ -4496,6 +4532,8 @@ const V=window.FMView,FS=window.FMSettings;
 const $=id=>document.getElementById(id);
 const log=$('log'),wrap=$('items'),input=$('input'),sendBtn=$('send'),thumbs=$('thumbs'),result=$('result'),stateEl=$('state');
 let version='',images=[],sending=false;
+/* Long pastes folded in the message box, by number: {label, text} (V.pasteFolds). */
+let pastes={},pasteSeq=0;
 /* Claude's suggested next prompt, shown in the empty message box; Tab takes it. */
 const PLACEHOLDER=input.placeholder;let suggestion='';
 /* The live line: the last items, the turn's start, and when this page first saw it working. */
@@ -4744,7 +4782,7 @@ function drawThumbs(){
     t.appendChild(img);t.appendChild(x);thumbs.appendChild(t);});
 }
 async function send(){
-  const text=input.value.trim();
+  const text=V.expandPastes(input.value,pastes).trim();
   if(sending||(!text&&!images.length))return;
   sending=true;sendBtn.disabled=true;result.className='';result.textContent='Sending…';
   try{
@@ -4752,7 +4790,7 @@ async function send(){
       headers:{'Content-Type':'application/json','X-FM-CSRF':CSRF},
       body:JSON.stringify(talkTo?{text:text,images:images,mate:talkTo}:{text:text,images:images})});
     let data={};try{data=await r.json();}catch(e){}
-    if(r.ok){input.value='';images=[];drawThumbs();autosize();result.textContent=data.detail||'Sent.';}
+    if(r.ok){input.value='';images=[];pastes={};drawThumbs();autosize();result.textContent=data.detail||'Sent.';}
     else{result.className='failed';result.textContent=data.detail||('Not sent ('+r.status+')');}
   }catch(e){result.className='failed';result.textContent='Not sent: the page lost its connection.';}
   sending=false;sendBtn.disabled=false;input.focus();
@@ -4761,12 +4799,22 @@ function autosize(){input.style.height='auto';input.style.height=input.scrollHei
 input.addEventListener('input',autosize);
 input.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();return;}
+  if((e.key==='Backspace'||e.key==='Delete')&&input.selectionStart===input.selectionEnd&&!e.isComposing){
+    const gone=V.dropPaste(input.value,input.selectionStart,pastes,e.key==='Backspace');
+    if(gone){e.preventDefault();input.value=gone.value;input.setSelectionRange(gone.caret,gone.caret);autosize();return;}}
   if(e.key==='Tab'&&!e.shiftKey&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&suggestion&&!input.value){
     e.preventDefault();input.value=suggestion;autosize();input.setSelectionRange(input.value.length,input.value.length);}
 });
 sendBtn.addEventListener('click',send);
 input.addEventListener('paste',e=>{for(const item of (e.clipboardData||{}).items||[]){
-  if(item.kind==='file'){const f=item.getAsFile();if(f&&f.type.startsWith('image/')){e.preventDefault();addImage(f);}}}});
+  if(item.kind==='file'){const f=item.getAsFile();if(f&&f.type.startsWith('image/')){e.preventDefault();addImage(f);}}}
+  if(e.defaultPrevented)return;
+  /* A long paste folds into one placeholder, as Claude Code shows it; the send puts its text back. */
+  const text=(e.clipboardData||{getData:()=>''}).getData('text/plain');
+  if(!V.pasteFolds(text))return;
+  e.preventDefault();
+  const n=++pasteSeq,label=V.pasteLabel(n,text);pastes[n]={label:label,text:text};
+  input.setRangeText(label,input.selectionStart,input.selectionEnd,'end');autosize();});
 document.addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drag');});
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag');});
 document.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag');
