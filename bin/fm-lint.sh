@@ -87,7 +87,7 @@
 # cannot apply the address-space limit at all) each root still runs in its
 # own ShellCheck process with identical diagnostics. It is not unbounded:
 # every root is capped by resident memory (FM_LINT_ROOT_RSS_KIB, default
-# 3 GiB on Darwin and 8 GiB elsewhere) and by wall time (FM_LINT_ROOT_SECONDS,
+# 5 GiB on Darwin and 8 GiB elsewhere) and by wall time (FM_LINT_ROOT_SECONDS,
 # default 300 locally). Darwin also runs one ShellCheck at a
 # time unless FM_LINT_JOBS says otherwise. Only one lint holds the machine
 # lock (FM_LINT_LOCK, default /tmp/fm-lint.lock). A second lint waits.
@@ -384,7 +384,7 @@ fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds>
     FM_LINT_WORKER_RUN_PID=
   else
     rm -f "$pgid_file"
-    fm_lint_exec_rss_capped "$path" "${FM_LINT_ROOT_RSS_KIB:-3145728}" "$seconds" "$pgid_file" \
+    fm_lint_exec_rss_capped "$path" "${FM_LINT_ROOT_RSS_KIB:-5242880}" "$seconds" "$pgid_file" \
       "$FM_LINT_SHELLCHECK" "$@" -- "$path" > "$root_out" 2> "$root_err" &
     FM_LINT_WORKER_RUN_PID=$!
     wait "$FM_LINT_WORKER_RUN_PID" || invocation_rc=$?
@@ -1304,8 +1304,10 @@ ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # cap's ~5.33 GiB wall caught bin/fm-spawn.sh, bin/fm-teardown.sh, and
 # tests/fm-pending-reply.test.sh. CI runs one root per
 # lint job, so worst-case resident demand is ~8 GiB plus runner overhead,
-# inside the 16 GiB runner. On Darwin the resident cap below is 3 GiB and
-# one ShellCheck runs at a time. Elsewhere a local lint still defaults to two
+# inside the 16 GiB runner. On Darwin the resident cap below is 5 GiB and
+# one ShellCheck runs at a time: bin/fm-spawn.sh without --external-sources
+# peaks near 3.9 GiB physical footprint there, so a lower cap would fail it
+# on every local lint. Elsewhere a local lint still defaults to two
 # workers. A root that exceeds its cap fails by name.
 # File directives must not turn off source following or extended analysis to
 # fit a cap. Only fm_lint_run_root's fallback retry may analyze one root
@@ -1319,7 +1321,7 @@ ROOT_MEMORY_KIB=${FM_LINT_ROOT_MEMORY_KIB:-12582912}
 if [ -n "${FM_LINT_ROOT_RSS_KIB:-}" ]; then
   ROOT_RSS_KIB=$FM_LINT_ROOT_RSS_KIB
 elif [ "$(uname)" = Darwin ]; then
-  ROOT_RSS_KIB=3145728
+  ROOT_RSS_KIB=5242880
 else
   ROOT_RSS_KIB=8388608
 fi

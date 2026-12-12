@@ -2521,7 +2521,9 @@ test_default_lint_checks_the_home_private_leak_words() {
   out=$(cd "$tmp/repo" && CI=true PATH="$fakebin:$PATH" FM_HOME="$tmp/bare-home" \
     "$tmp/repo/bin/fm-lint.sh" 2>&1) || rc=$?
   [ "$rc" -eq 0 ] || fail "a home with no private list failed the default lint (exit $rc)"$'\n'"$out"
-  assert_not_contains "$out" "fm-leak-guard" "a home with no private list printed a word-check line"
+  # The leak guard reports as "fm-leak-guard.sh: ..."; full lint's per-root
+  # progress lines also name bin/fm-leak-guard.sh as a root, which is fine.
+  assert_not_contains "$out" "fm-leak-guard.sh:" "a home with no private list printed a word-check line"
 
   # It also refuses a name-shaped word the branch adds that the repository
   # never held. The name is capitalised at run time so this file holds none.
