@@ -309,7 +309,7 @@ Under the box, the page says which happened: typed into the chat, typed but not 
 Pasted images are saved where the floater saves its screenshots, `state/desk-voice/shots/`, owner-only, and passed with `--image`.
 The words go to it on standard input (`--stdin`), not as an argument, because Linux refuses any single argument over 128 KiB and a long paste can be larger.
 Only PNG, JPEG, GIF and WebP images are accepted.
-Line breaks reach a Claude first mate as typed, and the chat shows them as sent; another harness gets them as spaces, and a mailbox delivery keeps them.
+Line breaks reach a Claude or Antigravity first mate as sent, and the chat shows them; another harness gets them as spaces, and a mailbox delivery keeps them.
 [desk-floater.md](desk-floater.md#how-transcripts-reach-firstmate) owns the full delivery rules.
 
 A message to a second mate goes only through `bin/fm-direct-line.sh send` instead, with a fresh client id, so it gets every check and record the direct line keeps.
@@ -341,7 +341,7 @@ To revoke access, stop the server, delete `state/web/token`, and start it again;
 
 - Claude Code and Antigravity (agy) primaries only.
   Other primary harnesses keep their transcripts elsewhere; supporting them is a follow-up.
-  An agy first mate's conversation reads as Claude's does, but Esc, the suggested next message and the context left before compaction work for Claude only, and a message to agy is not typed into its chat ([desk-floater.md](desk-floater.md#how-transcripts-reach-firstmate)).
+  An agy first mate's conversation reads as Claude's does, but Esc, the suggested next message and the context left before compaction work for Claude only, and a message is typed into agy's chat only while that chat is empty and idle, so a draft or a running turn sends it to the mailbox ([desk-floater.md](desk-floater.md#how-transcripts-reach-firstmate)).
 - Local only.
   There is no remote access and no account system; the bridge view is the phone surface.
 - No voice inside the page; the desk floater floats over it and keeps that role, and the talk boxes take typed words.
