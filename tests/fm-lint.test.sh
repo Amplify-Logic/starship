@@ -260,6 +260,34 @@ test_canonical_partitions_preserve_full_lint() {
   pass "two- and four-way canonical lint partitions preserve complete source-aware coverage and reject weakened modes"
 }
 
+test_partitions_spread_the_largest_source_graphs() {
+  local tmp part root shard seen
+  seen=" "
+  # These four roots pull in the largest ShellCheck source graphs (the most
+  # followed source directives). Weighing a root only by its own size put
+  # several minute-long graphs on one hosted shard, and that shard then ran
+  # past the job limit. Each of the four must land in its own partition.
+  tmp=$(fm_test_tmproot fm-lint-spread)
+  for part in 1 2 3 4; do
+    CI=true "$LINT" --partition "${part}of4" --list-files > "$tmp/$part"
+  done
+  for root in bin/fm-spawn.sh tests/fm-watch-open-decisions.test.sh bin/fm-teardown.sh bin/fm-watch.sh; do
+    shard=
+    for part in 1 2 3 4; do
+      if grep -qx "$root" "$tmp/$part"; then
+        shard=$part
+        break
+      fi
+    done
+    [ -n "$shard" ] || fail "$root was not placed in a lint partition"
+    case "$seen" in
+      *" $shard "*) fail "$root landed in partition $shard with another large source graph" ;;
+    esac
+    seen="$seen$shard "
+  done
+  pass "the four largest source graphs land in four different lint partitions"
+}
+
 # fm_lint_stub_git <fakebin-dir>: install a git stub for the changed-file mode
 # tests below. Its answers are driven by env vars the caller sets before
 # invoking fm-lint.sh, so those tests can steer git state without depending on
@@ -482,6 +510,14 @@ case "$target" in
   *oom-text-findings*)
     printf '\nIn %s line 2:\nshellcheck: out of memory $x\n                          ^-- SC2086 (info): Double quote to prevent globbing and word splitting.\n' "$target"
     exit 1
+    ;;
+  *rss-grow*)
+    perl -e 'my $s = ""; for (1..40) { $s .= "x" x (4 * 1048576); select undef, undef, undef, 0.05; }'
+    exit 0
+    ;;
+  *slow-root*)
+    sleep 30
+    exit 0
     ;;
 esac
 printf '%s\n' "$target" >> "${FM_TEST_STUB_LOG:-/dev/null}"
@@ -1949,6 +1985,101 @@ test_root_memory_limit_reports_a_named_death() {
   pass "a root refused by its enforced memory limit fails by name with a memory reason"
 }
 
+test_resident_cap_stops_a_growing_shellcheck() {
+  local tmp fakebin out rc roots_log
+  tmp=$(fm_test_tmproot fm-lint-rss-cap)
+  fakebin=$(fm_fakebin "$tmp")
+  fm_lint_stub_reactive_shellcheck "$fakebin"
+  roots_log="$tmp/lint.roots.tsv"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/rss-grow.sh"
+  rc=0
+  out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 \
+    FM_LINT_LOCK="$tmp/lint.lock" \
+    FM_LINT_ROOT_RSS_KIB=32768 \
+    "$LINT" --telemetry "$tmp/lint.tsv" "$tmp/rss-grow.sh" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "a ShellCheck that kept allocating unexpectedly passed"$'\n'"$out"
+  assert_contains "$out" "rss-grow.sh" "the capped root was not named"
+  assert_contains "$out" "per-process limit" "the resident cap did not say why it stopped"
+  assert_contains "$out" "reason=memory" "the resident cap was not reported as a memory stop"
+  awk -F '\t' '$1 == "end" && $3 ~ /rss-grow\.sh$/ && $10 == "memory" { found=1 } END { exit !found }' \
+    "$roots_log" || fail "the sidecar did not record the resident-cap stop"
+  pass "a growing ShellCheck is stopped at the resident cap and named"
+}
+
+test_local_deadline_stops_a_slow_shellcheck() {
+  local tmp fakebin out rc roots_log
+  tmp=$(fm_test_tmproot fm-lint-local-deadline)
+  fakebin=$(fm_fakebin "$tmp")
+  fm_lint_stub_reactive_shellcheck "$fakebin"
+  roots_log="$tmp/lint.roots.tsv"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/slow-root.sh"
+  rc=0
+  out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 \
+    FM_LINT_LOCK="$tmp/lint.lock" \
+    FM_LINT_ROOT_SECONDS=1 \
+    "$LINT" --telemetry "$tmp/lint.tsv" "$tmp/slow-root.sh" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "a ShellCheck past its local deadline unexpectedly passed"$'\n'"$out"
+  assert_contains "$out" "slow-root.sh stopped: shellcheck ran longer than" \
+    "the local deadline did not name the root and say why it stopped"
+  assert_contains "$out" "reason=timeout" "the local deadline was not reported as a timeout"
+  awk -F '\t' '$1 == "end" && $3 ~ /slow-root\.sh$/ && $10 == "timeout" { found=1 } END { exit !found }' \
+    "$roots_log" || fail "the sidecar did not record the local deadline stop"
+  pass "a local ShellCheck past its deadline is stopped and named"
+}
+
+test_machine_lock_queues_a_second_lint() {
+  local tmp fakebin lock first_pid second_pid second_log waited
+  tmp=$(fm_test_tmproot fm-lint-machine-lock)
+  fakebin=$(fm_fakebin "$tmp")
+  fm_lint_stub_reactive_shellcheck "$fakebin"
+  lock="$tmp/lint.lock"
+  second_log="$tmp/second.log"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/blocker.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/next.sh"
+  PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_LOCK="$lock" \
+    FM_TEST_BLOCK_SECS=30 FM_TEST_STUB_PID="$tmp/first.pid" \
+    "$LINT" "$tmp/blocker.sh" >"$tmp/first.out" 2>"$tmp/first.err" &
+  first_pid=$!
+  waited=0
+  while [ "$waited" -lt 50 ] && [ ! -s "$tmp/first.pid" ]; do
+    kill -0 "$first_pid" 2>/dev/null || break
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  [ -s "$tmp/first.pid" ] || {
+    kill -TERM "$first_pid" 2>/dev/null || true
+    wait "$first_pid" 2>/dev/null || true
+    fail "the first lint never started ShellCheck"$'\n'"$(cat "$tmp/first.err" 2>/dev/null)"
+  }
+  PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_LOCK="$lock" \
+    FM_TEST_STUB_LOG="$second_log" \
+    "$LINT" "$tmp/next.sh" >"$tmp/second.out" 2>"$tmp/second.err" &
+  second_pid=$!
+  sleep 0.6
+  [ ! -s "$second_log" ] || {
+    kill -TERM "$first_pid" "$second_pid" 2>/dev/null || true
+    wait "$first_pid" "$second_pid" 2>/dev/null || true
+    fail "the second lint started ShellCheck while the first still held the lock"
+  }
+  kill -TERM "$first_pid" 2>/dev/null || true
+  wait "$first_pid" 2>/dev/null || true
+  waited=0
+  while [ "$waited" -lt 50 ] && kill -0 "$second_pid" 2>/dev/null; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$second_pid" 2>/dev/null; then
+    kill -TERM "$second_pid" 2>/dev/null || true
+    wait "$second_pid" 2>/dev/null || true
+    fail "the second lint did not start after the first released the lock"$'\n'"$(cat "$tmp/second.err" 2>/dev/null)"
+  fi
+  wait "$second_pid" 2>/dev/null || true
+  assert_contains "$(cat "$second_log")" "next.sh" "the queued lint did not analyze its file"
+  assert_contains "$(cat "$tmp/second.err")" "waiting for it to finish" \
+    "the queued lint did not say it was waiting"
+  pass "a second lint waits for the machine lock and then runs"
+}
+
 test_memory_failure_retries_without_external_sources() {
   local tmp fakebin fixture out rc log rss_kib require_bounds=0 mode
   local -a modes=(0)
@@ -2048,6 +2179,120 @@ SH
   awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ && $9 == 1 && $10 == "findings" { found=1 } END { exit !found }' \
     "$tmp/finding.roots.tsv" || fail "the fallback finding was not recorded as a failure"
   pass "memory failures retry without source following, exclude cross-file codes, and preserve a real fallback finding"
+}
+
+test_local_memory_failure_retries_with_extended_analysis_off() {
+  local tmp fakebin fixture log out rc rss_kib
+  tmp=$(fm_test_tmproot fm-lint-analysis-fallback)
+  fakebin=$(fm_fakebin "$tmp")
+  fixture="$tmp/spawn.sh"
+  log="$tmp/attempts.log"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture"
+  # Both source-following and no-source attempts exhaust memory; only an
+  # attempt with extended analysis off fits, as bin/fm-spawn.sh does on Darwin.
+  cat > "$fakebin/shellcheck" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+  printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+  exit 0
+fi
+follow=no
+analysis=on
+while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+  case "$1" in
+    --external-sources) follow=yes ;;
+    --extended-analysis=false) analysis=off ;;
+  esac
+  shift
+done
+printf '%s\t%s\n' "$follow" "$analysis" >> "$FM_TEST_ATTEMPT_LOG"
+if [ "$analysis" = on ]; then
+  printf 'shellcheck: Heap exhausted;\n' >&2
+  exit 251
+fi
+exit 0
+SH
+  chmod +x "$fakebin/shellcheck"
+
+  : > "$log"
+  rc=0
+  out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS=0 \
+    FM_TEST_ATTEMPT_LOG="$log" \
+    "$LINT" --telemetry "$tmp/local.tsv" "$fixture" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || fail "a clean local retry with extended analysis off did not pass"$'\n'"$out"
+  [ "$(cat "$log")" = "$(printf 'yes\ton\nno\ton\nno\toff')" ] \
+    || fail "the local memory failure was not retried once more with extended analysis off"$'\n'"$(cat "$log")"
+  assert_contains "$out" "spawn.sh still hit the memory ceiling without --external-sources; retried with extended analysis turned off" \
+    "the extended-analysis retry warning did not name the file"$'\n'"$out"
+  awk -F '\t' '$1 == "end" && $3 ~ /spawn\.sh$/ && $9 == 0 && $10 == "analysis-fallback" && $12 == 0 { found=1 } END { exit !found }' \
+    "$tmp/local.roots.tsv" || fail "the clean extended-analysis retry was not recorded as analysis-fallback"
+
+  if fm_lint_bounds_supported; then
+    : > "$log"
+    rc=0
+    out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS=1 \
+      FM_TEST_ATTEMPT_LOG="$log" \
+      "$LINT" --telemetry "$tmp/bounded.tsv" "$fixture" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "a required-bounds memory failure passed with extended analysis off"$'\n'"$out"
+    [ "$(cat "$log")" = "$(printf 'yes\ton\nno\ton')" ] \
+      || fail "a required-bounds run took the extended-analysis retry"$'\n'"$(cat "$log")"
+    assert_not_contains "$out" "extended analysis turned off" \
+      "a required-bounds run announced the extended-analysis retry"
+  fi
+  pass "a local memory failure past the no-source retry is retried once with extended analysis off; required bounds never are"
+}
+
+test_local_timeout_retries_without_external_sources() {
+  local tmp fakebin fixture log out rc
+  tmp=$(fm_test_tmproot fm-lint-timeout-fallback)
+  fakebin=$(fm_fakebin "$tmp")
+  fixture="$tmp/teardown.sh"
+  log="$tmp/attempts.log"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture"
+  cat > "$fakebin/shellcheck" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+  printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+  exit 0
+fi
+for arg in "$@"; do
+  if [ "$arg" = --external-sources ]; then
+    printf 'follow\n' >> "$FM_TEST_ATTEMPT_LOG"
+    sleep 30
+    exit 0
+  fi
+done
+printf 'fallback\n' >> "$FM_TEST_ATTEMPT_LOG"
+exit 0
+SH
+  chmod +x "$fakebin/shellcheck"
+
+  : > "$log"
+  rc=0
+  out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_ROOT_SECONDS=1 \
+    FM_TEST_ATTEMPT_LOG="$log" \
+    "$LINT" --telemetry "$tmp/local.tsv" "$fixture" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || fail "a clean local retry after the deadline did not pass"$'\n'"$out"
+  [ "$(cat "$log")" = "$(printf 'follow\nfallback')" ] \
+    || fail "the local timeout did not retry once without external sources"$'\n'"$(cat "$log")"
+  assert_contains "$out" "hit the local deadline with --external-sources (reason=timeout rc=124); retried without it" \
+    "the timeout retry was not identified in the output"$'\n'"$out"
+  awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ && $9 == 0 && $10 == "timeout-fallback" && $12 == 0 { found=1 } END { exit !found }' \
+    "$tmp/local.roots.tsv" || fail "the clean timeout retry was not recorded distinctly"
+
+  if fm_lint_bounds_supported; then
+    : > "$log"
+    rc=0
+    out=$(PATH="$fakebin:$PATH" FM_LINT_JOBS=1 FM_LINT_REQUIRE_BOUNDS=1 \
+      FM_LINT_ROOT_SECONDS=1 FM_LINT_ROOT_GRACE=1 FM_TEST_ATTEMPT_LOG="$log" \
+      "$LINT" --telemetry "$tmp/bounded.tsv" "$fixture" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "a required-bounds timeout passed through a no-source retry"$'\n'"$out"
+    [ "$(cat "$log")" = follow ] \
+      || fail "a required-bounds timeout retried without external sources"$'\n'"$(cat "$log")"
+    awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ && $10 == "timeout" && $12 == 1 { found=1 } END { exit !found }' \
+      "$tmp/bounded.roots.tsv" || fail "the required-bounds timeout was not recorded as it stood"
+  fi
+  pass "a local timeout retries once without source following; a required-bounds timeout stands"
 }
 
 test_memory_fallback_spends_only_the_remaining_root_deadline() {
@@ -2365,7 +2610,9 @@ test_default_lint_checks_the_home_private_leak_words() {
   out=$(cd "$tmp/repo" && CI=true PATH="$fakebin:$PATH" FM_HOME="$tmp/bare-home" \
     "$tmp/repo/bin/fm-lint.sh" 2>&1) || rc=$?
   [ "$rc" -eq 0 ] || fail "a home with no private list failed the default lint (exit $rc)"$'\n'"$out"
-  assert_not_contains "$out" "fm-leak-guard" "a home with no private list printed a word-check line"
+  # The leak guard reports as "fm-leak-guard.sh: ..."; full lint's per-root
+  # progress lines also name bin/fm-leak-guard.sh as a root, which is fine.
+  assert_not_contains "$out" "fm-leak-guard.sh:" "a home with no private list printed a word-check line"
 
   # It also refuses a name-shaped word the branch adds that the repository
   # never held. The name is capitalised at run time so this file holds none.
@@ -2493,6 +2740,7 @@ test_now_ms_accepts_any_decimal_separator
 test_help_reports_the_complete_interface
 test_list_files_reports_the_shell_inventory
 test_canonical_partitions_preserve_full_lint
+test_partitions_spread_the_largest_source_graphs
 test_fast_mode_disables_extended_analysis
 test_ci_defaults_to_full_analysis
 test_ci_rejects_explicit_fast_mode
@@ -2516,8 +2764,13 @@ test_jobs_are_deterministic_and_complete
 test_worker_trees_stop_on_signal
 test_root_deadline_names_the_root_and_reaps_the_tree
 test_root_memory_limit_reports_a_named_death
+test_resident_cap_stops_a_growing_shellcheck
+test_local_deadline_stops_a_slow_shellcheck
+test_machine_lock_queues_a_second_lint
 test_memory_failure_retries_without_external_sources
+test_local_memory_failure_retries_with_extended_analysis_off
 test_memory_fallback_spends_only_the_remaining_root_deadline
+test_local_timeout_retries_without_external_sources
 test_memory_evidence_outranks_findings_and_signal_reasons
 test_source_excerpt_with_oom_text_stays_findings
 test_require_bounds_refuses_when_enforcement_is_missing
