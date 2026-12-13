@@ -1604,6 +1604,80 @@ test_desk_voice_send_pastes_blank_lines_for_claude() {
 # A long paste, such as a video transcript, reaches a Claude primary whole and
 # quickly as one folded paste, with no blank line needed: typed, it outgrows
 # tmux's command size, and the proof that reads it back once took minutes.
+# An Antigravity (agy) first mate's chat box is read by its own reader
+# (bin/fm-composer-lib.sh _fm_composer_agy_verdict). Idle and empty, it takes
+# a one-line message typed, and a message with line breaks or a long one as one
+# bracketed paste with no padding lines, submitted once.
+agy_send_fixture() {  # <name> -> home
+  local home
+  home=$(desk_send_fixture "$1" herdr agy) || return 1
+  printf 'agy' > "$home/fixture/agent"
+  : > "$home/fixture/agy-box"
+  printf '%s\n' "$home"
+}
+
+test_desk_voice_send_types_into_an_idle_agy_chat_box() {
+  local home out typed long
+  home=$(agy_send_fixture send-agy-line) || { desk_send_skip send-agy-line; return 0; }
+  out=$(desk_send "$home" 'Merge the finances PR when green') || fail "send failed: $out"
+  assert_contains "$out" "sent: herdr fm-desk-send-test:w7:p3" "an idle agy box takes the message"
+  assert_contains "$(herdr_calls "$home" pane send-text)" "pane send-text w7:p3 Merge the finances PR when green --session" \
+    "a one-line message is typed as it is"
+  assert_equals 'Merge the finances PR when green' "$(cat "$home/fixture/submitted")" "the message is submitted once"
+  [ "$(inbox_count "$home")" = 0 ] || fail "a typed message must not also land in the mailbox"
+  desk_send_done "$home"
+
+  home=$(agy_send_fixture send-agy-lines) || { desk_send_skip send-agy-lines; return 0; }
+  out=$(desk_send "$home" $'Two things:\r\n- merge the PR  \n- reply to Ann') || fail "send failed: $out"
+  assert_contains "$out" "sent: herdr fm-desk-send-test:w7:p3" "an idle agy box takes a message with line breaks"
+  typed=$(tr '\037' ' ' < "$home/fixture/herdr.log")
+  [ "$(grep -c $'pane\037send-text' "$home/fixture/herdr.log")" = 1 ] || fail "text typed more than once: $typed"
+  assert_contains "$typed" $'w7:p3 \033[200~Two things:\n- merge the PR\n- reply to Ann\033[201~ --session' \
+    "the lines go in as one bracketed paste, with no padding lines"
+  assert_equals $'Two things:\n- merge the PR\n- reply to Ann' "$(cat "$home/fixture/submitted")" \
+    "the message is submitted once, its lines intact"
+  [ "$(herdr_calls "$home" pane send-keys | grep -c enter)" = 1 ] || fail "Enter must be pressed once"
+  desk_send_done "$home"
+
+  home=$(agy_send_fixture send-agy-long) || { desk_send_skip send-agy-long; return 0; }
+  long=$(python3 -c 'print("Thoughts on this? " + " ".join("word%d" % i for i in range(300)), end="")')
+  out=$(desk_send "$home" "$long") || fail "send failed: $out"
+  assert_contains "$out" "sent: herdr fm-desk-send-test:w7:p3" "a long message reaches an idle agy box"
+  grep -q $'\037\033\\[200~Thoughts on this?' "$home/fixture/herdr.log" || fail "the long message was not one bracketed paste"
+  cmp -s <(printf '%s\n' "$long") "$home/fixture/submitted" || fail "the long message was not submitted whole"
+  desk_send_done "$home"
+  pass "fm-desk-voice send: an idle agy chat box takes a line typed, and line breaks or a long message as one paste"
+}
+
+# A draft in agy's chat box, or a turn running, sends the message to the
+# mailbox and leaves the box alone: the screens are real agy 1.5.30 captures,
+# and the real idle capture is the control that does take the message.
+test_desk_voice_send_leaves_an_agy_draft_or_turn_for_the_mailbox() {
+  local home out case want reason agy="$ROOT/tests/fixtures/composer-agy"
+  for case in idle-draft:idle:'held a draft' busy:working:'could not be read' \
+    busy-draft:working:'held a draft' idle-empty:idle:sent; do
+    want=${case#*:}
+    reason=${want#*:}
+    want=${want%%:*}
+    case=${case%%:*}
+    home=$(agy_send_fixture "send-agy-$case") || { desk_send_skip "send-agy-$case"; continue; }
+    rm -f "$home/fixture/agy-box"
+    cp "$agy/herdr-$case.ansi" "$home/fixture/modal"
+    printf '%s' "$want" > "$home/fixture/agent-status"
+    out=$(desk_send "$home" 'Merge the finances PR when green') || fail "agy $case: send failed: $out"
+    if [ "$reason" = sent ]; then
+      assert_contains "$out" "sent: herdr fm-desk-send-test:w7:p3" "agy $case: the real idle box takes the message"
+    else
+      assert_contains "$out" "mailbox: " "agy $case: the message goes to the mailbox"
+      [ -z "$(herdr_calls "$home" pane send-text)$(herdr_calls "$home" pane send-keys)" ] \
+        || fail "agy $case: nothing may be typed or pressed: $(herdr_calls "$home" pane send)"
+      assert_contains "$(jq -r .reason "$home"/state/desk-voice/inbox/*.json)" "$reason" "agy $case: the mailbox says why"
+    fi
+    desk_send_done "$home"
+  done
+  pass "fm-desk-voice send: a draft or a running turn in agy's real chat box goes to the mailbox, untouched"
+}
+
 test_desk_voice_send_pastes_a_long_message_for_claude() {
   local home out long start backend
   long=$(python3 -c 'print("Thoughts on this?\n" + "\n".join("Line %d of a pasted video transcript with plenty of words in it" % i for i in range(300)), end="")')
@@ -3482,6 +3556,8 @@ test_desk_voice_send_types_into_the_primary_pane
 test_desk_voice_send_keeps_line_breaks_for_claude
 test_desk_voice_send_pastes_blank_lines_for_claude
 test_desk_voice_send_pastes_a_long_message_for_claude
+test_desk_voice_send_types_into_an_idle_agy_chat_box
+test_desk_voice_send_leaves_an_agy_draft_or_turn_for_the_mailbox
 test_desk_voice_send_flattens_lines_for_other_harnesses
 test_desk_voice_send_with_a_client_id_is_delivered_once
 test_desk_voice_send_client_id_never_resends_an_interrupted_send

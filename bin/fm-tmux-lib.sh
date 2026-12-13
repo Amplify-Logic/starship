@@ -113,9 +113,11 @@ fm_tmux_composer_caps() {
 # bare `❯` row between the same two rules, and its placeholder needs the
 # identity-scoped ghost ceiling in bin/fm-composer-lib.sh. Hermes runs under
 # an interpreter, so it is matched by foreground argv through
-# bin/fm-hermes-process-lib.sh rather than by process name.
+# bin/fm-hermes-process-lib.sh rather than by process name. agy (Antigravity
+# CLI, foreground comm `agy`) draws its chat box as a bare `>` row between the
+# same two rules, which only its identity can prove (_fm_composer_agy_verdict).
 # Prints "<owner><TAB>idle" or "<owner><TAB>working" for owner pi,
-# polytoken, commandcode, or hermes; exits 1 when the pane is not a live
+# polytoken, commandcode, hermes, or agy; exits 1 when the pane is not a live
 # shape owner.
 fm_tmux_composer_identity() {  # <target>
   local target=$1 tty pid pgid tpgid comm args owner='' status
@@ -129,6 +131,7 @@ fm_tmux_composer_identity() {  # <target>
           pi|pi-signed|pi-launcher|Pi) owner=pi ;;
           polytoken) owner=polytoken ;;
           command-code) owner=commandcode ;;
+          agy|antigravity) owner=agy ;;
         esac
         if [ -z "$owner" ]; then
           args=$(LC_ALL=C ps -p "$pid" -o args= 2>/dev/null) || args=

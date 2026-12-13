@@ -159,14 +159,30 @@ Herdr tracks agy natively (`antigravity-cli` integration, detected as `agent=agy
 The tmux adapter classifies the anchored process names `agy` and `antigravity` as `agent` through the shared name vocabulary in `bin/fm-agent-process-lib.sh`, the muse/omp precedent for short bare-word names.
 agy is included in the session-lock name vocabulary in `bin/fm-session-lock-lib.sh` (`FM_HARNESS_RE` and `FM_HARNESS_NAMES`), recognizing an agy ancestor process as a verified session-lock holder.
 
-## Composer: unknown by design
+## Composer: read only with agy's identity
 
-Byte-level capture of the idle pane shows a bare unstyled `>` between two full-width `─` rules, with an unstyled `? for shortcuts` cell and a dim (`SGR 2`) model cell in the status row below.
-The shared classifier reads that bare `>` as `unknown` under the dead-shell rule, never `empty`.
+agy draws its chat box as a bare `>` row between two full-width `─` rules, a typed draft after the glyph and its wrapped or pasted lines on the rows beneath, then one status row.
+That status row reads `? for shortcuts` only while the box is empty and no turn runs; it becomes `esc to cancel` mid-turn and goes blank as soon as anything is typed.
+An empty box may show agy's mode hint after the glyph, such as `Auto mode: edits & safe commands auto-approved (shift+tab to cycle)` or `Plan mode: research & plan only (shift+tab to cycle)`, in a grey the ghost strip keeps.
+While a background command runs, agy adds a task panel between the box and the status row, closed by a third rule, one `● [12:59:15] sleep 120 running` row per task.
+A bracketed paste keeps its line breaks in one message, and a long one shows as `[Pasted text #1 1345 chars]`.
+Captured on 2026-12-13 with agy 1.5.30 on Herdr 0.9.5 (`pane read --source visible`, plain and `--format ansi`) and in tmux (`capture-pane -p -e`); the captures, cut below the sign-in banner, are `tests/fixtures/composer-agy/`.
+
+`>` is a shell glyph, so the shared classifier reads it as `unknown` under the dead-shell rule unless the backend's identity probe names agy (Herdr `agent get` reports `agent=agy`; the tmux probe reads the foreground process `agy`).
+With that identity `_fm_composer_agy_verdict` in `bin/fm-composer-lib.sh` reads typed text as `pending`, and reads `empty` only when the box holds nothing but the mode hint, the status row is `? for shortcuts`, and the identity status is not working or blocked; Herdr reports `unknown` before agy's first turn, which the status row then decides.
+A running turn reads `unknown`.
+`tests/fm-composer-lib.test.sh` pins each captured state, and `bin/fm-desk-voice.sh` uses the reader to type the desk floater's and the web page's messages straight into an idle agy first mate (`docs/desk-floater.md`).
+
+```text
+$ FM_DESK_VOICE_AGY_LIVE=1 bin/fm-test-run.sh tests/fm-desk-voice-agy-live-e2e.test.sh
+ok - desk send: real agy 1.5.30's idle, empty chat box reads empty
+ok - desk send: a draft in real agy 1.5.30's chat box sends the message to the mailbox and stays put
+ok - desk send: real agy 1.5.30 takes a two-line message as one user turn, both lines kept
+```
+
 Steering still confirms delivery: the Herdr submit core leads with the native `idle`-to-`working` transition, which agy performs, and the delivery footer regex covers the tmux path.
 agy renders the busy footer late for that confirm loop - about 1.5 s after Enter for a short steer and 4-5 s for a realistic longer brief, measured live on `agy 1.2.1` (2026-09-12) against the shared budget's 3 x 0.4 s - so `bin/fm-send.sh` gives agy typed targets a longer default submit-confirm budget (20 retries, about 8 s at the default cadence); an explicit `FM_SEND_RETRIES` still wins and every other harness keeps the shared 3-retry default.
 `tests/fm-send-agy-confirm.test.sh` pins the raised default and `tests/fm-agy-harness.test.sh` pins the Herdr transition path.
-This is the cursor precedent, not a gap to patch in shared code.
 
 ## Supervised task: spawn, steer, relaunch, and exit through the new path
 
