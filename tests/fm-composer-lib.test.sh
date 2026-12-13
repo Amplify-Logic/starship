@@ -1479,6 +1479,76 @@ test_matrix_claude_selection_dialogs_are_unknown() {
   pass "matrix: claude's permission prompt, AskUserQuestion and /model picker read unknown on every profile"
 }
 
+# Real agy 1.5.30 screens (tests/fixtures/composer-agy/), read with Herdr
+# 0.9.5's `pane read --source visible --format ansi` and tmux's
+# `capture-pane -p -e`, each cut to the rows from the first rule down so no
+# sign-in banner is kept. agy's chat box is a bare `>` row between two rules,
+# a SHELL glyph, so only a live agy identity reads it: idle and empty is
+# `empty`, any typed text is `pending`, and a running turn is `unknown`.
+AGY="$ROOT/tests/fixtures/composer-agy"
+
+test_agy_chat_box_reads_from_real_captures() {
+  local name want status screen plain
+  for name in idle-empty:empty:idle idle-empty-mode-hint:empty:unknown \
+    task-panel-idle-empty:empty:idle task-panel-plan-mode-hint:empty:idle \
+    idle-draft:pending:idle idle-draft-wrapped:pending:idle idle-draft-two-lines:pending:idle \
+    idle-paste-long:pending:idle task-panel-idle-draft:pending:idle busy-draft:pending:working \
+    busy:unknown:working; do
+    status=${name##*:}
+    want=${name#*:}
+    want=${want%:*}
+    name=${name%%:*}
+    screen=$(cat "$AGY/herdr-$name.ansi")
+    plain=$(printf '%s\n' "$screen" | fm_composer_strip_ansi)
+    assert_screen "agy $name, styled" "$want" "$CAPS_STYLED" "$screen" '' "agy	$status"
+    assert_screen "agy $name, plain" "$want" "$CAPS_STYLED" "$plain" '' "agy	$status"
+    # Without agy's identity the bare `>` is a dead shell's prompt.
+    assert_screen "agy $name, no identity" unknown "$CAPS_STYLED" "$screen" '' probe-absent
+    assert_screen "agy $name, no identity probe" unknown "$CAPS_STYLED_NOID" "$screen"
+  done
+  # The box alone is not enough: a busy status refuses an empty-looking box,
+  # and so does a status row other than the idle `? for shortcuts`.
+  screen=$(cat "$AGY/herdr-idle-empty.ansi")
+  assert_screen "agy idle box reported working" unknown "$CAPS_STYLED" "$screen" '' "agy	working"
+  assert_screen "agy idle box reported blocked" unknown "$CAPS_STYLED" "$screen" '' "agy	blocked"
+  screen=$(cat "$AGY/herdr-busy.ansi")
+  assert_screen "agy busy screen reported idle" unknown "$CAPS_STYLED" "$screen" '' "agy	idle"
+  # tmux: the cursor sits on the `>` row, which the identity probe then reads.
+  assert_screen "agy idle on tmux" empty "$CAPS_TMUX" "$(cat "$AGY/tmux-idle-empty.ansi")" 1 "agy	idle"
+  assert_screen "agy draft on tmux" pending "$CAPS_TMUX" "$(cat "$AGY/tmux-idle-draft.ansi")" 1 "agy	idle"
+  assert_screen "agy idle on tmux, no identity" unknown "$CAPS_TMUX" "$(cat "$AGY/tmux-idle-empty.ansi")" 1 probe-absent
+  assert_equals need-identity "$(fm_composer_classify_screen "$CAPS_STYLED" "$(cat "$AGY/herdr-idle-empty.ansi")")" \
+    "an identity-capable read asks for agy's identity before judging its box"
+  pass "agy: the chat box reads empty, pending or unknown from real captures, and only with agy's identity"
+}
+
+# What the box shows, read for agy (FM_COMPOSER_HARNESS=agy, as a caller that
+# knows its target sets it): the `>` glyph and the mode hint are agy's own,
+# the typed lines are the text, and a long paste may show as agy's
+# `[Pasted text #N M chars]`, which only an agy read takes as proof.
+test_agy_chat_box_text_and_paste_proof() {
+  local name want out
+  for name in idle-empty: idle-empty-mode-hint: task-panel-plan-mode-hint: \
+    'idle-draft:hello this is a draft' 'idle-draft-two-lines:line one line two' \
+    'task-panel-idle-draft:draft with task' 'idle-paste-long:[Pasted text #1 1345 chars]'; do
+    want=${name#*:}
+    name=${name%%:*}
+    out=$(FM_COMPOSER_HARNESS=agy fm_composer_extract_selected_content "$CAPS_PLAIN" \
+      "$(fm_composer_strip_ansi < "$AGY/herdr-$name.ansi")") \
+      || fail "agy $name: the box could not be read"
+    assert_equals "$want" "$out" "agy $name: the box text"
+  done
+  FM_COMPOSER_HARNESS=agy fm_composer_payload_shown $'line one\nline two' 'line one line two' \
+    || fail "agy's two pasted lines prove a two-line message"
+  FM_COMPOSER_HARNESS=agy fm_composer_payload_shown 'a long message' '[Pasted text #1 1345 chars]' \
+    || fail "agy's folded paste proves the message"
+  ! fm_composer_payload_shown 'a long message' '[Pasted text #1 1345 chars]' \
+    || fail "only an agy read takes agy's folded paste as proof"
+  ! FM_COMPOSER_HARNESS=agy fm_composer_payload_shown 'a long message' '[Pasted text #1 1345 chars] tail' \
+    || fail "a folded paste plus a tail is not proof"
+  pass "agy: the box text drops agy's glyph and hint, and agy's folded paste proves only an agy read"
+}
+
 # The web page's message box shows the suggestion Claude shows: the dim text
 # in an otherwise-empty box, read only from a styled capture, never a typed
 # draft, the first-message tip or a dialog.
@@ -2299,3 +2369,5 @@ test_kiro_near_gray_ghost_is_stripped_and_real_text_survives
 test_kiro_palette_gray_ghost_is_stripped_and_chromatic_indexes_survive
 test_composer_widening_is_kiro_only
 test_payload_proof_handles_a_long_paste_quickly
+test_agy_chat_box_reads_from_real_captures
+test_agy_chat_box_text_and_paste_proof

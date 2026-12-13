@@ -49,6 +49,9 @@
 # pid below can be added. When a Claude primary's box holds the captain's
 # unsent draft (pending), the message goes past it instead: see
 # send_past_draft below, which never submits, clears, or retypes the draft.
+# An Antigravity (agy) primary takes the message only into an empty chat box,
+# idle, as its composer reader proves it (bin/fm-composer-lib.sh
+# _fm_composer_agy_verdict); a draft or a running turn means the mailbox.
 # Another harness's draft is joined by the message and submitted with it. A
 # send using the owner's private pane hint (no process route found) requires an
 # empty box and fresh proof before typing. A message of screenshots alone also
@@ -58,9 +61,11 @@
 # text is sent as the captain's plain words: control characters, newlines, and
 # Unicode line separators become spaces, so nothing can submit early or reach
 # the pane as a key. The one exception is words with line breaks for a Claude
-# primary: they keep their lines, typed with line feeds (a new line in
-# Claude, never Enter), or as one folded paste when a blank line is among them
-# or the message is long (plain_lines, paste_submit).
+# or agy primary: they keep their lines. For Claude they are typed with line
+# feeds (a new line in Claude, never Enter), or go as one folded paste when a
+# blank line is among them or the message is long; for agy they always go as
+# one bracketed paste, where a line feed is a new line too (plain_lines,
+# paste_submit). A long message goes to agy as one paste as well.
 # Outcomes, one line on stdout, exit 0:
 #   sent: <backend> <target>              typed and submit confirmed
 #   sent-unconfirmed: <backend> <target> (<verdict>)
@@ -577,8 +582,8 @@ sys.stdout.write(" ".join(text.split()))
 '
 }
 
-# The captain's words with their line breaks kept, for a Claude primary only
-# (primary_submit): CR LF, CR and Unicode line or paragraph
+# The captain's words with their line breaks kept, for a Claude or agy
+# primary only (primary_submit): CR LF, CR and Unicode line or paragraph
 # separators become LF, every other control character still becomes a space,
 # so ESC still cannot end the paste early, and each line and the whole message
 # lose only their trailing and surrounding blank space. Prints nothing when
@@ -763,6 +768,23 @@ await_composer() {  # <backend> <target> <want> <tries>
   return 1
 }
 
+# Poll until <target>'s chat box reads empty after an Enter, at most <tries>
+# reads; 0 when it did. While the turn that Enter started runs, an Antigravity
+# box reads unknown (_fm_composer_agy_verdict), so for agy
+# (FM_COMPOSER_HARNESS=agy) a box that shows no text at all counts too.
+await_submitted() {  # <backend> <target> <tries>
+  local i=0 text
+  while [ "$i" -lt "$3" ]; do
+    [ "$(fm_backend_composer_state "$1" "$2" 2>/dev/null)" = empty ] && return 0
+    if [ "${FM_COMPOSER_HARNESS:-}" = agy ] && text=$(composer_text "$1" "$2") && [ -z "$text" ]; then
+      return 0
+    fi
+    sleep 0.2
+    i=$((i + 1))
+  done
+  return 1
+}
+
 # Put a draft this script stashed back into the box: Ctrl+S on an empty box
 # pops the stash. Pressed only while the box reads empty, because on a box
 # holding text Ctrl+S would stash that text over the draft. 0 when the draft
@@ -871,7 +893,8 @@ send_past_draft() {  # <backend> <target> <line>
   done
 }
 
-# Send a message with a blank line, or a long one, into a Claude primary's empty chat box.
+# Send a message with a blank line, or a long one, into a Claude primary's empty chat box,
+# or a message with line breaks or a long one into an agy primary's.
 # A blank row in the box reads unknown under the strict blank-row rule, so the
 # words go in as one bracketed paste (paste_text) of at least four lines,
 # which Claude always folds into one `[Pasted text #N +M lines]` placeholder
@@ -879,10 +902,12 @@ send_past_draft() {  # <backend> <target> <line>
 # <pasted_content> tags, which bin/fm-web.py takes off again). Enter is
 # pressed once, only after the box shows only that placeholder
 # (fm_composer_payload_shown), and the send counts only once the box reads
-# empty again. A paste that never shows is cleared the way send_past_draft
-# clears one and goes to the mailbox; an unreadable box after the paste is
-# never cleared blind. Prints empty, send-failed or unknown, as
-# send_past_draft does.
+# empty again (await_submitted). A paste that never shows is cleared the way
+# send_past_draft clears one and goes to the mailbox; an unreadable box after
+# the paste is never cleared blind. An agy primary's lines or long message go
+# the same way, unpadded: agy shows a bracketed paste's lines as they are, in
+# one message (verified live, agy 1.5.30). Prints empty, send-failed or
+# unknown, as send_past_draft does.
 paste_submit() {  # <backend> <target> <text> [before-type]
   local backend=$1 target=$2 text=$3 after rows i=0
   rows=$(fm_composer_proof_lines "$text")
@@ -912,7 +937,7 @@ paste_submit() {  # <backend> <target> <text> [before-type]
     return 0
   fi
   fm_backend_send_key "$backend" "$target" Enter >/dev/null 2>&1 || { printf 'unknown'; return 0; }
-  if await_composer "$backend" "$target" empty 15; then
+  if await_submitted "$backend" "$target" 15; then
     printf 'empty'
   else
     printf 'unknown'
@@ -943,7 +968,7 @@ submit_ring() {  # <backend> <target> <line>
     [ "$i" -lt 15 ] || { printf 'unknown'; return 0; }
   done
   while fm_backend_send_key "$backend" "$target" Enter >/dev/null 2>&1; do
-    ! await_composer "$backend" "$target" empty 15 || { printf 'empty'; return 0; }
+    ! await_submitted "$backend" "$target" 15 || { printf 'empty'; return 0; }
     [ "$tries" -lt 3 ] && ! shows_stash "$backend" "$target" \
       && after=$(composer_text "$backend" "$target" "$rows") \
       && [ "$(squeezed "$after")" = "$expected" ] || break
@@ -1053,7 +1078,8 @@ shown_focused() {  # <backend> <target>
 # pid is a live harness (for [expect-home], one running for that home), the
 # pane its environment names exists, and that pane's root process is the pid
 # or one of its ancestors. Exports the pane environment and sets PANE_BACKEND,
-# PANE_TARGET, PANE_ROOT and PANE_CLAUDE (1 for a Claude primary). Returns 1
+# PANE_TARGET, PANE_ROOT, PANE_CLAUDE (1 for a Claude primary) and PANE_AGY
+# (1 for an Antigravity primary, whose process is named agy). Returns 1
 # when the pane is not proven. Callers run it in a subshell, which scopes the
 # exported environment.
 prove_primary_pane() {  # [expect-home] [allow-hint]
@@ -1069,6 +1095,10 @@ prove_primary_pane() {  # [expect-home] [allow-hint]
   fi
   # Kept now: sourcing a backend resets the session-lock library's flag.
   PANE_CLAUDE=${FM_HARNESS_IS_CLAUDE:-0}
+  PANE_AGY=0
+  case "$(basename -- "$(ps -o comm= -p "$pid" 2>/dev/null)")" in
+    agy|antigravity) PANE_AGY=1 ;;
+  esac
   envs=$(holder_pane_env "$pid")
   if [ -z "$envs" ] || ! discover_pane_from_env "$envs"; then
     [ "${2:-}" = allow-hint ] || return 1
@@ -1275,8 +1305,9 @@ compact() (
 
 # The mailbox reason for a chat box in composer state <state> that may not
 # take the line.
-composer_refusal() {  # <state>
-  case "$1" in
+composer_refusal() {  # <state> [agy]
+  case "$1${2:+-$2}" in
+    pending-agy) printf 'the chat box held a draft, and an Antigravity chat box takes a message only when it is empty' ;;
     pending) printf 'the chat box held a draft, and a message of screenshots alone is typed only into an empty one' ;;
     pending-unproven) printf 'the chat box showed text that could not be told apart from a draft' ;;
     '') printf 'the chat box could not be read' ;;
@@ -1297,14 +1328,23 @@ composer_refusal() {  # <state>
 # PRIMARY_SUBMIT_EXPECT_HOME counts the pane proven only when the lock holder
 # runs for that home (holder_home_is). Its subshell scopes the pane environment and writer lock.
 primary_submit() (  # <line> [<app> <tty> | --focused]
-  local backend target root verdict draft claude composer tries typed=$1
+  local backend target root verdict draft claude agy harness composer tries typed=$1 paste=${PRIMARY_SUBMIT_PASTE:-0}
   local writer_lock before_type='' allowed=${PRIMARY_SUBMIT_COMPOSER:-empty pending}
   writer_lock=$(fm_pane_writer_lock_path "$STATE")
   prove_primary_pane "${PRIMARY_SUBMIT_EXPECT_HOME:-}" "${PRIMARY_SUBMIT_ROUTE:-}" || return 1
-  backend=$PANE_BACKEND target=$PANE_TARGET root=$PANE_ROOT claude=$PANE_CLAUDE
+  backend=$PANE_BACKEND target=$PANE_TARGET root=$PANE_ROOT claude=$PANE_CLAUDE agy=$PANE_AGY
   if [ -n "$PANE_RECORD" ]; then
     allowed=empty
     before_type=recheck_recovered_pane
+  fi
+  # An Antigravity chat box is read as agy's own (fm_composer_extract_selected_content),
+  # and takes a message only while it is empty: agy has no stash to send past a
+  # draft, and a busy agy reads unknown, so both go to the mailbox.
+  harness=
+  if [ "$agy" = 1 ]; then
+    harness=agy
+    export FM_COMPOSER_HARNESS=agy
+    allowed=empty
   fi
   if [ "$#" -ge 3 ]; then
     shown_in_front "$backend" "$target" "$root" "$2" "$3" || return 1
@@ -1316,22 +1356,31 @@ primary_submit() (  # <line> [<app> <tty> | --focused]
   composer=$(fm_backend_composer_state "$backend" "$target" 2>/dev/null)
   case " $allowed " in
     *" $composer "*) ;;
-    *) printf 'refused\t%s\n' "$(composer_refusal "$composer")"; return 2 ;;
+    *) printf 'refused\t%s\n' "$(composer_refusal "$composer" "$harness")"; return 2 ;;
   esac
   case "$composer" in
     empty) draft=0 ;;
     pending) draft=1 ;;
-    *) printf 'refused\t%s\n' "$(composer_refusal "$composer")"; return 2 ;;
+    *) printf 'refused\t%s\n' "$(composer_refusal "$composer" "$harness")"; return 2 ;;
   esac
   ! shows_selection_dialog "$backend" "$target" || { printf 'refused\ta question or permission prompt was on screen\n'; return 2; }
-  # The captain's own line breaks reach only a Claude primary (plain_lines).
-  [ -z "${PRIMARY_SUBMIT_LINES:-}" ] || [ "$claude" != 1 ] || typed=$PRIMARY_SUBMIT_LINES
+  # The captain's own line breaks reach only a Claude or Antigravity primary
+  # (plain_lines). agy takes them only inside a bracketed paste, where a line
+  # feed is a new line and not Enter, and needs none of the blank lines that
+  # make Claude fold a paste (send_once), so its lines lose them.
+  if [ -n "${PRIMARY_SUBMIT_LINES:-}" ] && [ "$claude" = 1 ]; then
+    typed=$PRIMARY_SUBMIT_LINES
+  elif [ -n "${PRIMARY_SUBMIT_LINES:-}" ] && [ "$agy" = 1 ]; then
+    typed=$PRIMARY_SUBMIT_LINES
+    while [ "${typed%$'\n'}" != "$typed" ]; do typed=${typed%$'\n'}; done
+    case "$typed" in *$'\n'*) paste=1 ;; esac
+  fi
   if [ "${PRIMARY_SUBMIT_RING:-0}" = 1 ]; then
     ! shows_stash "$backend" "$target" || { printf 'refused\ta stashed draft was waiting in the chat\n'; return 2; }
     verdict=$(submit_ring "$backend" "$target" "$1") || verdict=send-failed
   elif [ "$draft" = 1 ] && [ "$claude" = 1 ]; then
     verdict=$(send_past_draft "$backend" "$target" "$typed") || verdict=send-failed
-  elif [ "$typed" != "$1" ] && [ "${PRIMARY_SUBMIT_PASTE:-0}" = 1 ]; then
+  elif [ "$paste" = 1 ] && { [ "$typed" != "$1" ] || [ "$agy" = 1 ]; }; then
     verdict=$(paste_submit "$backend" "$target" "$typed" "$before_type") || verdict=send-failed
   else
     tries=3
@@ -1546,7 +1595,7 @@ send_once() {
     ARG_FRONT=''
   fi
   line=$(message_text) || die "cannot prepare transcript"
-  # The captain's own line breaks are kept only for a Claude primary
+  # The captain's own line breaks are kept only for a Claude or agy primary
   # (primary_submit, paste_submit); every other path types plain_line.
   lines='' paste=0
   if [ -n "$(plain_lines "$text")" ]; then
@@ -1557,7 +1606,7 @@ send_once() {
   line=$(plain_line "$line") || die "cannot prepare transcript"
   [ -n "$line" ] || refuse "nothing to deliver"
   line=$(composer_safe_line "$line")
-  # A long message also goes to a Claude primary as one folded paste: typed,
+  # A long message also goes to a Claude or agy primary as one paste: typed,
   # it outgrows tmux's command size and wraps past what the proof can read.
   if [ "${#line}" -gt "$PASTE_OVER" ]; then
     paste=1

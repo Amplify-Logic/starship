@@ -38,6 +38,14 @@
 # typed line feed is a new line in the box. Enter expands a placeholder back
 # into its text. The tmux fake refuses a send-keys text over 16,000
 # characters, as real tmux refuses a command larger than its message size.
+# The agy-box knob draws Antigravity's chat box instead, as agy 1.5.30 draws it
+# (tests/fixtures/composer-agy/): a `>` row between two rules, a typed draft's
+# further lines beneath it, and a status row reading `? for shortcuts` while
+# the box is empty, nothing over a draft, and `esc to cancel` once Enter has
+# started a turn. agy shows a bracketed paste's lines as they are and folds
+# one over 800 characters into `[Pasted text #N M chars]`. The agent file
+# names the harness Herdr's `agent get` reports, and agent-status overrides
+# the status it reports.
 
 desk_fixture_pane_env() {  # <tmux|herdr> <fixture-dir>; sets caller's pane_env
   local dir=$2
@@ -105,6 +113,25 @@ case "${1:-} ${2:-}" in
       if [ "$ansi" = 1 ]; then cat "$dir/modal"; else sed $'s/\033\\[[0-9;:]*m//g' "$dir/modal"; fi
       exit 0
     fi
+    if [ -e "$dir/agy-box" ]; then
+      esc=$'\033'
+      rule=$(printf '─%.0s' $(seq 1 60))
+      draft=$(cat "$dir/draft" 2>/dev/null)
+      if [ -e "$dir/entered" ] && [ ! -e "$dir/agent-idle" ]; then
+        footer='esc to cancel'
+      elif [ -n "$draft" ]; then
+        footer=''
+      else
+        footer='? for shortcuts'
+      fi
+      {
+        printf '  an earlier reply\r\n%s\r\n' "$rule"
+        printf '%s[38;2;38;139;210m> %s[0m%s\r\n' "$esc" "$esc" "${draft//$'\n'/$'\r\n'  }"
+        printf '%s\r\n%s[38;2;131;148;150m%s%s[0m\r\n' "$rule" "$esc" "$footer" "$esc"
+      } > "$dir/screen.now"
+      if [ "$ansi" = 1 ]; then cat "$dir/screen.now"; else sed $'s/\033\\[[0-9;:]*m//g' "$dir/screen.now"; fi
+      exit 0
+    fi
     # The screen is the case's capture, or a bare chat box, with its last
     # prompt row redrawn from the box's state the way Claude draws it.
     screen="$dir/screen"
@@ -164,7 +191,13 @@ case "${1:-} ${2:-}" in
       text=${text#"$open"}
       text=${text%"$close"}
       breaks=$(printf '%s' "$text" | tr -cd '\n' | wc -c | tr -d ' ')
-      if [ "$breaks" -ge 3 ]; then
+      if [ -e "$dir/agy-box" ] && [ "${#text}" -gt 800 ]; then
+        printf '%s' "$n" > "$dir/pastes"
+        printf '%s' "$text" > "$dir/paste-$n"
+        text="[Pasted text #$n ${#text} chars]"
+      elif [ -e "$dir/agy-box" ]; then
+        :
+      elif [ "$breaks" -ge 3 ]; then
         printf '%s' "$n" > "$dir/pastes"
         printf '%s' "$text" > "$dir/paste-$n"
         text="[Pasted text #$n +$breaks lines]"
@@ -227,6 +260,7 @@ case "${1:-} ${2:-}" in
           for paste in "$dir"/paste-*; do
             [ -e "$paste" ] || continue
             draft=${draft//"[Pasted text #${paste##*-}]"/$(cat "$paste")}
+            draft=${draft//"[Pasted text #${paste##*-} $(wc -m < "$paste" | tr -d ' ') chars]"/$(cat "$paste")}
             lines=$(cat "$paste"; printf x)
             lines=${lines%x}
             breaks=$(printf '%s' "$lines" | tr -cd '\n' | wc -c | tr -d ' ')
@@ -246,6 +280,7 @@ case "${1:-} ${2:-}" in
     esac ;;
   "agent get")
     if [ -e "$dir/entered" ] && [ ! -e "$dir/never-works" ] && [ ! -e "$dir/agent-idle" ]; then s=working; else s=idle; fi
+    [ ! -e "$dir/agent-status" ] || s=$(cat "$dir/agent-status")
     if [ -e "$dir/agent" ]; then
       printf '{"result":{"agent":{"agent":"%s","agent_status":"%s"}}}\n' "$(cat "$dir/agent")" "$s"
     else

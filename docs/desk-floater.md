@@ -299,8 +299,10 @@ So does a pane showing a selection dialog, such as a permission prompt, a questi
 
 The transcript is sent as the captain's plain words, with no label or marker other than the Front and Screenshots lines below.
 Control characters become spaces, so a transcript cannot submit early or press keys.
-Line breaks become spaces too, except for a Claude first mate, which keeps them: Claude takes a typed line feed as a new line, never as Enter, and a message with a blank line goes in as one pasted block, because a blank row in the chat box cannot be proven as text.
-A message over 1,000 characters goes to a Claude first mate as one pasted block too, because typed it outgrows tmux's command size and wraps past what the check that reads it back can see.
+Line breaks become spaces too, except for a Claude or Antigravity first mate, which keeps them.
+Claude takes a typed line feed as a new line, never as Enter, and a message with a blank line goes in as one pasted block, because a blank row in the chat box cannot be proven as text.
+Antigravity gets every message with line breaks as one pasted block, where a line break is a new line rather than Enter.
+A message over 1,000 characters goes to a Claude or Antigravity first mate as one pasted block too, because typed it outgrows tmux's command size and wraps past what the check that reads it back can see.
 Claude records that pasted block between `<pasted_content>` tags, which the web page does not show.
 
 ### The Front line
@@ -339,6 +341,9 @@ If the message cannot be proven in the box before Enter, it is cleared, your dra
 If the box cannot be cleared, or the message has not appeared in it at all, no further keys are sent, so a late paste cannot replace your stashed draft, and the send reports that the submit was not confirmed instead.
 Whenever your draft cannot be put back, the send notes that it is still stashed; Ctrl+S in an empty chat box brings it back.
 After Enter the send counts as confirmed only once the box is empty or shows your draft again; otherwise it reports that the submit was not confirmed.
+An Antigravity first mate takes a message only while its chat box is empty and it is not working on a turn.
+Its chat box is read the way Claude's is: an empty box, or one showing only Antigravity's own mode hint such as `Auto mode: ...`, takes the message straight in.
+A draft in the box, or a turn under way, sends the message to the mailbox and leaves the box as it was, because Antigravity has no stash to set a draft aside.
 With another harness as the primary, a message with words joins the draft and is submitted with it.
 
 When the chat pane cannot be reached, is not showing its chat input, or refuses the text, the transcript goes to the mailbox instead:

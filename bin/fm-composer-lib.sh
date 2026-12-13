@@ -90,6 +90,9 @@
 #                different, self-proving thing: real claude 2.x draws exactly
 #                that (`─` rule, `❯`+NBSP, `─` rule), so the glyph inside the
 #                pair carries the shape and no identity is needed.
+#                agy (Antigravity CLI) draws the same pair over a bare SHELL
+#                `>` row, so the glyph proves nothing there and only a live
+#                agy identity opens it (_fm_composer_agy_verdict).
 #
 # THE COMPOSER FOOTER ZONE (task firstmate-doorbell-vals-pending-p1): a
 # harness draws its own furniture BELOW the composer - a user statusLine, a
@@ -690,6 +693,18 @@ FM_COMPOSER_IDLE_RE_DEFAULT='^Type a message\.\.\.$|^Ask anything(\.\.\.|…)|^P
 # with no `↵` (verified live, kiro-cli 2.28.0), so this match reads `empty` even
 # on a styled capture where an FM_COMPOSER_IDLE_RE collision reads `pending`.
 FM_COMPOSER_HINTED_IDLE_RE_DEFAULT='^ask a question or describe a task ↵$'
+
+# agy (Antigravity CLI 1.5.30, verified live on Herdr 0.9.5) can show its
+# permission-mode hint in an EMPTY composer, after the `>` glyph, as
+# `Auto mode: edits & safe commands auto-approved (shift+tab to cycle)`, in a
+# grey above the ghost ceiling, so styling cannot remove it. Only an agy
+# identity reads this set (_fm_composer_agy_verdict, and the agy-scoped
+# extraction in fm_composer_extract_selected_content).
+FM_COMPOSER_AGY_HINT_RE_DEFAULT='^[A-Z][A-Za-z -]* mode: .*[(]shift[+]tab to cycle[)]$'
+# The idle row agy draws directly below its composer's closing rule only while
+# the chat box is empty and no turn runs: it becomes `esc to cancel` mid-turn
+# and goes blank as soon as anything is typed (verified live, agy 1.5.30).
+FM_COMPOSER_AGY_IDLE_FOOTER_RE_DEFAULT='^[?] for shortcuts([[:space:]]|$)'
 
 # Opencode draws a mode/model footer line INSIDE its left-bar composer
 # ("Build · GPT-5.5 Fast OpenAI · high"). It is composer furniture, not typed
@@ -2289,6 +2304,12 @@ EOF
   plain=$(printf '%s\n' "$screen" | fm_composer_strip_ansi)
   _fm_composer_scan_screen "$plain" '' 1
   _fm_composer_select_cursorless "$plain" "$screen" "$styled" || return 1
+  # agy's chat box (FM_COMPOSER_HARNESS=agy) may sit above a task panel.
+  if [ "${FM_COMPOSER_HARNESS:-}" = agy ] && [ "$FM_COMPOSER_SELECTED_KIND" = pi ]; then
+    _fm_composer_agy_locate "$plain" || return 1
+    FM_COMPOSER_SELECTED_FIRST=$FM_COMPOSER_AGY_FIRST
+    FM_COMPOSER_SELECTED_LAST=$FM_COMPOSER_AGY_LAST
+  fi
   row=$FM_COMPOSER_SELECTED_FIRST
   cwd_start=-1
   if [ "$FM_COMPOSER_SELECTED_KIND" = leftbar ]; then
@@ -2316,6 +2337,15 @@ EOF
           leading_blank=0
         else
           leading_blank=0
+        fi
+        ;;
+      pi)
+        # agy's chat box (FM_COMPOSER_HARNESS=agy): the `>` glyph and the mode
+        # hint of an empty box are furniture, never typed text.
+        if [ "${FM_COMPOSER_HARNESS:-}" = agy ] && [ "$row" -eq "$FM_COMPOSER_SELECTED_FIRST" ]; then
+          content=${content#>}
+          fm_composer_normalize_trim_var content
+          ! fm_composer_idle_matches "$content" "$FM_COMPOSER_AGY_HINT_RE_DEFAULT" sensitive || content=
         fi
         ;;
       box)
@@ -2824,6 +2854,13 @@ fm_composer_payload_shown() {  # <text> <after>
   while [[ $literal =~ \[Pastedtext#[0-9]+(\+[0-9]+lines?)?\] ]]; do
     literal=${literal/"${BASH_REMATCH[0]}"/}
   done
+  # agy folds a long paste into `[Pasted text #1 1345 chars]` (verified live,
+  # agy 1.5.30); only a read scoped to agy takes that form.
+  if [ "${FM_COMPOSER_HARNESS:-}" = agy ]; then
+    while [[ $literal =~ \[Pastedtext#[0-9]+chars?\] ]]; do
+      literal=${literal/"${BASH_REMATCH[0]}"/}
+    done
+  fi
   [ -z "$literal" ]
 }
 
@@ -2911,6 +2948,10 @@ _fm_composer_pi_verdict() {  # <screen> <styled> <has_identity> <identity>
   fi
   agent=${identity%%$'\t'*}
   agent_status=${identity#*$'\t'}
+  if [ "$agent" = agy ]; then
+    _fm_composer_agy_verdict "$screen" "$styled" "$agent_status"
+    return 0
+  fi
   # polytoken is the second verified owner of the separated shape (verified
   # live, 0.8.19: a full-width separator pair over one blank or pending
   # content row with a footer below), so its identity passes the same
@@ -2932,4 +2973,96 @@ _fm_composer_pi_verdict() {  # <screen> <styled> <has_identity> <identity>
     idle|done) printf 'empty' ;;
     *) printf 'unknown' ;;
   esac
+}
+
+# agy's chat box on <plain-screen>, after _fm_composer_scan_screen: sets
+# FM_COMPOSER_AGY_FIRST and FM_COMPOSER_AGY_LAST to its rows and
+# FM_COMPOSER_AGY_FOOTER to the status row under it, or returns 1. agy draws
+# the box as a bare `>` row, its draft's further lines beneath it, between two
+# solid `─` rules, then one status row (captures: tests/fixtures/composer-agy/).
+# While a background command runs, agy adds a task panel between the box and
+# the status row, closed by a third rule, one `● [12:59:15] sleep 120 running`
+# row per task; the box is then the rule pair just above the panel. Any other
+# shape is not agy's chat box.
+FM_COMPOSER_AGY_TASK_RE_DEFAULT='^[^[:alnum:][:space:]]+ \[[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\] '
+_fm_composer_agy_locate() {  # <plain-screen>
+  local plain=$1 open close row trimmed max=$FM_COMPOSER_PI_MAX_LINES
+  case "$max" in ''|*[!0-9]*|0) max=8 ;; esac
+  [ "$FM_COMPOSER_SCAN_PI_PAIR_FOUND" = 1 ] && [ "$FM_COMPOSER_SCAN_PI_PAIR_VALID" = 1 ] || return 1
+  open=$FM_COMPOSER_SCAN_PI_OPEN close=$FM_COMPOSER_SCAN_PI_CLOSE
+  FM_COMPOSER_AGY_FOOTER=$((close + 1))
+  trimmed=$(_fm_composer_screen_row "$((open + 1))" "$plain")
+  fm_composer_normalize_trim_var trimmed
+  case "$trimmed" in
+    '>'|'> '*) ;;
+    *)
+      row=$((open + 1))
+      while [ "$row" -lt "$close" ]; do
+        trimmed=$(_fm_composer_screen_row "$row" "$plain")
+        fm_composer_normalize_trim_var trimmed
+        fm_composer_idle_matches "$trimmed" "$FM_COMPOSER_AGY_TASK_RE_DEFAULT" sensitive || return 1
+        row=$((row + 1))
+      done
+      close=$open
+      row=$((open - 1))
+      while [ "$row" -ge 0 ] && [ "$((close - row - 1))" -le "$max" ]; do
+        trimmed=$(_fm_composer_screen_row "$row" "$plain")
+        fm_composer_normalize_trim_var trimmed
+        _fm_composer_pi_separator_row "$trimmed" && break
+        row=$((row - 1))
+      done
+      [ "$row" -ge 0 ] && [ "$((close - row - 1))" -le "$max" ] || return 1
+      open=$row
+      trimmed=$(_fm_composer_screen_row "$((open + 1))" "$plain")
+      fm_composer_normalize_trim_var trimmed
+      case "$trimmed" in '>'|'> '*) ;; *) return 1 ;; esac
+      ;;
+  esac
+  FM_COMPOSER_AGY_FIRST=$((open + 1))
+  FM_COMPOSER_AGY_LAST=$((close - 1))
+}
+
+# The agy chat-box verdict, reached only through a live agy identity
+# (_fm_composer_pi_verdict), because agy's `>` is a SHELL glyph and only the
+# identity proves the box is agy's and not a dead shell. Any typed text is
+# `pending`, busy or idle. `empty`, the one verdict that lets a caller type,
+# needs three signals at once: nothing but agy's own mode hint after the glyph,
+# the idle `? for shortcuts` status row under the box (it turns into
+# `esc to cancel` mid-turn and goes blank over a draft), and an identity status
+# that is not working or blocked. Herdr reports `unknown` before agy's first
+# turn, which the status row then decides. Anything else is `unknown`, so a
+# caller falls back to its mailbox.
+_fm_composer_agy_verdict() {  # <screen> <styled> <agent-status>
+  local screen=$1 styled=$2 agent_status=$3 plain row raw content
+  plain=$(printf '%s\n' "$screen" | fm_composer_strip_ansi)
+  if ! _fm_composer_agy_locate "$plain"; then
+    printf 'unknown'
+    return 0
+  fi
+  row=$FM_COMPOSER_AGY_FIRST
+  while [ "$row" -le "$FM_COMPOSER_AGY_LAST" ]; do
+    raw=$(_fm_composer_screen_row "$row" "$screen")
+    content=$(_fm_composer_row_content "$raw" "$styled")
+    if [ "$row" -eq "$FM_COMPOSER_AGY_FIRST" ]; then
+      # A styled read drops agy's dim-blue glyph as ghost text; a plain one keeps it.
+      content=${content#>}
+      fm_composer_normalize_trim_var content
+      ! fm_composer_idle_matches "$content" "$FM_COMPOSER_AGY_HINT_RE_DEFAULT" sensitive || content=
+    fi
+    if [ -n "$content" ]; then
+      printf 'pending'
+      return 0
+    fi
+    row=$((row + 1))
+  done
+  case "$agent_status" in
+    working|blocked) printf 'unknown'; return 0 ;;
+  esac
+  content=$(_fm_composer_screen_row "$FM_COMPOSER_AGY_FOOTER" "$plain")
+  fm_composer_normalize_trim_var content
+  if fm_composer_idle_matches "$content" "$FM_COMPOSER_AGY_IDLE_FOOTER_RE_DEFAULT" sensitive; then
+    printf 'empty'
+  else
+    printf 'unknown'
+  fi
 }
