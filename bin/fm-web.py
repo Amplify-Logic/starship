@@ -4737,8 +4737,8 @@ $('mateSwitch').addEventListener('click',e=>{
    Hold redraws while a button is down in the chat or a selection ends there;
    version stays old, so the next poll after the selection clears catches up. */
 let pointerDown=false;
-log.addEventListener('pointerdown',()=>{pointerDown=true;});
-for(const ev of ['pointerup','pointercancel'])window.addEventListener(ev,()=>{pointerDown=false;});
+log.addEventListener('pointerdown',e=>{if(e.button===0)pointerDown=true;});
+for(const ev of ['pointerup','pointercancel','contextmenu'])window.addEventListener(ev,()=>{pointerDown=false;});
 window.addEventListener('blur',()=>{pointerDown=false;});
 function holdingSelection(){
   if(pointerDown)return true;
