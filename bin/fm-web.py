@@ -4732,6 +4732,19 @@ $('mateSwitch').addEventListener('click',e=>{
   try{if(wanted)window.localStorage.setItem(MATE_KEY,wanted);else window.localStorage.removeItem(MATE_KEY);}catch(e){}
   switchTo(wanted);input.focus();
 });
+/* A chat redraw removes the nodes a selection is anchored in, so the browser
+   restarts a drag at the top of the chat and a copy takes everything above it.
+   Hold redraws while a button is down in the chat or a selection ends there;
+   version stays old, so the next poll after the selection clears catches up. */
+let pointerDown=false;
+log.addEventListener('pointerdown',e=>{if(e.button===0)pointerDown=true;});
+for(const ev of ['pointerup','pointercancel','contextmenu'])window.addEventListener(ev,()=>{pointerDown=false;});
+window.addEventListener('blur',()=>{pointerDown=false;});
+function holdingSelection(){
+  if(pointerDown)return true;
+  const s=window.getSelection();
+  return !!(s&&s.rangeCount&&!s.isCollapsed&&(log.contains(s.anchorNode)||log.contains(s.focusNode)));
+}
 async function poll(){
   clearTimeout(pollTimer);polling=true;
   const asked=talkTo;
@@ -4740,7 +4753,7 @@ async function poll(){
       {credentials:'same-origin'});
     if(r.ok){
       const data=await r.json();
-      if(asked===talkTo&&!data.unchanged){
+      if(asked===talkTo&&!data.unchanged&&!holdingSelection()){
         version=data.version||'';
         shown=data.items||[];
         render(shown);
