@@ -2376,6 +2376,7 @@ out.push('look: ' + JSON.stringify(V.withLook({ action: 'settled', item: 'garden
 out.push('strip: ' + V.keyStrip({}).map(k => k.join(' ')).join(', ') + ' | ' + V.keyStrip({ confirming: true }).map(k => k.join(' ')).join(', ')
   + ' | ' + V.keyStrip({ watching: true }).map(k => k.join(' ')).join(', ')
   + ' | ' + V.keyStrip({ facsHidden: true }).map(k => k.join(' ')).join(', '));
+out.push('desk keys: ' + V.DESK_KEYS.map(k => k[0] + ' ' + k[1]).join(', '));
 const card = { project_name: 'Garden Journal', waited: 'waiting 3 h' };
 const mates = { project_name: 'Garden Journal', waited: 'ready 53 min', mate: 'near' };
 out.push('beside a call: ' + [V.callMeta(card, false, false), V.callMeta(card, true, false), V.callMeta(card, true, true),
@@ -2411,6 +2412,7 @@ factories hidden: h={"act":"facs","hidden":"false"} ?={"act":"keys"} ArrowDown=n
 notes: [{"action":"answer","item":"garden-chart","asking":"1794632400","option":"2"},{"action":"keep","item":"garden-share","asking":"1794636660"},{"action":"settled","item":"garden-chart","asking":"1794632400"},{"action":"steer","factory":"garden","who":"you"},{"action":"read","item":"garden-chart"},{"action":"discuss","item":"garden-chart","asking":"1794632400","text":"why?"},{"action":"talk","factory":"garden","text":"hello"}]
 look: {"action":"settled","item":"garden-chart"} {"in_tab":true,"action":"settled","item":"garden-chart"}
 strip: ↑↓ move, 1/2/3 answer, enter open, x settled?, k keep, t talk, r read, s who steers, ? all keys | enter send to Starship, esc cancel | esc back to the project, ? all keys | h show Factories, ? all keys
+desk keys: right ⌥ held talk to Firstmate, right ⌘ dictate, right ⇧ screenshot
 beside a call: Garden Journal · waiting 3 h | waiting 3 h | checking | Garden Journal, from near · ready 53 min | from near · ready 53 min | -
 tabs: 0 252 88 0 250
 chat end: true true true false false
