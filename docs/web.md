@@ -224,6 +224,8 @@ The page has the Factory pane's keys, and each one does exactly what its button 
 The keys work only while no typing box has the keyboard, so typing a message is never taken for a key.
 Each button carries its key as a small hint, and a line of keys sits at the bottom, as in the pane; both can be hidden in Settings, and neither is shown on a screen worked by touch.
 The line of keys and the `?` list also show the desk floater's three keys, Right Option held to talk to Firstmate, Right Command to dictate and Right Shift for a screenshot, which work in any app on a Mac running the floater ([desk-floater.md](desk-floater.md#hotkeys)); the line leaves them out while a confirmation is open.
+The first time a home's page opens in a Mac browser on a screen with a keyboard, a small walkthrough teaches those three keys, one step each, inviting you to try every key and saying "Got it." when the page sees it pressed.
+Skip, Done or Esc puts it away for the whole home, and Show me beside them in the `?` list plays it again.
 
 ### Settings
 

@@ -1934,6 +1934,34 @@ test_factories_hide_and_come_back_for_the_whole_home() {
   pass "Factories hides and comes back with one click, kept for the whole home"
 }
 
+# The desk keys walkthrough opens on a home's first page and, once skipped or
+# finished, stays away for the whole home: across reloads and restarts.
+test_the_desk_keys_walkthrough_shows_once_for_the_home() {
+  local home root port cookie csrf url bad out
+  home=$(make_home tour)
+  root=$(make_root "$home" "sent: tmux %1")
+  port=$(start_web "$home" "$root")
+  cookie=$(sign_in "$home" "$port")
+  csrf=$(csrf_of "$port" "$cookie")
+  url="http://127.0.0.1:$port/api/tour"
+  out=$(curl -sS --cookie "$cookie" "http://127.0.0.1:$port/")
+  assert_contains "$out" 'data-tour="new"' "a fresh home is shown the walkthrough"
+  assert_contains "$out" 'id="tourSkip"' "the walkthrough can be skipped"
+  assert_contains "$out" 'id="tourReplay"' "the keys list can play it again"
+  assert_equals "403" "$(status_of -X POST --cookie "$cookie" --data '{"seen":true}' "$url")" "no CSRF header"
+  for bad in '{"seen":false}' '{"seen":"yes"}' '{"seen":true,"x":1}' '{}' 'nope'; do
+    assert_equals "400" "$(status_of -X POST --cookie "$cookie" -H "X-FM-CSRF: $csrf" --data "$bad" "$url")" "refused: $bad"
+  done
+  assert_absent "$home/state/web/keys-tour" "a refused change keeps nothing"
+  out=$(curl -sS -X POST --cookie "$cookie" -H "X-FM-CSRF: $csrf" --data '{"seen":true}' "$url")
+  assert_equals "true true" "$(jq -r '"\(.ok) \(.seen)"' <<<"$out")" "Skip or Done is kept"
+  assert_contains "$(curl -sS --cookie "$cookie" "http://127.0.0.1:$port/")" 'data-tour="seen"' "a reload does not show it again"
+  port=$(start_web "$home" "$root")
+  cookie=$(sign_in "$home" "$port")
+  assert_contains "$(curl -sS --cookie "$cookie" "http://127.0.0.1:$port/")" 'data-tour="seen"' "a restart does not show it again"
+  pass "the desk keys walkthrough shows once per home and stays dismissed"
+}
+
 # A page the owner is looking at tells the desk floater so, through one file
 # in the home, so the floater keeps its reply bubble quiet.
 test_a_page_in_front_marks_the_home_for_the_floater() {
@@ -2377,6 +2405,16 @@ out.push('strip: ' + V.keyStrip({}).map(k => k.join(' ')).join(', ') + ' | ' + V
   + ' | ' + V.keyStrip({ watching: true }).map(k => k.join(' ')).join(', ')
   + ' | ' + V.keyStrip({ facsHidden: true }).map(k => k.join(' ')).join(', '));
 out.push('desk keys: ' + V.DESK_KEYS.map(k => k[0] + ' ' + k[1]).join(', '));
+out.push('walkthrough: ' + [-1, 0, 1, 2, 9].map(i => { const t = V.tourStep(i);
+  return t.n + '/' + t.of + ' ' + t.title + ' ' + t.code + (t.first ? ' first' : '') + (t.last ? ' last' : ''); }).join(' | ')
+  + ' / ' + V.tourStep(0).tryIt);
+const macSafari = 'Mozilla/5.0 (Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
+const macChrome = 'Mozilla/5.0 (Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const winChrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const linuxChrome = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+out.push('walkthrough opens itself: ' + [V.tourOpensItself('new', macSafari, false), V.tourOpensItself('new', macChrome, false),
+  V.tourOpensItself('new', winChrome, false), V.tourOpensItself('new', linuxChrome, false),
+  V.tourOpensItself('seen', macSafari, false), V.tourOpensItself('new', macSafari, true)].join(' '));
 const card = { project_name: 'Garden Journal', waited: 'waiting 3 h' };
 const mates = { project_name: 'Garden Journal', waited: 'ready 53 min', mate: 'near' };
 out.push('beside a call: ' + [V.callMeta(card, false, false), V.callMeta(card, true, false), V.callMeta(card, true, true),
@@ -2413,6 +2451,8 @@ notes: [{"action":"answer","item":"garden-chart","asking":"1794632400","option":
 look: {"action":"settled","item":"garden-chart"} {"in_tab":true,"action":"settled","item":"garden-chart"}
 strip: ↑↓ move, 1/2/3 answer, enter open, x settled?, k keep, t talk, r read, s who steers, ? all keys | enter send to Starship, esc cancel | esc back to the project, ? all keys | h show Factories, ? all keys
 desk keys: right ⌥ held talk to Firstmate, right ⌘ dictate, right ⇧ screenshot
+walkthrough: 1/3 Talk to Firstmate Alt first | 1/3 Talk to Firstmate Alt first | 2/3 Dictate Meta | 3/3 Screenshot Shift last | 3/3 Screenshot Shift last / Try it: hold right ⌥, say "hello", then let go.
+walkthrough opens itself: true true false false false false
 beside a call: Garden Journal · waiting 3 h | waiting 3 h | checking | Garden Journal, from near · ready 53 min | from near · ready 53 min | -
 tabs: 0 252 88 0 250
 chat end: true true true false false
@@ -2715,6 +2755,7 @@ test_settings_are_kept_in_the_browser
 test_the_top_bar_folds_down_to_control_centre
 test_the_voice_in_settings_is_the_homes_through_fm_speak
 test_factories_hide_and_come_back_for_the_whole_home
+test_the_desk_keys_walkthrough_shows_once_for_the_home
 test_fresh_session_asks_first_and_shows_plain_refusals
 test_esc_stops_a_running_turn_and_says_so
 test_a_page_in_front_marks_the_home_for_the_floater
