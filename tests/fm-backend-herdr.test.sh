@@ -6861,7 +6861,8 @@ test_capture_shows_busy_matches_cursor_ctrl_c_to_stop() {
   local dir log resp fb rc
   dir="$TMP_ROOT/capture-busy-cursor"; mkdir -p "$dir/responses"; log="$dir/log"; resp="$dir/responses"; : > "$log"
   # Verbatim busy footer shape from docs/cursor-harness.md (wP:p4 incident).
-  printf '  → Add a follow-up                                          ctrl+c to stop\n' > "$resp/1.out"
+  printf '  → Add a follow-up                                          ctrl+c to stop\n' > "$resp/2.out"
+  printf '{"result":{"pane":{"scroll":{"viewport_rows":40}}}}\n' > "$resp/1.out"
   fb=$(make_herdr_fakebin "$dir")
   PATH="$fb:$PATH" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" \
     bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_capture_shows_busy default wP:p4' "$ROOT"
@@ -6873,7 +6874,8 @@ test_capture_shows_busy_matches_cursor_ctrl_c_to_stop() {
 test_capture_shows_busy_idle_cursor_not_busy() {
   local dir log resp fb rc
   dir="$TMP_ROOT/capture-idle-cursor"; mkdir -p "$dir/responses"; log="$dir/log"; resp="$dir/responses"; : > "$log"
-  printf '  → Add a follow-up\n\n  Cursor Grok 4.5 Low · 7%%                                   Run Everything\n' > "$resp/1.out"
+  printf '  → Add a follow-up\n\n  Cursor Grok 4.5 Low · 7%%                                   Run Everything\n' > "$resp/2.out"
+  printf '{"result":{"pane":{"scroll":{"viewport_rows":40}}}}\n' > "$resp/1.out"
   fb=$(make_herdr_fakebin "$dir")
   PATH="$fb:$PATH" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" \
     bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_capture_shows_busy default wP:p4' "$ROOT"
@@ -6886,7 +6888,8 @@ test_capture_shows_busy_ignores_spinner_verb_alone() {
   local dir log resp fb rc
   dir="$TMP_ROOT/capture-spinner-only"; mkdir -p "$dir/responses"; log="$dir/log"; resp="$dir/responses"; : > "$log"
   # Spinner verb alone must NOT be busy: it changes mid-turn (Working/Running).
-  printf '⠠⠛ Running  67 tokens\n' > "$resp/1.out"
+  printf '⠠⠛ Running  67 tokens\n' > "$resp/2.out"
+  printf '{"result":{"pane":{"scroll":{"viewport_rows":40}}}}\n' > "$resp/1.out"
   fb=$(make_herdr_fakebin "$dir")
   PATH="$fb:$PATH" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" \
     bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_capture_shows_busy default wP:p4' "$ROOT"
@@ -6911,7 +6914,8 @@ test_capture_shows_busy_matches_kimi_without_idle_false_positive() {
     esac
     dir="$TMP_ROOT/capture-kimi-$name"; mkdir -p "$dir/responses"
     log="$dir/log"; resp="$dir/responses"; : > "$log"
-    printf '%s\n' "$text" > "$resp/1.out"
+    printf '%s\n' "$text" > "$resp/2.out"
+    printf '{"result":{"pane":{"scroll":{"viewport_rows":40}}}}\n' > "$resp/1.out"
     fb=$(make_herdr_fakebin "$dir")
     rc=0
     PATH="$fb:$PATH" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" \
