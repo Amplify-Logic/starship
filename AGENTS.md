@@ -97,7 +97,7 @@ Load `session-start-recovery` when the digest reports unfinished checks, actiona
 ## 4. Harness and runtime dispatch
 
 - Load `harness-adapters` before every spawn or recovery and before trust handling, skill invocation, interrupt, exit, resume, or adapter verification.
-- The verified harnesses are `claude`, `codex`, `opencode`, `pi`, `pi-signed`, `grok`, `kimi`, `cursor`, `omp`, and `agy`, plus `muse`, `gemini`, `rovo`, `devin`, `commandcode` (Command Code), `polytoken`, `cortex`, `kiro`, `hermes`, and this fork's `prime-agent` for crewmates and scouts only; never dispatch on an unverified adapter.
+- The verified harnesses are `claude`, `codex`, `opencode`, `pi`, `pi-signed`, `grok`, `kimi`, `cursor`, `omp`, and `agy`, plus `muse`, `gemini`, `rovo`, `devin`, `commandcode` (Command Code), `polytoken`, `cortex`, `kiro`, `hermes`, `abacusai` (Abacus AI CLI), and this fork's `prime-agent` for crewmates and scouts only; never dispatch on an unverified adapter.
 - `prime-agent` is worker-only, and its daemon persistence means a dead pane is not a stopped worker.
 - This fork also certifies a `cursor` PRIMARY profile through `bin/fm-primary.sh`, and one role never implies the other; each harness reference owns its version evidence.
 - If static `config/crew-harness` or `config/secondmate-harness` names an unverified adapter, report it and fall back only to a verified adapter rather than launching it.
@@ -297,6 +297,7 @@ Handle actionable wakes as follows:
 1. For `signal:`, read the listed event lines first, then reconcile current state only where action depends on it.
 2. For `stale:`, inspect the recorded endpoint and load `stuck-crewmate-recovery` for a stopped, looping, confused, or unresponsive worker; a deep-inspection reason also requires current-state and validation-log inspection.
 3. For `check:`, act on the named poll result, including merges, contribution signals, Relay events, process-to-event source results, and captain inbox notes; a handled inbox note is also acknowledged with `bin/fm-inbox.sh drain --ack <id>`, or it stays counted as still waiting for firstmate.
+   In a home with `config/progress-sweep`, a `check: progress-orphan <id> <reason>` wake names an item idle with no typed reason (`bin/fm-progress-sweep.sh`): give it one by dispatching, steering, relaunching, landing within authority, or recording a hold or blocker, and turn a teardown or merge refusal into a captain hold, never a `--force`.
    A `check: secondmate <id> auto-relaunched` wake records a recovery that already completed - reconcile the mate's current state rather than relaunching again, and treat a repeat or a paused-bound wake as the signal to investigate why the mate keeps exiting.
    When the note needs a durable answer the submitter can read, publish it with `bin/fm-inbox.sh reply <id>` (the script header owns the reply contract) rather than leaving the answer only in this transcript.
    Acknowledge a captain voice note at once with `bin/fm-inbox.sh progress <id>`, post short progress the same way, then the outcome with `reply <id>`.
