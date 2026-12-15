@@ -122,9 +122,10 @@ floater's "Quiet while I'm on Starship" switch: GET /api/floater reads and POST
 /api/floater {"quiet": true|false} changes it, kept in the floater's own
 state/desk-voice/bubble-on-starship (starship_quiet, floater_change). The
 first-time walkthrough of the desk floater's keys is the home's too: the page
-is drawn with whether it was seen, it opens once until Skip or Done, and POST
-/api/tour {"seen": true} keeps that in state/web/keys-tour (tour_seen,
-tour_change); "Show me" in the keys list replays it. The Fresh session
+is drawn with whether it was seen, it opens by itself in a Mac browser until
+Skip or Done, and POST /api/tour {"seen": true} keeps that in
+state/web/keys-tour (tour_seen, tour_change); "Show me" in the keys list
+replays it anywhere. The Fresh session
 button in Settings asks first, then POST /api/fresh {"step": "check"|"ask"} hands the
 press to `bin/fm-primary-handoff.sh fresh <step> --from web`, which owns every
 refusal and the ask itself (fresh_change); the page only shows its words.
@@ -5702,7 +5703,7 @@ $('tourReplay').addEventListener('click',openTour);
 /* Pressing the step's key, the right-hand one (location 2), while this page has the keyboard shows it was tried. */
 document.addEventListener('keydown',e=>{if(!$('tour').hidden&&e.key===V.tourStep(tourAt).code&&e.location===2&&!tourTried){tourTried=true;drawTour();}});
 {let touch=false;try{touch=window.matchMedia('(hover:none) and (pointer:coarse)').matches;}catch(e){}
-  if(document.body.dataset.tour==='new'&&!touch)openTour();}
+  if(document.body.dataset.tour==='new'&&!touch&&/Macintosh/.test(navigator.userAgent))openTour();}
 
 /* ---- the divider: drag, double-click to reset, arrow keys when focused ---- */
 function divider(node,main,name){
