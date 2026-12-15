@@ -70,7 +70,9 @@
 # one reply: any number of lines, in order, refused once the reply exists.
 # Receipts list them per note as progress[] ({at, body}).
 # `reply` reads no option after the note id, so a reply whose first word is
-# `--text` or `--file` is refused rather than recorded as the words.
+# `--text`, `--file` or any other `--<word>` is refused rather than recorded as
+# the words; a word that opens with three dashes, a markdown rule, is recorded,
+# and `--` before the id or the words takes everything after it literally.
 # A newly created and announced note also rings the primary (ring_primary
 # below): a short labelled line typed into its chat pane so a busy primary sees
 # the note within seconds. The queued wake is still the delivery; the watcher
@@ -676,7 +678,9 @@ cmd_reply() {
         shift
         [ "$#" -gt 0 ] || die "usage: fm-inbox.sh reply [--json] [--] <id> <text>... (or: reply [--json] <id> -)"
         ;;
-      --*) die "unknown option for reply: $1" ;;
+      --text | --file) die "fm-inbox.sh reply reads no option after the note id, so $1 would be recorded as the words" ;;
+      # A word that opens with a third dash is a markdown rule, not an option.
+      --[!-]*) die "unknown option for reply: $1" ;;
     esac
   fi
   valid_note_id "$id" || die "invalid note id"

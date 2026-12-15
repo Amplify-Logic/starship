@@ -562,6 +562,9 @@ original_prefilter_passes() {  # <command>
   return 1
 }
 
+# Both transports run without --claude: this fork's Claude-only allowance for a
+# cd that ends outside every working folder (--resets-outside) is not part of
+# the plain policy this corpus models, and has its own cases above.
 test_generated_commands_match_policy() {
   local frags words corpus i k cmd expected rc got count=0 denies=0 payload
   local -a cmds=() verdicts=()
@@ -599,13 +602,13 @@ test_generated_commands_match_policy() {
       expected=deny
       denies=$((denies + 1))
     fi
-    rc=0; "$CHECK" --claude --command "$cmd" >/dev/null 2>&1 || rc=$?
+    rc=0; "$CHECK" --command "$cmd" >/dev/null 2>&1 || rc=$?
     got=allow; [ "$rc" -ne 2 ] || got=deny
     [ "$got" = "$expected" ] || fail "--command $(printf '%q' "$cmd") gave $got, expected $expected"
     expected=allow
     if [ "${verdicts[2 * i + 1]}" = deny ] && original_prefilter_passes "$(printf '%s' "$cmd")"; then expected=deny; fi
     payload=$(jq -cn --arg command "$cmd" '{tool_name:"Bash",tool_input:{command:$command}}')
-    rc=0; printf '%s' "$payload" | "$CHECK" --claude >/dev/null 2>&1 || rc=$?
+    rc=0; printf '%s' "$payload" | "$CHECK" >/dev/null 2>&1 || rc=$?
     got=allow; [ "$rc" -ne 2 ] || got=deny
     [ "$got" = "$expected" ] || fail "stdin $(printf '%q' "$cmd") gave $got, expected $expected"
     count=$((count + 1))
