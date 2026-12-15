@@ -3714,12 +3714,14 @@ details.news.settled .more b{font-weight:600}
 .keystrip{display:flex;gap:.2rem 1rem;flex-wrap:wrap;align-items:center;padding:.125rem .875rem .375rem;font-size:.75rem;color:var(--ink-2);min-height:1.5rem}
 .keystrip span{display:inline-flex;align-items:center;gap:.3rem;white-space:nowrap}
 .keystrip.confirming{color:var(--here);font-weight:600}
+.keystrip .desk{gap:1rem;margin-left:auto;padding-left:1rem;border-left:1px solid var(--edge)}
 
 .settings,.sheet{position:fixed;z-index:30;background:var(--surface);border:1px solid var(--edge);border-radius:.875rem;box-shadow:var(--shadow),0 12px 36px rgba(0,0,0,.14);overflow-y:auto}
 .settings{top:3rem;right:.75rem;width:21rem;max-width:calc(100vw - 1.5rem);max-height:calc(100dvh - 3.75rem);padding:.875rem 1rem 1rem}
 .sheet{top:50%;left:50%;transform:translate(-50%,-50%);width:30rem;max-width:calc(100vw - 2rem);max-height:calc(100dvh - 2rem);padding:1rem 1.125rem 1.125rem}
 .settings h2,.sheet h2{font-size:1rem;font-weight:600;display:flex;align-items:center}
 .settings h2 button,.sheet h2 button{margin-left:auto}
+.sheet h3{font-size:.9rem;font-weight:600;margin:1rem 0 .25rem}
 .sheet table{width:100%;border-collapse:collapse;margin-top:.625rem;font-size:.9rem}
 .sheet td{padding:.3rem .25rem;border-top:1px solid var(--line);vertical-align:baseline}
 .sheet td:first-child{white-space:nowrap;width:1%;padding-right:.875rem}
@@ -4291,6 +4293,17 @@ VIEW_JS = r"""
     ['esc', 'Back, or cancel; while the first mate works, stop it'],
     ['?', 'Show or hide this list']];
 
+  /* The Mac desk floater's own keys (docs/desk-floater.md "Hotkeys"), which
+     work in any app: the key, its short hint for the bottom bar, and its line
+     in the all-keys list. The one owner of their wording on this page. */
+  var DESK_KEYS = [
+    ['right ⌥ held', 'talk to Firstmate',
+     'Hold to talk to Firstmate; letting go sends it to the Firstmate chat'],
+    ['right ⌘', 'dictate',
+     'Tap to start dictation, tap again to finish: it types the text, or sends it in the Firstmate chat'],
+    ['right ⇧', 'screenshot',
+     'Tap while you are not typing to take a screenshot of the display under the pointer']];
+
   /* The one line of keys at the bottom, for what is open now. */
   function keyStrip(ctx) {
     if (ctx && ctx.confirming) return [['enter', 'send to Starship'], ['esc', 'cancel']];
@@ -4462,7 +4475,7 @@ VIEW_JS = r"""
   var api = { pasteFolds: pasteFolds, pasteLabel: pasteLabel, expandPastes: expandPastes, dropPaste: dropPaste,
               stepWords: stepWords, foldChat: foldChat, quietLabel: quietLabel, msgTime: msgTime, nowWords: nowWords, promptWords: promptWords, took: took, linkLabel: linkLabel,
               waitingWords: waitingWords, WAIT_LONG_MS: WAIT_LONG_MS,
-              linkParts: linkParts, plainText: plainText, KEYS: KEYS, keyStrip: keyStrip,
+              linkParts: linkParts, plainText: plainText, KEYS: KEYS, DESK_KEYS: DESK_KEYS, keyStrip: keyStrip,
               keyAction: keyAction, noteFor: noteFor, withLook: withLook, callMeta: callMeta, tabScroll: tabScroll, atEnd: atEnd, follows: follows, keepPlace: keepPlace };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FMView = api;
@@ -5252,6 +5265,10 @@ function drawKeys(){
   const strip=$('keystrip');strip.replaceChildren();
   strip.classList.toggle('confirming',!!confirming);
   V.keyStrip({confirming:!!confirming,watching:!!watching,facsHidden:tab==='home'&&!watching&&!facsShown()}).forEach(k=>{const s=el('span');add(s,el('kbd','',k[0]),document.createTextNode(k[1]));strip.appendChild(s);});
+  if(confirming)return;
+  const desk=el('span','desk');desk.title='The desk floater\'s keys, in any app on this Mac';
+  V.DESK_KEYS.forEach(k=>{const s=el('span');add(s,el('kbd','',k[0]),document.createTextNode(k[1]));desk.appendChild(s);});
+  strip.appendChild(desk);
 }
 /* Watch this worker: a read-only copy of its screen, read again every two seconds. */
 function drawWorker(){
@@ -5600,7 +5617,9 @@ $('gear').prepend(icon('sliders'));$('settingsClose').appendChild(icon('close'))
 $('keysBtn').addEventListener('click',()=>openKeys($('keysSheet').hidden));
 $('keysClose').addEventListener('click',()=>{openKeys(false);$('keysBtn').focus();});
 {const body=$('keysList');V.KEYS.forEach(k=>{const tr=el('tr');const a=el('td');a.appendChild(el('kbd','',k[0]));
-  add(tr,a,el('td','',k[1]));body.appendChild(tr);});}
+  add(tr,a,el('td','',k[1]));body.appendChild(tr);});
+ const desk=$('deskKeysList');V.DESK_KEYS.forEach(k=>{const tr=el('tr');const a=el('td');a.appendChild(el('kbd','',k[0]));
+  add(tr,a,el('td','',k[2]));desk.appendChild(tr);});}
 drawSettings();
 
 /* ---- the divider: drag, double-click to reset, arrow keys when focused ---- */
@@ -5818,6 +5837,9 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 <h2>Keyboard keys<button class="btn small plain" id="keysClose" type="button" aria-label="Close the keys"></button></h2>
 <p class="hint">They work whenever you are not typing in a box, and send what the buttons send.</p>
 <table><tbody id="keysList"></tbody></table>
+<h3>Voice and screenshots (desk floater)</h3>
+<p class="hint">On a Mac with the desk floater running, these right-hand keys work in any app. More in docs/desk-floater.md, "Hotkeys".</p>
+<table><tbody id="deskKeysList"></tbody></table>
 </section>
 <script nonce="{nonce}">{PAGE_JS}</script>
 </body></html>
