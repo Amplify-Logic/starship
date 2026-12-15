@@ -4364,6 +4364,12 @@ VIEW_JS = r"""
              how: k[2], code: k[3], tryIt: k[4], first: n === 0, last: n === DESK_KEYS.length - 1 };
   }
 
+  /* Whether the walkthrough opens by itself: only for a home that has not seen
+     it, in a Mac browser (the keys work only there) worked by a keyboard. */
+  function tourOpensItself(tour, ua, touch) {
+    return tour === 'new' && !touch && /Macintosh/.test(ua || '');
+  }
+
   /* The one line of keys at the bottom, for what is open now. */
   function keyStrip(ctx) {
     if (ctx && ctx.confirming) return [['enter', 'send to Starship'], ['esc', 'cancel']];
@@ -4535,7 +4541,7 @@ VIEW_JS = r"""
   var api = { pasteFolds: pasteFolds, pasteLabel: pasteLabel, expandPastes: expandPastes, dropPaste: dropPaste,
               stepWords: stepWords, foldChat: foldChat, quietLabel: quietLabel, msgTime: msgTime, nowWords: nowWords, promptWords: promptWords, took: took, linkLabel: linkLabel,
               waitingWords: waitingWords, WAIT_LONG_MS: WAIT_LONG_MS,
-              linkParts: linkParts, plainText: plainText, KEYS: KEYS, DESK_KEYS: DESK_KEYS, tourStep: tourStep, keyStrip: keyStrip,
+              linkParts: linkParts, plainText: plainText, KEYS: KEYS, DESK_KEYS: DESK_KEYS, tourStep: tourStep, tourOpensItself: tourOpensItself, keyStrip: keyStrip,
               keyAction: keyAction, noteFor: noteFor, withLook: withLook, callMeta: callMeta, tabScroll: tabScroll, atEnd: atEnd, follows: follows, keepPlace: keepPlace };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FMView = api;
@@ -5703,7 +5709,7 @@ $('tourReplay').addEventListener('click',openTour);
 /* Pressing the step's key, the right-hand one (location 2), while this page has the keyboard shows it was tried. */
 document.addEventListener('keydown',e=>{if(!$('tour').hidden&&e.key===V.tourStep(tourAt).code&&e.location===2&&!tourTried){tourTried=true;drawTour();}});
 {let touch=false;try{touch=window.matchMedia('(hover:none) and (pointer:coarse)').matches;}catch(e){}
-  if(document.body.dataset.tour==='new'&&!touch&&/Macintosh/.test(navigator.userAgent))openTour();}
+  if(V.tourOpensItself(document.body.dataset.tour,navigator.userAgent,touch))openTour();}
 
 /* ---- the divider: drag, double-click to reset, arrow keys when focused ---- */
 function divider(node,main,name){
