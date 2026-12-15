@@ -678,6 +678,34 @@ print(next(r["body"] for r in json.load(sys.stdin)["replies"] if r["id"] == sys.
   assert_equals "$leading_body" "$recorded_body" "leading -- preserves literal reply text"
 done
 
+for dashdash_at in after-id before-id; do
+  for body_option in --text --file; do
+    note_dd=$(run_inbox "$home" note "note for $dashdash_at $body_option") || fail "seed note failed"
+    nid_dd=${note_dd#queued }
+    nid_dd=${nid_dd%%$'\n'*}
+    if [ "$dashdash_at" = after-id ]; then
+      run_inbox "$home" reply "$nid_dd" -- "$body_option" was a slip </dev/null >/dev/null \
+        || fail "reply <id> -- $body_option words was refused"
+    else
+      run_inbox "$home" reply -- "$nid_dd" "$body_option" was a slip </dev/null >/dev/null \
+        || fail "reply -- <id> $body_option words was refused"
+    fi
+    recorded_dd=$(run_inbox "$home" receipts --all-replies | python3 -c 'import json,sys
+print(next(r["body"] for r in json.load(sys.stdin)["replies"] if r["id"] == sys.argv[1]))' "$nid_dd")
+    assert_equals "$body_option was a slip" "$recorded_dd" "-- $dashdash_at records a leading $body_option word literally"
+  done
+done
+
+note_bp=$(run_inbox "$home" note "note for body path refusal") || fail "seed note failed"
+nid_bp=${note_bp#queued }
+nid_bp=${nid_bp%%$'\n'*}
+for body_option in --text --file; do
+  bp_code=0
+  run_inbox "$home" reply "$nid_bp" "$body_option" was a slip >/dev/null 2>&1 || bp_code=$?
+  expect_code 1 "$bp_code" "reply <id> $body_option without -- is refused"
+done
+assert_absent "$home/state/inbox/.replies/$nid_bp" "a refused $body_option reply records nothing"
+
 # stdin reply with leading dashes via -
 note_stdin=$(run_inbox "$home" note "note for stdin reply") || fail "second seed note failed"
 nid_stdin=${note_stdin#queued }

@@ -689,9 +689,6 @@ cmd_reply() {
     body=$(cat; printf .)
     body=${body%.}
   else
-    case "$1" in
-      --text | --file) die "fm-inbox.sh reply reads no option after the note id, so $1 would be recorded as the words" ;;
-    esac
     body="$*"
   fi
   [ -n "${body//[[:space:]]/}" ] || die "refusing to record an empty reply"
