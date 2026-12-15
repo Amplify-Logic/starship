@@ -1610,6 +1610,28 @@ test_matrix_claude_suggested_prompt_and_draft() {
   pass "matrix: claude's suggested prompt reads empty wherever styling survives, its typed draft pending"
 }
 
+test_claude_herdr_short_closing_rule_reads_empty() {
+  # Real claude 2.1.345 named-session pane read through Herdr's ansi viewport
+  # (transcript text replaced): the titled top rule is 86 columns but the
+  # closing rule under the idle composer is only 80. An exact width match read
+  # it `unknown` and deferred every desk and web send, so a closing rule up to
+  # FM_COMPOSER_TITLED_RULE_OVERHANG columns shorter still proves the box.
+  local screen rule80 rule64 rule90 ruler
+  screen=$(cat "$DIALOGS/claude-2.1.345-herdr-short-closing-rule.ansi")
+  rule80=$(_grok_rule 80); rule64=$(_grok_rule 64); rule90=$(_grok_rule 90)
+  ruler="${ESC}[0m${ESC}[38;5;7m"
+  case "$screen" in *"$ruler$rule80$ESC"*) : ;; *) fail "fixture drift: the 80-column closing rule is gone" ;; esac
+  assert_screen "claude 86/80 titled box on herdr" empty "$CAPS_STYLED" "$screen" '' probe-absent
+  assert_screen "claude 86/80 titled box on zellij" empty "$CAPS_STYLED_NOID" "$screen"
+  assert_screen "claude 86/80 titled box typed on herdr" pending "$CAPS_STYLED" \
+    "${screen/"❯$NBSP"/❯ hello there}" '' probe-absent
+  assert_screen "closing rule 16 short stays unknown" unknown "$CAPS_STYLED" \
+    "${screen/"$ruler$rule80$ESC"/$ruler$rule64$ESC}" '' probe-absent
+  assert_screen "closing rule wider than the titled rule stays unknown" unknown "$CAPS_STYLED" \
+    "${screen/"$ruler$rule80$ESC"/$ruler$rule90$ESC}" '' probe-absent
+  pass "claude's titled box over a slightly short closing rule reads empty; larger gaps stay unknown"
+}
+
 test_claude_slash_popup_below_composer_is_furniture() {
   # Real claude 2.1.307 screen read through herdr 0.9.5's ansi viewport after
   # typing /exit into a sparse pane: the slash-command popup sits directly below
@@ -2085,6 +2107,7 @@ test_matrix_claude_inside_zellij_ansi_dump
 test_matrix_claude_selection_dialogs_are_unknown
 test_matrix_claude_suggested_prompt_and_draft
 test_claude_ghost_suggestion_is_read_only_from_an_empty_styled_box
+test_claude_herdr_short_closing_rule_reads_empty
 test_claude_slash_popup_below_composer_is_furniture
 test_matrix_claude_wrapped_stash_marker
 test_selection_dialog_survives_ghost_stripped_option
