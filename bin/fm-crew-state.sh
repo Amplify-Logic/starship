@@ -389,7 +389,8 @@ fi
 # a read after it sees the fetched head.
 emit_ship_status_done() {  # [extra-detail]
   local extra=${1:-} reason forge_head
-  if reason=$(fm_dod_nm_handoff_done "$KIND" "$(meta_value mode)" "$LOG_LINE"); then
+  if reason=$(fm_dod_nm_handoff_done "$KIND" "$(meta_value mode)" "$LOG_LINE" \
+    "$STATE" "$ID" "$META"); then
     emit blocked status-log "$reason${SEP}$(status_line_note "$LOG_LINE")"
   fi
   if reason=$(fm_dod_accept_ship_done "$KIND" "$(meta_value mode)" "$WT" "$(meta_value project)" \

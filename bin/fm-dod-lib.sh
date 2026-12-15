@@ -951,16 +951,35 @@ fm_dod_should_gate_ship_done() {  # <kind> <mode> <line>
 # note is itself a `PR <url>` report, else the handoff, even when its summary
 # mentions a PR; bin/fm-crew-state.sh is the caller. Only a recorded
 # mode=no-mistakes counts: a record with no mode predates the handoff
-# contract, so its done keeps its old reading.
-fm_dod_nm_handoff_done() {  # <kind> <mode> <line>
+# contract, so its done keeps its old reading. When <state> <id> <meta> are
+# given, a recorded pr= with merge evidence (fm_dod_recorded_pr_merged) ends
+# the handoff: the pipeline already delivered and the PR landed.
+fm_dod_nm_handoff_done() {  # <kind> <mode> <line> [<state> <id> <meta>]
   [ "$1" = ship ] && [ "$2" = no-mistakes ] || return 1
   [ "$(status_line_verb "$3")" = "done" ] || return 1
   ! fm_dod_should_gate_ship_done "$1" "$2" "$3" || return 1
+  ! fm_dod_recorded_pr_merged "${4:-}" "${5:-}" "${6:-}" || return 1
   if fm_dod_pr_url_from_done_note "$(status_line_note "$3")" >/dev/null; then
     printf '%s\n' "PR opened, checks not confirmed green: check the PR's CI before landing"
     return 0
   fi
   printf '%s\n' "handoff, waiting for the pipeline trigger: committed but not validated and no PR yet, not finished; send the worker its /no-mistakes invocation"
+}
+
+# 0 when <meta> records a pr= that merged: the merge poll wrote its merge
+# notification (<state>/<id>.pr-poll-merge-notified) or its retirement receipt
+# (<state>/<id>.pr-poll-retirement, which parses only with result merged) for
+# that PR (bin/fm-pr-lib.sh).
+fm_dod_recorded_pr_merged() {  # <state> <id> <meta>
+  local state=$1 id=$2 meta=$3 url
+  [ -n "$state" ] && [ -n "$id" ] && [ -n "$meta" ] && [ -f "$meta" ] || return 1
+  url=$(fm_dod_meta_value "$meta" pr)
+  [ -n "$url" ] || return 1
+  ( fm_pr_url_parse "$url" \
+    && { fm_pr_poll_merge_already_notified "$state" "$id" \
+        "$FM_PR_PROVIDER" "$FM_PR_HOST" "$FM_PR_PATH" "$FM_PR_NUMBER" \
+      || { fm_pr_poll_retirement_parse "$state/$id.pr-poll-retirement" \
+        && [ "$FM_PR_RETIRE_URL" = "$url" ]; }; } )
 }
 
 # The PR/MR URL from a `done: PR <url>...` note, or empty.

@@ -1197,10 +1197,7 @@ test_home_summary_pending_landing() {
     record_claude_idle "$home/state" "$id"
     printf 'done: complete\n' > "$home/state/$id.status"
   done
-  # A no-mistakes ship reports ready as `done: PR <url> checks green`; a bare
-  # `done:` from one is the pipeline handoff, never done (fm_dod_nm_handoff_done).
-  printf 'done: PR https://github.com/example/alpha/pull/42 checks green\n' > "$home/state/review.status"
-  printf 'mode=no-mistakes\npr=https://github.com/example/alpha/pull/42\npr_head=%s\n' "$head" >> "$home/state/review.meta"
+  printf 'mode=no-mistakes\npr=https://github.com/example/alpha/pull/42\n' >> "$home/state/review.meta"
   printf 'done: ready in branch topic\n' > "$home/state/local-ship.status"
   printf 'mode=local-only\nbranch=topic\n' >> "$home/state/local-ship.meta"
   PATH="$fakebin:$PATH" FM_HOME="$home" "$ROOT/bin/fm-home-summary-refresh.sh" \
@@ -1210,7 +1207,6 @@ test_home_summary_pending_landing() {
     || fail "first publication should record the topic commit"
   printf '%s' "$out" | jq -e '
     .valid and .invalidity == {kind:null,ids:[]} and .active_children == []
-      and any(.endpoints[]; .id == "review" and .state == "done")
   ' >/dev/null || fail "pending landings should leave the summary valid: $out"
 
   printf 'failed: stopped\n' > "$home/state/review.status"
@@ -1219,7 +1215,7 @@ test_home_summary_pending_landing() {
     .invalidity == {kind:"terminal_in_flight",ids:["review"]} and (.reason | contains("review=failed"))
   ' >/dev/null || fail "a recorded PR must not suppress a failure: $out"
 
-  printf 'done: PR https://github.com/example/alpha/pull/42 checks green\n' > "$home/state/review.status"
+  printf 'done: complete\n' > "$home/state/review.status"
   git -C "$repo" checkout -q main
   git -C "$repo" merge -q --ff-only topic
   printf 'fm-pr-poll-merge-notified-v1\ngithub\ngithub.com\nexample/alpha\n42\n' > "$home/state/review.pr-poll-merge-notified"
@@ -1232,10 +1228,7 @@ test_home_summary_pending_landing() {
   printf 'fm-pr-poll-retirement-v1\nreview\ngithub\nhttps://github.com/example/alpha/pull/42\ngithub.com\nexample/alpha\n42\n%064d\n%064d\n1:2\n1:3\n%064d\n1:4\nmerged\n' \
     0 0 0 > "$home/state/review.pr-poll-retirement"
   chmod 600 "$home/state/review.pr-poll-retirement"
-  # This fork's ready report is a registered `done: PR <url> checks green`:
-  # registration (bin/fm-pr-check.sh) records the newer PR and its forge head.
-  printf 'pr=https://github.com/example/alpha/pull/43\npr_head=%s\n' "$head" >> "$home/state/review.meta"
-  printf 'done: PR https://github.com/example/alpha/pull/43 checks green\n' > "$home/state/review.status"
+  printf 'done: PR https://github.com/example/alpha/pull/43\n' > "$home/state/review.status"
   out=$(PATH="$fakebin:$PATH" FM_HOME="$home" "$SNAPSHOT" --secondmate-home-summary)
   printf '%s' "$out" | jq -e '
     .invalidity == {kind:"terminal_in_flight",ids:["local-ship"]}
