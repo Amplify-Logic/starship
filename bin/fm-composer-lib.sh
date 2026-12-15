@@ -1034,8 +1034,12 @@ _fm_composer_pi_separator_row() {  # <trimmed-row>
 # _fm_composer_titled_rule_row: 0 when a trimmed row is a composer rule with a
 # session title burned into it (Claude Code draws a named session's title into
 # its composer's TOP rule: `──────── <name> ─`, issues #5601 and #5558), proven
-# by collapsing to exactly the column width of <plain-rule-spaces>, the partner
-# closing rule already mapped to spaces.
+# by collapsing to the column width of <plain-rule-spaces>, the partner closing
+# rule already mapped to spaces, or to at most FM_COMPOSER_TITLED_RULE_OVERHANG
+# columns wider. Claude 2.1.345 on Herdr was seen holding an 86-column titled
+# top rule over an 80-column closing rule on an idle composer, so an exact
+# match deferred every send; a closing rule wider than the titled rule, or
+# shorter by more than the overhang, still refuses.
 #
 # This is deliberately NOT a relaxation of _fm_composer_pi_separator_row, and
 # the two must not be merged: that predicate also feeds the pi identity
@@ -1048,6 +1052,7 @@ _fm_composer_pi_separator_row() {  # <trimmed-row>
 # (issue #1988). Title text is ASCII-printable only, the same boundary
 # _fm_composer_titled_bottom_ok holds; any other glyph leaves residue, and the
 # verdict stays `unknown`, the safe direction.
+FM_COMPOSER_TITLED_RULE_OVERHANG=8
 _fm_composer_titled_rule_row() {  # <trimmed-row> <plain-rule-spaces>
   local row=$1 expected=$2 spaces
   case "$row" in
@@ -1059,7 +1064,13 @@ _fm_composer_titled_rule_row() {  # <trimmed-row> <plain-rule-spaces>
   case "$spaces" in
     *[![:space:]]*) return 1 ;;
   esac
-  [ "$spaces" = "$expected" ]
+  [ "$spaces" = "$expected" ] && return 0
+  case "$spaces" in
+    "$expected"?*) ;;
+    *) return 1 ;;
+  esac
+  local extra=${spaces#"$expected"}
+  [ "${#extra}" -le "$FM_COMPOSER_TITLED_RULE_OVERHANG" ]
 }
 
 # Row-scan results are returned through FM_COMPOSER_SCAN_* globals (bash 3.2
