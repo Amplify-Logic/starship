@@ -2408,12 +2408,12 @@ out.push('desk keys: ' + V.DESK_KEYS.map(k => k[0] + ' ' + k[1]).join(', '));
 out.push('walkthrough: ' + [-1, 0, 1, 2, 9].map(i => { const t = V.tourStep(i);
   return t.n + '/' + t.of + ' ' + t.title + ' ' + t.code + (t.first ? ' first' : '') + (t.last ? ' last' : ''); }).join(' | ')
   + ' / ' + V.tourStep(0).tryIt);
-const macSafari = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
-const macChrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const macSafari = 'Mozilla/5.0 (Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
+const macChrome = 'Mozilla/5.0 (Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const winChrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-const linuxFirefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0';
+const linuxChrome = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 out.push('walkthrough opens itself: ' + [V.tourOpensItself('new', macSafari, false), V.tourOpensItself('new', macChrome, false),
-  V.tourOpensItself('new', winChrome, false), V.tourOpensItself('new', linuxFirefox, false),
+  V.tourOpensItself('new', winChrome, false), V.tourOpensItself('new', linuxChrome, false),
   V.tourOpensItself('seen', macSafari, false), V.tourOpensItself('new', macSafari, true)].join(' '));
 const card = { project_name: 'Garden Journal', waited: 'waiting 3 h' };
 const mates = { project_name: 'Garden Journal', waited: 'ready 53 min', mate: 'near' };

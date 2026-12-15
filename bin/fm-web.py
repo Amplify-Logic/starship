@@ -4367,7 +4367,7 @@ VIEW_JS = r"""
   /* Whether the walkthrough opens by itself: only for a home that has not seen
      it, in a Mac browser (the keys work only there) worked by a keyboard. */
   function tourOpensItself(tour, ua, touch) {
-    return tour === 'new' && !touch && /Macintosh/.test(ua || '');
+    return tour === 'new' && !touch && /\bMac/.test(ua || '');
   }
 
   /* The one line of keys at the bottom, for what is open now. */
