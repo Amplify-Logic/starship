@@ -120,7 +120,11 @@ drawn with it and POST /api/factories {"hidden": true|false} keeps it in
 state/web/factories (factories_hidden, factories_change). So does the desk
 floater's "Quiet while I'm on Starship" switch: GET /api/floater reads and POST
 /api/floater {"quiet": true|false} changes it, kept in the floater's own
-state/desk-voice/bubble-on-starship (starship_quiet, floater_change). The Fresh session
+state/desk-voice/bubble-on-starship (starship_quiet, floater_change). The
+first-time walkthrough of the desk floater's keys is the home's too: the page
+is drawn with whether it was seen, it opens once until Skip or Done, and POST
+/api/tour {"seen": true} keeps that in state/web/keys-tour (tour_seen,
+tour_change); "Show me" in the keys list replays it. The Fresh session
 button in Settings asks first, then POST /api/fresh {"step": "check"|"ask"} hands the
 press to `bin/fm-primary-handoff.sh fresh <step> --from web`, which owns every
 refusal and the ask itself (fresh_change); the page only shows its words.
@@ -432,6 +436,35 @@ def floater_change(home: Path, body: bytes) -> Tuple[int, Dict[str, Any]]:
     return 200, {"ok": True, "quiet": quiet,
                  "said": "The floater stays quiet while Starship is in front." if quiet
                  else "The floater shows replies on Starship too."}
+
+
+# --- the desk keys walkthrough, seen once per home ---------------------------
+
+
+def tour_path(home: Path) -> Path:
+    return web_dir(home) / "keys-tour"
+
+
+def tour_seen(home: Path) -> bool:
+    """Whether this home has skipped or finished the first-time walkthrough of
+    the desk floater's keys: state/web/keys-tour exists."""
+    return tour_path(home).exists()
+
+
+def tour_change(home: Path, body: bytes) -> Tuple[int, Dict[str, Any]]:
+    """{"seen": true} from the walkthrough's Skip or Done."""
+    try:
+        ask = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return 400, {"ok": False, "said": "The request was not JSON."}
+    if not isinstance(ask, dict) or ask != {"seen": True}:
+        return 400, {"ok": False, "said": "Send that the walkthrough was seen."}
+    try:
+        ensure_web_dir(home)
+        tour_path(home).touch()
+    except OSError as exc:
+        return 500, {"ok": False, "said": f"Not kept: {exc.strerror or exc}."}
+    return 200, {"ok": True, "seen": tour_seen(home)}
 
 
 def derive(token: str, purpose: str) -> str:
@@ -3026,7 +3059,7 @@ class WebHandler(BaseHTTPRequestHandler):
         if parsed.path == "/":
             self._nonce = secrets.token_urlsafe(16)
             self._send(200, page_html(self._nonce, STATE.csrf, weekly_path(STATE.home).is_file(),
-                                      factories_hidden(STATE.home)).encode("utf-8"),
+                                      factories_hidden(STATE.home), tour_seen(STATE.home)).encode("utf-8"),
                        "text/html; charset=utf-8")
         elif parsed.path == "/weekly":
             page = weekly_page(STATE.home)
@@ -3164,7 +3197,7 @@ class WebHandler(BaseHTTPRequestHandler):
             return
         path = urlparse(self.path).path
         if path not in ("/api/send", "/api/act", "/api/voice", "/api/front", "/api/factories", "/api/floater", "/api/fresh",
-                        "/api/stop"):
+                        "/api/stop", "/api/tour"):
             self._text(404, "not found", close=True)
             return
         limit = {"/api/send": SEND_BODY_MAX, "/api/front": FRONT_BODY_MAX}.get(path, ACT_BODY_MAX)
@@ -3183,6 +3216,11 @@ class WebHandler(BaseHTTPRequestHandler):
         if path == "/api/floater":
             with STATE.act_lock:
                 status, answer = floater_change(STATE.home, body)
+            self._json(status, answer)
+            return
+        if path == "/api/tour":
+            with STATE.act_lock:
+                status, answer = tour_change(STATE.home, body)
             self._json(status, answer)
             return
         if path == "/api/factories":
@@ -3716,12 +3754,22 @@ details.news.settled .more b{font-weight:600}
 .keystrip.confirming{color:var(--here);font-weight:600}
 .keystrip .desk{gap:1rem;margin-left:auto;padding-left:1rem;border-left:1px solid var(--edge)}
 
-.settings,.sheet{position:fixed;z-index:30;background:var(--surface);border:1px solid var(--edge);border-radius:.875rem;box-shadow:var(--shadow),0 12px 36px rgba(0,0,0,.14);overflow-y:auto}
+.settings,.sheet,.tour{position:fixed;z-index:30;background:var(--surface);border:1px solid var(--edge);border-radius:.875rem;box-shadow:var(--shadow),0 12px 36px rgba(0,0,0,.14);overflow-y:auto}
 .settings{top:3rem;right:.75rem;width:21rem;max-width:calc(100vw - 1.5rem);max-height:calc(100dvh - 3.75rem);padding:.875rem 1rem 1rem}
 .sheet{top:50%;left:50%;transform:translate(-50%,-50%);width:30rem;max-width:calc(100vw - 2rem);max-height:calc(100dvh - 2rem);padding:1rem 1.125rem 1.125rem}
 .settings h2,.sheet h2{font-size:1rem;font-weight:600;display:flex;align-items:center}
 .settings h2 button,.sheet h2 button{margin-left:auto}
-.sheet h3{font-size:.9rem;font-weight:600;margin:1rem 0 .25rem}
+.sheet h3{font-size:.9rem;font-weight:600;margin:1rem 0 .25rem;display:flex;align-items:center}
+.sheet h3 button{margin-left:auto}
+/* The first-time walkthrough of the desk keys: a small card above the line of keys. */
+.tour{right:1rem;bottom:2.5rem;width:21rem;max-width:calc(100vw - 2rem);padding:.875rem 1rem 1rem}
+.tour .step{font-size:.75rem;color:var(--ink-2)}
+.tour h2{font-size:1rem;font-weight:600;margin:.625rem 0 .25rem;display:flex;align-items:center;gap:.5rem}
+.tour p{font-size:.9rem;margin-top:.375rem}
+.tour .try{font-weight:600}
+.tour .got{color:var(--here);font-weight:600}
+.tour .row{display:flex;gap:.5rem;justify-content:flex-end;margin-top:.875rem}
+.tour .row .skip{margin-right:auto}
 .sheet table{width:100%;border-collapse:collapse;margin-top:.625rem;font-size:.9rem}
 .sheet td{padding:.3rem .25rem;border-top:1px solid var(--line);vertical-align:baseline}
 .sheet td:first-child{white-space:nowrap;width:1%;padding-right:.875rem}
@@ -4298,11 +4346,22 @@ VIEW_JS = r"""
      in the all-keys list. The one owner of their wording on this page. */
   var DESK_KEYS = [
     ['right ⌥ held', 'talk to Firstmate',
-     'Hold to talk to Firstmate; letting go sends it to the Firstmate chat'],
+     'Hold to talk to Firstmate; letting go sends it to the Firstmate chat',
+     'Alt', 'Try it: hold right ⌥, say "hello", then let go.'],
     ['right ⌘', 'dictate',
-     'Tap to start dictation, tap again to finish: it types the text, or sends it in the Firstmate chat'],
+     'Tap to start dictation, tap again to finish: it types the text, or sends it in the Firstmate chat',
+     'Meta', 'Try it: tap right ⌘, say a short sentence, then tap it again.'],
     ['right ⇧', 'screenshot',
-     'Tap while you are not typing to take a screenshot of the display under the pointer']];
+     'Tap while you are not typing to take a screenshot of the display under the pointer',
+     'Shift', 'Try it: point at anything on the screen and tap right ⇧.']];
+
+  /* Step <i> of the first-time walkthrough, one step per desk key: what it
+     says and which key (pressed on the right of the keyboard) shows it was tried. */
+  function tourStep(i) {
+    var n = Math.max(0, Math.min(DESK_KEYS.length - 1, i | 0)), k = DESK_KEYS[n];
+    return { n: n + 1, of: DESK_KEYS.length, key: k[0], title: k[1].charAt(0).toUpperCase() + k[1].slice(1),
+             how: k[2], code: k[3], tryIt: k[4], first: n === 0, last: n === DESK_KEYS.length - 1 };
+  }
 
   /* The one line of keys at the bottom, for what is open now. */
   function keyStrip(ctx) {
@@ -4475,7 +4534,7 @@ VIEW_JS = r"""
   var api = { pasteFolds: pasteFolds, pasteLabel: pasteLabel, expandPastes: expandPastes, dropPaste: dropPaste,
               stepWords: stepWords, foldChat: foldChat, quietLabel: quietLabel, msgTime: msgTime, nowWords: nowWords, promptWords: promptWords, took: took, linkLabel: linkLabel,
               waitingWords: waitingWords, WAIT_LONG_MS: WAIT_LONG_MS,
-              linkParts: linkParts, plainText: plainText, KEYS: KEYS, DESK_KEYS: DESK_KEYS, keyStrip: keyStrip,
+              linkParts: linkParts, plainText: plainText, KEYS: KEYS, DESK_KEYS: DESK_KEYS, tourStep: tourStep, keyStrip: keyStrip,
               keyAction: keyAction, noteFor: noteFor, withLook: withLook, callMeta: callMeta, tabScroll: tabScroll, atEnd: atEnd, follows: follows, keepPlace: keepPlace };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FMView = api;
@@ -5478,6 +5537,7 @@ document.addEventListener('keydown',e=>{
   if(t.id==='talkText'&&e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();
     const go=document.querySelector('[data-act="talksend"]');if(go)go.click();return;}
   if(e.key==='Escape'){
+    if(!$('tour').hidden){endTour();return;}
     if(!$('keysSheet').hidden){openKeys(false);$('keysBtn').focus();return;}
     if(!$('freshAsk').hidden){perform({act:'freshno'});return;}
     if(!$('settings').hidden){closeSettings();return;}
@@ -5622,6 +5682,28 @@ $('keysClose').addEventListener('click',()=>{openKeys(false);$('keysBtn').focus(
   add(tr,a,el('td','',k[2]));desk.appendChild(tr);});}
 drawSettings();
 
+/* ---- the first-time walkthrough of the desk keys: once per home (state/web/keys-tour) ---- */
+let tourAt=0,tourTried=false;
+function drawTour(){const s=V.tourStep(tourAt);
+  $('tourStep').textContent='Step '+s.n+' of '+s.of;
+  $('tourTitle').replaceChildren(el('kbd','',s.key),document.createTextNode(s.title));
+  $('tourHow').textContent=s.how;$('tourTry').textContent=s.tryIt;
+  $('tourGot').textContent=tourTried?'Got it.':'';
+  $('tourFirst').hidden=!s.first;$('tourLast').hidden=!s.last;
+  $('tourBack').hidden=s.first;$('tourNext').textContent=s.last?'Done':'Next';}
+function openTour(){tourAt=0;tourTried=false;openKeys(false);$('tour').hidden=false;drawTour();$('tourNext').focus();}
+function endTour(){$('tour').hidden=true;
+  fetch('/api/tour',{method:'POST',credentials:'same-origin',
+    headers:{'Content-Type':'application/json','X-FM-CSRF':CSRF},body:JSON.stringify({seen:true})}).catch(()=>{});}
+$('tourSkip').addEventListener('click',endTour);
+$('tourBack').addEventListener('click',()=>{tourAt--;tourTried=false;drawTour();});
+$('tourNext').addEventListener('click',()=>{if(V.tourStep(tourAt).last){endTour();return;}tourAt++;tourTried=false;drawTour();});
+$('tourReplay').addEventListener('click',openTour);
+/* Pressing the step's key, the right-hand one (location 2), while this page has the keyboard shows it was tried. */
+document.addEventListener('keydown',e=>{if(!$('tour').hidden&&e.key===V.tourStep(tourAt).code&&e.location===2&&!tourTried){tourTried=true;drawTour();}});
+{let touch=false;try{touch=window.matchMedia('(hover:none) and (pointer:coarse)').matches;}catch(e){}
+  if(document.body.dataset.tour==='new'&&!touch)openTour();}
+
 /* ---- the divider: drag, double-click to reset, arrow keys when focused ---- */
 function divider(node,main,name){
   function label(){node.setAttribute('aria-orientation','vertical');
@@ -5720,12 +5802,13 @@ def weekly_page(home: Path) -> Optional[str]:
         return None
 
 
-def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = False) -> str:
+def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = False,
+              tour_done: bool = True) -> str:
     weekly_link = ('<a class="qbtn" href="/weekly" target="_blank" rel="noopener" '
                    'title="What changed this week">This week</a>\n') if weekly else ""
     return head_html(nonce, "Starship") + f"""<script nonce="{nonce}" src="/view.js"></script><script nonce="{nonce}" src="/front.js"></script>
 </head>
-<body data-csrf="{html.escape(csrf, quote=True)}" data-build="{html.escape(BUILD, quote=True)}" data-front-beat="{FRONT_BEAT_SECONDS}">{ship_symbol()}
+<body data-csrf="{html.escape(csrf, quote=True)}" data-build="{html.escape(BUILD, quote=True)}" data-front-beat="{FRONT_BEAT_SECONDS}" data-tour="{'seen' if tour_done else 'new'}">{ship_symbol()}
 <div class="app">
 <header class="top" id="top">
 <div class="brand"><span>Starship</span></div>
@@ -5837,9 +5920,21 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 <h2>Keyboard keys<button class="btn small plain" id="keysClose" type="button" aria-label="Close the keys"></button></h2>
 <p class="hint">They work whenever you are not typing in a box, and send what the buttons send.</p>
 <table><tbody id="keysList"></tbody></table>
-<h3>Voice and screenshots (desk floater)</h3>
+<h3>Voice and screenshots (desk floater)<button class="btn small" id="tourReplay" type="button">Show me</button></h3>
 <p class="hint">On a Mac with the desk floater running, these right-hand keys work in any app. More in docs/desk-floater.md, "Hotkeys".</p>
 <table><tbody id="deskKeysList"></tbody></table>
+</section>
+<section class="tour" id="tour" role="dialog" aria-labelledby="tourTitle" hidden>
+<div class="step" id="tourStep"></div>
+<p class="hint" id="tourFirst">Three keys put your voice to work in any app on this Mac, through the desk floater. Its first launch asks for Accessibility and Screen Recording.</p>
+<h2 id="tourTitle"></h2>
+<p id="tourHow"></p>
+<p class="try" id="tourTry"></p>
+<p class="got" id="tourGot" role="status"></p>
+<p class="hint" id="tourLast">That is all, now go for it. To see this again, press Show me in the keys list (?).</p>
+<div class="row"><button class="btn small plain skip" id="tourSkip" type="button">Skip</button>
+<button class="btn small" id="tourBack" type="button">Back</button>
+<button class="btn small primary" id="tourNext" type="button">Next</button></div>
 </section>
 <script nonce="{nonce}">{PAGE_JS}</script>
 </body></html>
