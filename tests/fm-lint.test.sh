@@ -266,12 +266,14 @@ test_partitions_spread_the_largest_source_graphs() {
   # These four roots pull in the largest ShellCheck source graphs (the most
   # followed source directives). Weighing a root only by its own size put
   # several minute-long graphs on one hosted shard, and that shard then ran
-  # past the job limit. Each of the four must land in its own partition.
+  # past the job limit. Each of the four must land in its own partition. When a
+  # root grows past one of these, as the upstream progress-sweep test did, the
+  # list follows the measured graphs.
   tmp=$(fm_test_tmproot fm-lint-spread)
   for part in 1 2 3 4; do
     CI=true "$LINT" --partition "${part}of4" --list-files > "$tmp/$part"
   done
-  for root in bin/fm-spawn.sh tests/fm-watch-open-decisions.test.sh bin/fm-teardown.sh bin/fm-watch.sh; do
+  for root in bin/fm-spawn.sh tests/fm-progress-sweep.test.sh tests/fm-watch-open-decisions.test.sh bin/fm-teardown.sh; do
     shard=
     for part in 1 2 3 4; do
       if grep -qx "$root" "$tmp/$part"; then

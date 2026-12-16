@@ -674,6 +674,37 @@ ROWS
   pass "every no-mistakes DoD names the handoff line, never the finish, and only that line reads as a handoff"
 }
 
+# A no-mistakes `done: complete` stays the pipeline handoff until its recorded
+# PR has merge evidence: the merge poll's notification marker or its merged
+# retirement receipt (bin/fm-pr-lib.sh formats). With no PR recorded, with a PR
+# recorded but not merged, or with another PR's merge marker, it is still the
+# handoff; a wrong rule that ended every handoff once pr= exists fails here.
+test_nm_handoff_ends_only_at_recorded_pr_merge_evidence() {
+  local state="$TMP_ROOT/handoff-merge-state" meta line='done [at=1]: complete'
+  mkdir -p "$state"
+  chmod 700 "$state"
+  meta="$state/land.meta"
+  printf 'kind=ship\nmode=no-mistakes\n' > "$meta"
+  fm_dod_nm_handoff_done ship no-mistakes "$line" "$state" land "$meta" >/dev/null \
+    || fail "a bare done with no recorded PR stopped reading as the handoff"
+  printf 'pr=https://github.com/o/r/pull/7\n' >> "$meta"
+  fm_dod_nm_handoff_done ship no-mistakes "$line" "$state" land "$meta" >/dev/null \
+    || fail "a recorded PR with no merge evidence ended the handoff"
+  printf 'fm-pr-poll-merge-notified-v1\ngithub\ngithub.com\no/r\n8\n' > "$state/land.pr-poll-merge-notified"
+  chmod 600 "$state/land.pr-poll-merge-notified"
+  fm_dod_nm_handoff_done ship no-mistakes "$line" "$state" land "$meta" >/dev/null \
+    || fail "another PR's merge notification ended the handoff"
+  printf 'fm-pr-poll-merge-notified-v1\ngithub\ngithub.com\no/r\n7\n' > "$state/land.pr-poll-merge-notified"
+  ! fm_dod_nm_handoff_done ship no-mistakes "$line" "$state" land "$meta" >/dev/null \
+    || fail "the recorded PR's merge notification did not end the handoff"
+  rm -f "$state/land.pr-poll-merge-notified"
+  printf 'fm-pr-poll-retirement-v1\nland\ngithub\nhttps://github.com/o/r/pull/7\ngithub.com\no/r\n7\n%064d\n%064d\n1:2\n1:3\n%064d\n1:4\nmerged\n' \
+    0 0 0 > "$state/land.pr-poll-retirement"
+  ! fm_dod_nm_handoff_done ship no-mistakes "$line" "$state" land "$meta" >/dev/null \
+    || fail "the recorded PR's merged retirement receipt did not end the handoff"
+  pass "a no-mistakes done stays the handoff until its recorded PR has merge evidence"
+}
+
 # A home that changes nothing gets pipeline PRs with no generated Intent section:
 # every no-mistakes DoD whose pipeline opens the PR tells the worker to pass
 # --no-publish-intent, while the full --intent still goes to the pipeline. The
@@ -723,7 +754,8 @@ ROWS
 }
 
 # A scout spawned on a named base keeps that base through promotion: the ship
-# instructions start from it and the PR targets it; local-only cannot carry it.
+# instructions start from it, a PR targets it, and a local-only landing
+# fast-forwards it.
 test_promotion_keeps_the_recorded_base_branch() {
   local home id meta out status mode
   home="$TMP_ROOT/promote-base-home"
@@ -756,12 +788,20 @@ EOF
         "promotion did not target the PR at the recorded base"
       assert_grep 'base_branch=feature/hub' "$meta" "promotion dropped the recorded base"
     else
-      [ "$status" -ne 0 ] || fail "promoting a based scout to local-only should be refused"
-      assert_contains "$out" "mode=local-only" "the local-only promotion refusal did not explain itself"
-      assert_grep 'kind=scout' "$meta" "a refused promotion changed the task record"
+      expect_code 0 "$status" "promoting a based scout to local-only should succeed"$'\n'"$out"
+      # shellcheck disable=SC2016
+      assert_grep 'Return to a clean copy of the base branch `feature/hub`' "$home/data/$id/ship-instructions.md" \
+        "local-only promotion did not start the ship from the recorded base"
+      # shellcheck disable=SC2016
+      assert_grep 'firstmate fast-forwards the local base branch `feature/hub` to it' "$home/data/$id/ship-instructions.md" \
+        "local-only promotion did not land the ship on the recorded base"
+      # shellcheck disable=SC2016
+      ! grep -q 'local `main`' "$home/data/$id/ship-instructions.md" \
+        || fail "local-only promotion with a base still names local main as the landing branch"
+      assert_grep 'base_branch=feature/hub' "$meta" "local-only promotion dropped the recorded base"
     fi
   done
-  pass "promotion keeps a scout's recorded base branch and refuses local-only for it"
+  pass "promotion keeps a scout's recorded base branch for a PR target and a local-only landing alike"
 }
 
 test_scout_done_is_not_gated
@@ -792,6 +832,7 @@ test_non_done_lines_are_not_gated
 test_fenced_and_indented_captain_lines_are_not_intent
 test_pr_based_dod_draft_check_uses_gh_axi
 test_no_mistakes_dod_names_the_handoff_never_the_finish
+test_nm_handoff_ends_only_at_recorded_pr_merge_evidence
 test_pipeline_pr_text_publishes_no_intent_by_default
 test_promotion_keeps_the_recorded_base_branch
 

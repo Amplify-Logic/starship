@@ -25,7 +25,7 @@
 #   fm-inbox.sh note [--request-id <id>] [--json] [--] <text>...
 #   fm-inbox.sh note [--request-id <id>] [--json] -   (body from stdin)
 #   fm-inbox.sh announce [--json] <id>
-#   fm-inbox.sh reply [--json] <id> <text>... | reply [--json] <id> -
+#   fm-inbox.sh reply [--json] [--] <id> <text>... | reply [--json] <id> -
 #   fm-inbox.sh progress <id> <text>... | progress <id> -
 #   fm-inbox.sh receipts [--after <cursor>] [--all-pending] [--all-handled] [--all-replies]
 #   fm-inbox.sh ready
@@ -70,7 +70,9 @@
 # one reply: any number of lines, in order, refused once the reply exists.
 # Receipts list them per note as progress[] ({at, body}).
 # `reply` reads no option after the note id, so a reply whose first word is
-# `--text` or `--file` is refused rather than recorded as the words.
+# `--text`, `--file` or any other `--<word>` is refused rather than recorded as
+# the words; a word that opens with three dashes, a markdown rule, is recorded,
+# and `--` before the id or the words takes everything after it literally.
 # A newly created and announced note also rings the primary (ring_primary
 # below): a short labelled line typed into its chat pane so a busy primary sees
 # the note within seconds. The queued wake is still the delivery; the watcher
@@ -643,26 +645,50 @@ next_reply_seq() {
 }
 
 cmd_reply() {
-  local json=0 id body path staging seq
-  if [ "${1:-}" = "--json" ]; then
-    json=1
-    shift
-  fi
+  local json=0 id="" body path staging seq from_stdin=0 literal=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      -h|--help) die "usage: fm-inbox.sh reply [--json] [--] <id> <text>... (or: reply [--json] <id> -)" ;;
+      --) literal=1; shift; break ;;
+      --*) die "unknown option for reply: $1" ;;
+      *) break ;;
+    esac
+  done
   id=${1:-}
-  [ -n "$id" ] || die "usage: fm-inbox.sh reply [--json] <id> <text>... (or: reply [--json] <id> -)"
+  [ -n "$id" ] || die "usage: fm-inbox.sh reply [--json] [--] <id> <text>... (or: reply [--json] <id> -)"
+  if [ "$literal" -eq 0 ]; then
+    case "$id" in
+      -h|--help) die "usage: fm-inbox.sh reply [--json] [--] <id> <text>... (or: reply [--json] <id> -)" ;;
+      --*) die "unknown option for reply: $id" ;;
+    esac
+  fi
   shift
+  if [ "$#" -eq 0 ]; then
+    die "usage: fm-inbox.sh reply [--json] [--] <id> <text>... (or: reply [--json] <id> -)"
+  fi
+  if [ "$literal" -eq 0 ]; then
+    case "$1" in
+      -h|--help) die "usage: fm-inbox.sh reply [--json] [--] <id> <text>... (or: reply [--json] <id> -)" ;;
+      -)
+        [ "$#" -eq 1 ] || die "usage: fm-inbox.sh reply [--json] <id> -"
+        from_stdin=1
+        ;;
+      --)
+        shift
+        [ "$#" -gt 0 ] || die "usage: fm-inbox.sh reply [--json] [--] <id> <text>... (or: reply [--json] <id> -)"
+        ;;
+      --text | --file) die "fm-inbox.sh reply reads no option after the note id, so $1 would be recorded as the words" ;;
+      # A word that opens with a third dash is a markdown rule, not an option.
+      --[!-]*) die "unknown option for reply: $1" ;;
+    esac
+  fi
   valid_note_id "$id" || die "invalid note id"
   path=$(note_path "$id") || die "no such note: $id"
-  if [ "$#" -eq 0 ]; then
-    die "usage: fm-inbox.sh reply [--json] <id> <text>... (or: reply [--json] <id> -)"
-  elif [ "$1" = "-" ]; then
-    [ "$#" -eq 1 ] || die "usage: fm-inbox.sh reply [--json] <id> -"
+  if [ "$from_stdin" -eq 1 ]; then
     body=$(cat; printf .)
     body=${body%.}
   else
-    case "$1" in
-      --text | --file) die "fm-inbox.sh reply reads no option after the note id, so $1 would be recorded as the words" ;;
-    esac
     body="$*"
   fi
   [ -n "${body//[[:space:]]/}" ] || die "refusing to record an empty reply"

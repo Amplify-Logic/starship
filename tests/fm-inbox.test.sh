@@ -631,3 +631,88 @@ bad_code=0
 run_inbox "$home" forget ../escape >/dev/null 2>&1 || bad_code=$?
 expect_code 1 "$bad_code" "a request id that is not one is refused"
 pass "forget removes a note by request id, with its progress and reply"
+
+# --- reply and note option parsing & help handling -------------------------
+
+home=$(make_home reply-help)
+note_out=$(run_inbox "$home" note "note for reply help") || fail "seed note failed"
+nid=${note_out#queued }
+nid=${nid%%$'\n'*}
+
+# reply -h / --help prints usage and records nothing
+help_reply_code=0
+help_reply=$(run_inbox "$home" reply --help 2>&1) || help_reply_code=$?
+expect_code 1 "$help_reply_code" "reply --help exits 1 with usage"
+assert_contains "$help_reply" "usage: fm-inbox.sh reply" "reply --help outputs usage"
+
+help_reply_id_code=0
+help_reply_id=$(run_inbox "$home" reply "$nid" --help 2>&1) || help_reply_id_code=$?
+expect_code 1 "$help_reply_id_code" "reply <id> --help exits 1 with usage"
+assert_contains "$help_reply_id" "usage: fm-inbox.sh reply" "reply <id> --help outputs usage"
+
+# verify no reply was recorded by the help call
+assert_absent "$home/state/inbox/.replies/$nid" "reply --help must never record a reply"
+
+# reply <id> --unknown is refused as an unknown option
+unknown_reply_code=0
+unknown_reply=$(run_inbox "$home" reply "$nid" --verbose "some text" 2>&1) || unknown_reply_code=$?
+expect_code 1 "$unknown_reply_code" "reply <id> --unknown is refused"
+assert_contains "$unknown_reply" "unknown option for reply" "refusal names unknown option"
+assert_absent "$home/state/inbox/.replies/$nid" "unknown option refusal must never record a reply"
+
+# reply <id> -- --help is accepted as raw body text via -- delimiter
+run_inbox "$home" reply "$nid" -- "--help is the recorded answer" >/dev/null || fail "reply with -- delimiter failed"
+assert_present "$home/state/inbox/.replies/$nid" "reply with -- is recorded"
+reply_body=$(run_inbox "$home" receipts --all-replies | python3 -c 'import json,sys
+print(json.load(sys.stdin)["replies"][0]["body"])')
+assert_equals "--help is the recorded answer" "$reply_body" "reply body with leading dashes is preserved"
+
+for leading_body in --help '--- Answer' -- -; do
+  note_leading=$(run_inbox "$home" note "note for leading delimiter") || fail "seed note failed"
+  nid_leading=${note_leading#queued }
+  nid_leading=${nid_leading%%$'\n'*}
+  run_inbox "$home" reply -- "$nid_leading" "$leading_body" </dev/null >/dev/null \
+    || fail "reply with leading -- failed for $leading_body"
+  recorded_body=$(run_inbox "$home" receipts --all-replies | python3 -c 'import json,sys
+print(next(r["body"] for r in json.load(sys.stdin)["replies"] if r["id"] == sys.argv[1]))' "$nid_leading")
+  assert_equals "$leading_body" "$recorded_body" "leading -- preserves literal reply text"
+done
+
+for dashdash_at in after-id before-id; do
+  for body_option in --text --file; do
+    note_dd=$(run_inbox "$home" note "note for $dashdash_at $body_option") || fail "seed note failed"
+    nid_dd=${note_dd#queued }
+    nid_dd=${nid_dd%%$'\n'*}
+    if [ "$dashdash_at" = after-id ]; then
+      run_inbox "$home" reply "$nid_dd" -- "$body_option" was a slip </dev/null >/dev/null \
+        || fail "reply <id> -- $body_option words was refused"
+    else
+      run_inbox "$home" reply -- "$nid_dd" "$body_option" was a slip </dev/null >/dev/null \
+        || fail "reply -- <id> $body_option words was refused"
+    fi
+    recorded_dd=$(run_inbox "$home" receipts --all-replies | python3 -c 'import json,sys
+print(next(r["body"] for r in json.load(sys.stdin)["replies"] if r["id"] == sys.argv[1]))' "$nid_dd")
+    assert_equals "$body_option was a slip" "$recorded_dd" "-- $dashdash_at records a leading $body_option word literally"
+  done
+done
+
+note_bp=$(run_inbox "$home" note "note for body path refusal") || fail "seed note failed"
+nid_bp=${note_bp#queued }
+nid_bp=${nid_bp%%$'\n'*}
+for body_option in --text --file; do
+  bp_code=0
+  run_inbox "$home" reply "$nid_bp" "$body_option" was a slip >/dev/null 2>&1 || bp_code=$?
+  expect_code 1 "$bp_code" "reply <id> $body_option without -- is refused"
+done
+assert_absent "$home/state/inbox/.replies/$nid_bp" "a refused $body_option reply records nothing"
+
+# stdin reply with leading dashes via -
+note_stdin=$(run_inbox "$home" note "note for stdin reply") || fail "second seed note failed"
+nid_stdin=${note_stdin#queued }
+nid_stdin=${nid_stdin%%$'\n'*}
+printf '%s\n' "--help from stdin" | run_inbox "$home" reply "$nid_stdin" - >/dev/null || fail "reply from stdin failed"
+reply_stdin_body=$(run_inbox "$home" receipts --all-replies | python3 -c 'import json,sys
+print([r for r in json.load(sys.stdin)["replies"] if r["id"] == "'"$nid_stdin"'"][0]["body"])')
+assert_equals "--help from stdin" "$reply_stdin_body" "stdin reply with leading dashes is preserved"
+
+pass "reply option parsing refuses unknown flags and handles --help without recording"

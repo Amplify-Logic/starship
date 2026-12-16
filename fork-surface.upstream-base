@@ -1,4 +1,4 @@
-# upstream_base = 40225729e2a70e8bd9bded6692862ada985e2047
+# upstream_base = 94a0ec7a9986f1f5118e867d7dd87a86d0bedd21
 .agents/hooks.json
 .agents/skills/afk/SKILL.md
 .agents/skills/agent-skill-trigger-index/SKILL.md
@@ -22,6 +22,7 @@
 .agents/skills/harness-adapters/references/common/dispatch.md
 .agents/skills/harness-adapters/references/common/model-and-effort.md
 .agents/skills/harness-adapters/references/common/primary-hooks.md
+.agents/skills/harness-adapters/references/harness/abacusai.md
 .agents/skills/harness-adapters/references/harness/agy.md
 .agents/skills/harness-adapters/references/harness/claude.md
 .agents/skills/harness-adapters/references/harness/codex.md
@@ -140,12 +141,15 @@ bin/backends/t3code.sh
 bin/backends/tern.sh
 bin/backends/tmux.sh
 bin/backends/zellij.sh
+bin/fm-abacusai-exec.sh
+bin/fm-abacusai-lib.sh
 bin/fm-account-quota-lib.sh
 bin/fm-afk-contract.sh
 bin/fm-afk-launch.sh
 bin/fm-afk-return.sh
 bin/fm-afk-start.sh
 bin/fm-agent-process-lib.sh
+bin/fm-agy-process-lib.sh
 bin/fm-agy-rewake.sh
 bin/fm-agy-trust.sh
 bin/fm-approval-failover.sh
@@ -296,6 +300,7 @@ bin/fm-procevent-remote-reply.sh
 bin/fm-procevent-when.sh
 bin/fm-procevent.sh
 bin/fm-procinfo.py
+bin/fm-progress-sweep.sh
 bin/fm-project-capacity-lib.sh
 bin/fm-project-mode.sh
 bin/fm-project-origin-lib.sh
@@ -468,6 +473,7 @@ docs/tmux-backend.md
 docs/trace-context.md
 docs/turnend-guard.md
 docs/usage-warner.md
+docs/verification/abacusai.md
 docs/verification/agy.md
 docs/verification/commandcode.md
 docs/verification/cortex.md
@@ -531,6 +537,8 @@ tests/fixtures/opencode-1.18.31-cwd/opencode-1.18.31-idle-wide-abs-cwd.ansi
 tests/fixtures/rex-grok-1.0.77/grok-1.0.77-fast-idle-after-interrupt.vt
 tests/fixtures/rex-grok-1.0.77/grok-1.0.77-fast-typed.vt
 tests/fixtures/rex-opencode-1.19.3/opencode-1.19.3-idle-format.vt
+tests/fm-abacusai-harness.test.sh
+tests/fm-abacusai-signals-live-e2e.test.sh
 tests/fm-afk-contract.test.sh
 tests/fm-afk-inject-e2e.test.sh
 tests/fm-afk-inject-herdr-e2e.test.sh
@@ -624,6 +632,7 @@ tests/fm-composer-codex-idle-live-e2e.test.sh
 tests/fm-composer-ghost.test.sh
 tests/fm-composer-lib.test.sh
 tests/fm-composer-matrix-live-e2e.test.sh
+tests/fm-contributions-reraise.test.sh
 tests/fm-contributions.test.sh
 tests/fm-control-herdr-smoke.test.sh
 tests/fm-control-relaunch.test.sh
@@ -744,6 +753,7 @@ tests/fm-procevent-extension-errors.test.sh
 tests/fm-procevent-quota.test.sh
 tests/fm-procevent-when.test.sh
 tests/fm-procevent.test.sh
+tests/fm-progress-sweep.test.sh
 tests/fm-project-capacity.test.sh
 tests/fm-project-mode.test.sh
 tests/fm-project-origin.test.sh
