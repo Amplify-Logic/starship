@@ -23,6 +23,7 @@ Each setting section keeps the heading it had in configuration.md, so its title 
 | The call recorder | [Call recorder](#call-recorder-configcall-companion) |
 | The meeting intake | [Meeting intake](#meeting-intake-configmeetings) |
 | Answering held decisions by tapping on the phone, and ready merges too once switched on | [Phone tap desk](#phone-tap-desk-configtap-desk) |
+| Showing held decisions and ready pull requests as cards in Starview | [Starview bridge](#starview-bridge-configstarview-bridge) |
 | Which pull requests land by themselves and who must say yes to the rest | [Merge rule table](#merge-rule-table-configmerge-rules) |
 | Stopping workers that have waited on the captain for a day, and bringing them back when he answers | [Idle stop](#idle-stop-configidle-park-hours) |
 | Waking the first mate when something arrives in a Mothership room | [Mothership monitoring](#mothership-monitoring-configmothership-monitor) |
@@ -928,6 +929,16 @@ A file at `config/tap-desk-merges`, whatever it holds, turns phone merging back 
 The page needs a Claude Code primary that can publish artifacts and read their database.
 Its private records live under `data/tap-desk/`: the card file and page `bin/fm-tap-desk.sh export` writes, the artifact link, the downloaded taps, and `ledger.jsonl`, the record of every routed tap and seven-day default; reasons also land in the decision record and as rule candidates in `data/learnings.md`.
 `bin/fm-tap-desk.sh`'s header owns the card format, routing, refusals, and default rules, and the skill owns when firstmate runs them.
+
+## Starview bridge (config/starview-bridge)
+
+Optional, private, gitignored, and not inherited by secondmate homes; with no file the bridge is off.
+It holds `key = value` lines: `enabled` (exactly `yes` or `no`, default `no`), `answers` (exactly `yes` or `no`, default `no`), `app` (`dev` or `release`, default `dev`) and `launcher` (the path to Starview's command when it is not found in the usual places).
+Any other key or value is refused as a config error, and arming the check refuses a config the bridge would refuse.
+With `enabled = yes` the armed check sends each held decision and ready pull request into a running Starview as one note; with `answers = yes` as well, a choice the captain makes on a decision's card comes back through the guarded answer intake.
+Its sent-ledger lives in `state/starview-bridge/`.
+[starview-bridge.md](starview-bridge.md) is the operator guide, and `bin/fm-starview-bridge.sh`'s header owns the full contract.
+The [Starview door](starview-door.md), the other direction, has no switch: Starview starts it only while it is added as a connection.
 
 ## Backport (config/backport)
 

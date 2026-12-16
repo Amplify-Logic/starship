@@ -1,0 +1,9 @@
+{
+  "id": "starship",
+  "name": "Starship",
+  "description": "How your first mate works beside Starship, the captain's other first mate: what Starship's projects are, and how to pass work on to it instead of starting it here.",
+  "author": "Starship",
+  "version": "1.0.0",
+  "firstmate": "guide.md",
+  "firstmateWhen": "whenever the captain mentions Starship, one of its projects or its work, asks what Starship is doing, or asks for work on a project the Starship connection's glance names, before answering or acting."
+}
