@@ -384,6 +384,27 @@ test_replies_show_at_most_five() {
   pass "fm-starview-door: replies show at most five"
 }
 
+test_the_starship_runbook_teaches_the_doors_own_actions() {
+  # Starview loads a runbook folder by its runbook.json, whose firstmate field
+  # names the guide file its first mate reads. The guide is that delivered
+  # prompt: every action it lists must be one the door really offers, and it
+  # must list them all, so a renamed or added action cannot leave it stale.
+  local home dir guide listed offered
+  home=$(new_home runbook)
+  dir="$ROOT/starview/runbooks/starship"
+  assert_equals "starship" "$(jq -r '.id' "$dir/runbook.json")" "the runbook is Starship's"
+  guide=$(jq -r '.firstmate // empty' "$dir/runbook.json")
+  [ -n "$guide" ] && [ -f "$dir/$guide" ] || fail "runbook.json names no guide file in its folder: ${guide:-none}"
+  assert_equals "true" "$(jq -r '(.firstmateWhen | type) == "string" and (.firstmateWhen | length) > 0' "$dir/runbook.json")" \
+    "the runbook says when the first mate reads it"
+  # shellcheck disable=SC2016 # the backticks are the guide's literal markup
+  listed=$(sed -n 's/^- `\([a-z]*\)` .*/\1/p' "$dir/$guide" | sort | tr '\n' ' ' | sed 's/ $//')
+  offered=$(door "$home" "$INIT" '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+    | jq -r 'select(.id == 2) | [.result.tools[].name] | sort | join(" ")')
+  assert_equals "$offered" "$listed" "the guide lists exactly the actions the door offers"
+  pass "fm-starview-door: the Starship runbook teaches the door's own actions"
+}
+
 test_a_starview_client_finds_exactly_three_actions
 test_no_home_means_refusal
 test_glance_from_a_fixture_is_short_and_holds_titles_only
@@ -393,3 +414,4 @@ test_empty_or_oversized_words_are_refused
 test_an_unknown_action_is_refused
 test_replies_are_starships_answers_to_door_notes_newest_first
 test_replies_show_at_most_five
+test_the_starship_runbook_teaches_the_doors_own_actions
