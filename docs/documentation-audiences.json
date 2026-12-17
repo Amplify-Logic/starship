@@ -554,6 +554,18 @@
       "audience": "operator-current"
     },
     {
+      "path": "docs/starview-door.md",
+      "audience": "operator-current"
+    },
+    {
+      "path": "docs/starview-bridge.md",
+      "audience": "operator-current"
+    },
+    {
+      "path": "starview/runbooks/starship/guide.md",
+      "audience": "operator-example"
+    },
+    {
       "path": "docs/desk-voice-replies.md",
       "audience": "agent-runtime"
     },
