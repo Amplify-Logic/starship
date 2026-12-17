@@ -750,6 +750,26 @@ outcome: handed-off
 EOF
 }
 
+run_checks_passed_released() {  # <branch> <pr-url>
+  # Shape pinned from no-mistakes v1.106.1 under ci.release_after_checks_pass:
+  # the run finished at the green verdict and released its worktree, so
+  # nothing watches the PR, which stays open for the merge decision.
+  cat <<EOF
+run:
+  id: "01RUN"
+  branch: $1
+  status: checks_passed
+  head: "${FM_FAKE_RUN_HEAD:-abc1234}"
+  pr: "$2"
+  findings: "1 awaiting, 1 info"
+  steps[3]{step,status,findings,duration_ms}:
+    push,completed,0,5582
+    pr,completed,0,31800
+    ci,completed,0,5142
+outcome: checks-passed
+EOF
+}
+
 run_failed() {  # <branch>
   cat <<EOF
 run:
@@ -2413,7 +2433,7 @@ EOF
     # Skipped rebase and cancelled CI monitoring remain synthetic cases above.
     FM_FAKE_AXI_STATUS="$(cat <<EOF
 current_branch: fm/fm-abort-autorise-nest-pas-un-echec
-other_branch_run:
+run:
 id: "01M2SXM5NDEWK2KY5TG8DDYJMV"
 branch: fm/cancelled
 status: cancelled
@@ -6714,6 +6734,71 @@ test_handed_off_run_with_closed_pr_reads_closed() {
   pass "a handed-off run with a closed PR reads closed"
 }
 
+# Under ci.release_after_checks_pass a green run finishes with run status
+# checks_passed: nothing watches its PR any more, so a merge or close is read
+# from the PR, as for a handed-off run.
+released_case() {  # <name> <pr-state> <pr-merged> -> crew-state output
+  local d url=https://github.com/o/r/pull/61
+  d=$(new_case "released-$1")
+  make_repo_on_branch "$d/wt" "fm/feat-rel$1"
+  make_fakebin "$d" >/dev/null
+  fm_write_meta "$d/state/rel$1.meta" "window=fm:fm-rel$1" "worktree=$d/wt" "kind=ship" "harness=claude" "pr=$url"
+  printf 'done: PR %s checks green\n' "$url" > "$d/state/rel$1.status"
+  FM_FAKE_AXI_HOME="count: 1 of 1 total
+runs[1]{id,branch,status,head,pr}:
+  \"01RUN\",fm/feat-rel$1,checks_passed,${FM_FAKE_RUN_HEAD:0:8},\"$url\""
+  FM_FAKE_AXI_STATUS="$(run_checks_passed_released "fm/feat-rel$1" "$url")"
+  FM_FAKE_AXI_STATUS_RUN="$FM_FAKE_AXI_STATUS"
+  FM_FAKE_RUNS_LIST="  checks_passed fm/feat-rel$1 ${FM_FAKE_RUN_HEAD:0:8}  $(ledger_stamp_minutes_ago 30)  $url"
+  FM_FAKE_PR_STATE=$2
+  FM_FAKE_PR_MERGED=$3
+  FM_FAKE_BUSY=0
+  arm_idle_record "$d/state" "rel$1"
+  run_crew_state "$d" "rel$1"
+}
+
+test_released_checks_passed_run_with_open_pr_reads_ready_for_review() {
+  reset_fakes
+  local out; out=$(released_case open OPEN false)
+  assert_not_contains "$out" "unrecognized run status" "checks_passed is a recognized run status"
+  assert_contains "$out" "state: done" "a released green run with an open PR is finished work"
+  assert_contains "$out" "checks green: PR ready for review" "it reads ready for review"
+  assert_contains "$out" "source: run-step" "the run record answers"
+  pass "a released checks_passed run with an open PR reads ready for review"
+}
+
+test_released_checks_passed_run_with_merged_pr_reads_merged() {
+  reset_fakes
+  local out; out=$(released_case merged MERGED true)
+  assert_contains "$out" "state: done" "a released green run whose PR merged is done"
+  assert_contains "$out" "run passed: PR merged" "the merged disposition is named"
+  assert_not_contains "$out" "ready for review" "a merged PR is not ready for review"
+  pass "a released checks_passed run with a merged PR reads merged"
+}
+
+test_coarse_checks_passed_ledger_word_reads_awaiting_merge_decision() {
+  reset_fakes
+  local d local_short out; d=$(new_case coarse-checks-passed)
+  make_repo_on_branch "$d/wt" fm/feat-ccp
+  local_short=$(git -C "$d/wt" rev-parse --short=8 HEAD)
+  make_fakebin "$d" >/dev/null
+  fm_write_meta "$d/state/feat-ccp.meta" "window=fm:fm-feat-ccp" "worktree=$d/wt" "kind=ship" "harness=claude"
+  printf 'done: PR https://github.com/o/r/pull/8 checks green\n' > "$d/state/feat-ccp.status"
+  FM_FAKE_AXI_STATUS="$(run_running fm/other-crew)"
+  FM_FAKE_RUNS_LIST="$(cat <<EOF
+  running       fm/other-crew aaaaaaa  2026-08-23 14:00
+  checks_passed fm/feat-ccp ${local_short}  2026-08-23 13:53  https://github.com/o/r/pull/8
+EOF
+)"
+  FM_FAKE_BUSY=0
+  arm_idle_record "$d/state" feat-ccp
+  out=$(run_crew_state "$d" feat-ccp)
+  assert_contains "$out" "state: done" "a checks_passed ledger word is finished work"
+  assert_contains "$out" "checks passed: PR awaiting merge decision" "it reads neutrally without a PR read"
+  assert_contains "$out" "pr=https://github.com/o/r/pull/8" "the ledger row supplies the PR"
+  pass "a coarse checks_passed ledger word reads awaiting the merge decision"
+}
+
 test_coarse_handed_off_ledger_word_reads_awaiting_merge_decision() {
   reset_fakes
   local d local_short out; d=$(new_case coarse-handed-off)
@@ -7637,6 +7722,9 @@ test_handed_off_run_with_open_pr_reads_ready_for_review
 test_handed_off_run_with_merged_pr_reads_merged
 test_handed_off_run_with_closed_pr_reads_closed
 test_coarse_handed_off_ledger_word_reads_awaiting_merge_decision
+test_released_checks_passed_run_with_open_pr_reads_ready_for_review
+test_released_checks_passed_run_with_merged_pr_reads_merged
+test_coarse_checks_passed_ledger_word_reads_awaiting_merge_decision
 test_unanswered_probe_does_not_turn_a_failed_coarse_record_into_a_gate
 test_selected_route_dead_daemon_names_the_run_once
 test_head_tied_row_reads_the_same_whichever_run_axi_names

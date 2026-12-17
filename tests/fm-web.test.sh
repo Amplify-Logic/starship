@@ -974,9 +974,11 @@ write_screen() {  # <home>
     {"id": "garden-water", "title": "Garden reminders", "state": "busy", "words": "sorting the queued reminders",
      "elapsed": "47 min", "colour": "amber", "quiet": false, "step": 2, "queue": "", "read": false},
     {"id": "garden-share", "title": "The queued orders page", "state": "ready to merge", "words": "ready to merge",
-     "elapsed": "", "colour": "green", "quiet": false, "step": 3, "queue": "", "read": false},
+     "elapsed": "", "colour": "green", "quiet": false, "step": 3, "queue": "", "read": false,
+     "pr": "https://example.invalid/g/pull/12", "pr_number": "#12"},
     {"id": "garden-labels", "title": "Print seed labels", "state": "waiting", "words": "waiting · tries again 09:30",
-     "elapsed": "", "colour": "amber", "quiet": false, "step": 1, "queue": "", "read": false}],
+     "elapsed": "", "colour": "amber", "quiet": false, "step": 1, "queue": "", "read": false,
+     "pr": "javascript:alert(1)", "pr_number": "#3"}],
    "routine": [],
    "new": [{"id": "garden-share", "word": "PR ready", "label": "PR ready", "text": "The queued orders page",
             "when": "06:11", "pr": null, "read": false, "title": "The queued orders page", "colour": "green"},
@@ -1085,6 +1087,9 @@ test_the_mirror_is_the_pane_and_the_strip_in_plain_words() {
   assert_equals "$(m '.projects[0].jobs | map("\(.title): \(.words) [\(.mark)]") | join("; ")')" \
     "Garden reminders: sorting the queued reminders [work]; The queued orders page: ready for your OK [done]; Print seed labels: waiting, tries again 09:30 [work]" \
     "a project's jobs"
+  assert_equals "$(m '.projects[0].jobs | map("\(.pr_number)=\(.pr)") | join(" ")')" \
+    "= #12=https://example.invalid/g/pull/12 =" \
+    "a job's card names its change by number and links it, and only an http link"
   assert_equals "$(m '.projects[0] | "\(.you_steer) \(.quiet) \(.badge) | \(.next.title)\(.next.words) | \(.about)"')" \
     "true false 2 need you | Harvest notes, once you answer, then 1 more lined up | a phone journal for a vegetable garden. 2 workers, 1 busy" \
     "a project's block"

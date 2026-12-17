@@ -678,6 +678,43 @@ def alive_ids(tasks: List[Dict[str, Any]]) -> set:
             if "\t" in line and line.split("\t", 1)[1].strip() == "alive"}
 
 
+PR_NUMBER_RE = re.compile(r"^https?://\S+/(?:pull|pulls|merge_requests|c)/(?:[^/\s]+/)*?(\d+)/?(?:[?#]\S*)?$")
+
+
+def pr_number(url: Optional[str]) -> Optional[str]:
+    """A change's number as the forge shows it ("#417"), or None for no URL or one with no number."""
+    found = PR_NUMBER_RE.match(url or "")
+    return "#" + found.group(1) if found else None
+
+
+def merged_pr_ids(home: str, tasks: List[Dict[str, Any]]) -> set:
+    """The tasks whose recorded pr= merged, in one bash call.
+
+    fm_dod_recorded_pr_merged in bin/fm-dod-lib.sh owns that reading: the merge
+    poll's notification or retirement receipt for that very PR. Such work has
+    landed and waits only for cleanup, whatever its run or its worker last said.
+    """
+    lines = []
+    for task in tasks:
+        meta = (((task.get("paths") or {}).get("meta") or {}).get("path") or "")
+        if task.get("id") and meta:
+            lines.append("%s\t%s" % (task["id"], meta))
+    if not lines:
+        return set()
+    script = (
+        '. "$1/fm-dod-lib.sh" || exit 1\n'
+        'while IFS="$(printf "\\t")" read -r id meta; do\n'
+        '  if fm_dod_recorded_pr_merged "$2" "$id" "$meta" 2>/dev/null </dev/null; then printf "%s\\n" "$id"; fi\n'
+        'done\n'
+    )
+    try:
+        out = subprocess.run(["bash", "-c", script, "fm-factory", BIN, os.path.join(home, "state")],
+                             input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return set(out.stdout.split()) if out.returncode == 0 else set()
+
+
 def overview_reading(home: str) -> Optional[Dict[str, Any]]:
     """The overview reading the bridge strip and the status bar show.
 
@@ -1886,6 +1923,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
     unverified_alive = alive_ids([t for t in tasks if not buckets.get(t["id"])
                                   and (t.get("current_state") or {}).get("source") == "run-step"
                                   and (t.get("current_state") or {}).get("state") == "unknown"])
+    merged = merged_pr_ids(home, tasks)
     running_ids = []
     for task in tasks:
         row = row_of.get(task["id"])
@@ -1911,7 +1949,12 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
                                "read": read_sources(home, task["id"], ((row or {}).get("hold_reason"),))}
         if task["id"] in merge_ids:
             bucket = "ready"
-        if bucket == "working":
+        if task["id"] in merged:
+            # Its recorded PR merged: the work landed and waits only for
+            # cleanup, though its run or its worker's last line may still
+            # read as checking or as waiting for the merge.
+            job.update(state="finished")
+        elif bucket == "working":
             job.update(state="busy", step="planning" if kind == "scout" else "building")
         elif bucket == "validating" or task["id"] in unverified_alive:
             # A run the fold reads validating (running, or parked short of a
@@ -4131,11 +4174,14 @@ def screen(view: View) -> Dict[str, Any]:
 
     def job_of(job: Dict[str, Any]) -> Dict[str, Any]:
         words, elapsed, quiet = view.job_words(job)
+        number = pr_number(job.get("pr"))
         colour = "amber" if job["state"] == "busy" else STATE_COLOUR.get(job["state"], "faint")
         return {"id": job["id"], "title": job["title"], "state": job["state"], "words": words, "elapsed": elapsed,
                 "colour": colour, "quiet": quiet,
                 "step": STEPS.index(job["step"]) if job.get("step") in STEPS else 1,
                 "queue": job_queue_words(job) if job.get("queue") else "", "read": bool(job.get("read")),
+                # Its change, as a link and its number ("#417"), when it has one.
+                "pr": job.get("pr") if number else None, "pr_number": number,
                 # Whether a live copy of its worker can be watched (MIRROR_KEEP), as `follow` keeps one.
                 "live": bool(job.get("started")) and job["state"] in MIRROR_KEEP}
 
