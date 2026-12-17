@@ -695,9 +695,14 @@ def merged_pr_ids(home: str, tasks: List[Dict[str, Any]]) -> set:
     landed and waits only for cleanup, whatever its run or its worker last said.
     """
     lines = []
+    state = os.path.join(home, "state")
     for task in tasks:
         meta = (((task.get("paths") or {}).get("meta") or {}).get("path") or "")
-        if task.get("id") and meta:
+        # Only a task with a merge record is asked about, so a fleet with none
+        # costs no shell at all.
+        if task.get("id") and meta and any(
+                os.path.exists(os.path.join(state, "%s.%s" % (task["id"], kind)))
+                for kind in ("pr-poll-merge-notified", "pr-poll-retirement")):
             lines.append("%s\t%s" % (task["id"], meta))
     if not lines:
         return set()
@@ -708,7 +713,7 @@ def merged_pr_ids(home: str, tasks: List[Dict[str, Any]]) -> set:
         'done\n'
     )
     try:
-        out = subprocess.run(["bash", "-c", script, "fm-factory", BIN, os.path.join(home, "state")],
+        out = subprocess.run(["bash", "-c", script, "fm-factory", BIN, state],
                              input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return set()
