@@ -678,21 +678,28 @@ def alive_ids(tasks: List[Dict[str, Any]]) -> set:
             if "\t" in line and line.split("\t", 1)[1].strip() == "alive"}
 
 
-PR_NUMBER_RE = re.compile(r"^https?://\S+/(?:pull|pulls|merge_requests|c)/(?:[^/\s]+/)*?(\d+)/?(?:[?#]\S*)?$")
+PR_NUMBER_RE = re.compile(r"^https?://[^/\s]+\S*?(?:/pull/(\d+)|/-/merge_requests/(\d+)|/c/\S+?/\+/(\d+)(?:/\d+)?)/?(?:[?#]\S*)?$")
 
 
 def pr_number(url: Optional[str]) -> Optional[str]:
-    """A change's number as the forge shows it ("#417"), or None for no URL or one with no number."""
+    """A change's number as the forge shows it ("#417"), or None for no URL or one with no number.
+
+    It reads the shapes fm_pr_url_parse in bin/fm-pr-lib.sh accepts: GitHub's
+    /pull/<n>, GitLab's /-/merge_requests/<n> and Gerrit's /c/<project>/+/<n>,
+    whose number is the change's, never a patchset after it.
+    """
     found = PR_NUMBER_RE.match(url or "")
-    return "#" + found.group(1) if found else None
+    number = found and next((group for group in found.groups() if group), None)
+    return "#" + number if number else None
 
 
 def merged_pr_ids(home: str, tasks: List[Dict[str, Any]]) -> set:
     """The tasks whose recorded pr= merged, in one bash call.
 
     fm_dod_recorded_pr_merged in bin/fm-dod-lib.sh owns that reading: the merge
-    poll's notification or retirement receipt for that very PR. Such work has
-    landed and waits only for cleanup, whatever its run or its worker last said.
+    poll's notification or retirement receipt for that very PR. The shared fold
+    (_fm_fleet_bucket) already files such work as finished; this only tells the
+    pane that a finished job landed rather than being Starship's turn.
     """
     lines = []
     state = os.path.join(home, "state")
@@ -1928,7 +1935,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
     unverified_alive = alive_ids([t for t in tasks if not buckets.get(t["id"])
                                   and (t.get("current_state") or {}).get("source") == "run-step"
                                   and (t.get("current_state") or {}).get("state") == "unknown"])
-    merged = merged_pr_ids(home, tasks)
+    merged = merged_pr_ids(home, [t for t in tasks if buckets.get(t["id"]) == "finished"])
     running_ids = []
     for task in tasks:
         row = row_of.get(task["id"])
@@ -1954,12 +1961,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
                                "read": read_sources(home, task["id"], ((row or {}).get("hold_reason"),))}
         if task["id"] in merge_ids:
             bucket = "ready"
-        if task["id"] in merged:
-            # Its recorded PR merged: the work landed and waits only for
-            # cleanup, though its run or its worker's last line may still
-            # read as checking or as waiting for the merge.
-            job.update(state="finished")
-        elif bucket == "working":
+        if bucket == "working":
             job.update(state="busy", step="planning" if kind == "scout" else "building")
         elif bucket == "validating" or task["id"] in unverified_alive:
             # A run the fold reads validating (running, or parked short of a
@@ -1997,7 +1999,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
                               "for": "you", "pr": pr, "checking": False,
                               "read": read_sources(home, task["id"])})
         elif bucket == "finished":
-            job.update(state="finished" if "PR merged" in detail else "with Starship")
+            job.update(state="finished" if "PR merged" in detail or task["id"] in merged else "with Starship")
         elif bucket == "paused":
             job.update(state="waiting")
             found = UNTIL_RE.search(detail)

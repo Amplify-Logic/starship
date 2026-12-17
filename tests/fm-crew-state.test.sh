@@ -2433,7 +2433,7 @@ EOF
     # Skipped rebase and cancelled CI monitoring remain synthetic cases above.
     FM_FAKE_AXI_STATUS="$(cat <<EOF
 current_branch: fm/fm-abort-autorise-nest-pas-un-echec
-run:
+other_branch_run:
 id: "01M2SXM5NDEWK2KY5TG8DDYJMV"
 branch: fm/cancelled
 status: cancelled

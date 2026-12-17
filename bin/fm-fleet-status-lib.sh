@@ -244,11 +244,27 @@ _fm_fleet_id_stream() {  # <id>...
 # `validating`, busy like a running run: on 2026-11-19 the strip read 0 busy
 # while the Factory pane showed two workers whose checks were parked at review.
 #
+# A task whose recorded pr= merged (fm_dod_recorded_pr_merged: the merge poll's
+# notification or retirement receipt for that very PR) is `finished` whatever
+# its line says: the work landed and waits only for cleanup, though its run or
+# its worker's last line may still read as checking or as waiting for a merge.
+#
 # It loads its own readings (_fm_fleet_classify_ready) in the shell that folds,
 # so no caller can fold in a shell where only a reader's subshell loaded them.
 _fm_fleet_bucket() {  # <canonical line> [<meta>]
-  local line=$1 meta=${2:-} state source kind
+  local line=$1 meta=${2:-} state source kind id
   _fm_fleet_classify_ready || return 1
+  case "$meta" in
+    */*.meta)
+      id=${meta##*/}
+      id=${id%.meta}
+      if { [ -e "${meta%.meta}.pr-poll-merge-notified" ] || [ -e "${meta%.meta}.pr-poll-retirement" ]; } \
+        && fm_dod_recorded_pr_merged "${meta%/*}" "$id" "$meta"; then
+        printf 'finished'
+        return 0
+      fi
+      ;;
+  esac
   state=${line#*state: }
   state=${state%% *}
   source=${line#*source: }

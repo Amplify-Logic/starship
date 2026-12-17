@@ -310,7 +310,7 @@ The record's schema is `fm-factory.v1`:
 
 Every state is a word: a job is `busy`, `decision for you`, `ready to merge`, `needs a look`, `failed`, `waiting`, `stopped` (its worker is gone, which the overview counts), `no worker`, `no reading`, `with Starship`, `finished`, `next`, `later`, `on hold`, `on hold until <date>`, or `waits on other work`; a factory is `needs you`, `at work`, or `idle`.
 A job reads `ready to merge` only once the shared overview reading lists it as ready, so it is counted in the strip's `ready to merge`; until then it stays `busy` at `checking`.
-A job whose recorded pull request merged (`fm_dod_recorded_pr_merged` in `bin/fm-dod-lib.sh`: the merge poll's notification or retirement receipt for that very PR) reads `finished`, whatever its run or its worker's last line still says, since it has landed and waits only for cleanup.
+A job whose recorded pull request merged (`fm_dod_recorded_pr_merged` in `bin/fm-dod-lib.sh`: the merge poll's notification or retirement receipt for that very PR) reads `finished`, whatever its run or its worker's last line still says, since it has landed and waits only for cleanup; the shared fold files it so, so the strip and the status bar count it nowhere either.
 A pipeline (`run-step`) reading that comes back `unknown` on a worker the overview's liveness check reads alive also stays `busy` at `checking`, as the overview counts it busy, so the row does not drop out of Now between readings; on a worker not read alive it reads `no reading`.
 The words the overview also uses mean what [status-bar.md](status-bar.md#fleet-words) says; `with Starship` is finished work that is Starship's turn, such as a scout report it reads first, and `no reading` a job whose state could not be read.
 A job's row says three of those states in fuller words, so it is plain whose turn it is, while the record keeps the state word, and only a `busy` job, the one something is working on, reads as at work.
@@ -329,7 +329,7 @@ A job nobody has started also says where it stands in the queue: its `queue` is 
 | Whether closed work was finished or only closed | `landed_delivery` in `bin/fm-landed-lib.sh`, the reading Recently Landed is selected with |
 | Whether you already answered a call | The owner's own answer and keep notes in the inbox (`bin/fm-inbox.sh receipts`), matched by the request id each key writes |
 | The sentences' figures | `fm_fleet_status_counts` `overview` in `bin/fm-fleet-status-lib.sh`, the reading the bridge strip and the status bar show, followed once a second by the live pane |
-| Each job's state word | `fm_fleet_status_bucket` in `bin/fm-fleet-status-lib.sh`, the same fold the status bar and bridge strip count with, except that a job whose recorded pull request merged reads `finished` (`fm_dod_recorded_pr_merged` in `bin/fm-dod-lib.sh`) |
+| Each job's state word | `fm_fleet_status_bucket` in `bin/fm-fleet-status-lib.sh`, the same fold the status bar and bridge strip count with |
 | What needs you | `fm_owner_calls` in `bin/fm-fleet-status-lib.sh`, over the backlog as the home's tasks-axi adapter reads it (`bin/fm-fleet-snapshot.sh --axi-backlog`) and the overview reading's ready work, or this pane's own state words before the first overview reading |
 | A question's options and suggestion | `bin/fm-tap-desk.sh shapes`, the reading its tap card shows |
 | Whether a question is being re-checked | A request in `bin/fm-captain-hold.sh reconcile list`, made, or followed by the pane's settled inbox note, since the call was last held |

@@ -1496,41 +1496,45 @@ test_a_worker_parked_in_its_checks_counts_busy_everywhere() {
   pass "factory record: a worker parked in its checks is busy on the pane, the screen and the strip alike"
 }
 
-# A job whose recorded PR merged has landed and waits only for cleanup, so it
-# reads finished, not checking, even while its worker's last line still waits
-# for the merge call or its run reads as checks running. On 2026-12-17 a lane
-# whose PR had merged a week before still read "checking" on the pane. Each
-# job's card names its change by number.
+# A job whose recorded PR merged has landed and waits only for cleanup, so the
+# shared fold files it finished, not checking, even while its run still reads
+# as checks running: the pane, the count line and the bridge strip all leave it
+# out of busy. On 2026-12-17 a lane whose PR had merged a week before still read
+# "checking" on the pane. Each job's card names its change by number.
 test_a_job_whose_recorded_pr_merged_reads_finished() {
   reset_case
   write_registry
   write_world
-  local url=https://github.com/o/shop/pull/403 marker="$HOME_FIX/state/shop-labels.pr-poll-merge-notified"
-  printf 'pr=%s\n' "$url" >> "$HOME_FIX/state/shop-labels.meta"
-  printf 'pr=%s\n' "https://github.com/o/shop/pull/404" >> "$HOME_FIX/state/shop-checkout.meta"
-  jq --arg u "$url" '(.tasks[] | select(.id == "shop-labels").pr) = {"url": $u}
-    | (.tasks[] | select(.id == "shop-checkout").pr) = {"url": "https://github.com/o/shop/pull/404"}' \
+  local url=https://github.com/o/shop/pull/404 marker="$HOME_FIX/state/shop-checkout.pr-poll-merge-notified" strip
+  local gerrit=https://review.example/c/shop/+/12345/2
+  printf 'pr=%s\n' "$url" >> "$HOME_FIX/state/shop-checkout.meta"
+  jq --arg u "$url" --arg g "$gerrit" '(.tasks[] | select(.id == "shop-checkout").pr) = {"url": $u}
+    | (.tasks[] | select(.id == "shop-search").pr) = {"url": $g}' \
     "$FM_FACTORY_SNAPSHOT" > "$HOME_FIX/snapshot.next" && mv "$HOME_FIX/snapshot.next" "$FM_FACTORY_SNAPSHOT"
-  take_record
-  assert_equals "$(q '.factories[] | .jobs[] | select(.id == "shop-labels") | .state')" "waiting" \
-    "before its merge is recorded the job reads its own wait"
-  printf 'fm-pr-poll-merge-notified-v1\ngithub\ngithub.com\no/shop\n403\n' > "$marker"
-  chmod 600 "$marker"
-  take_record
-  assert_equals "$(q '.factories[] | .jobs[] | select(.id == "shop-labels") | "\(.state)|\(.step // "-")|\(.pr)"')" \
-    "finished|-|$url" "a job whose recorded PR merged reads finished"
+  overview_cached data > "$TMP_ROOT/case$CASE/record.json" || fail "--data failed"
   assert_equals "$(q '.factories[] | .jobs[] | select(.id == "shop-checkout") | "\(.state)|\(.step)"')" "busy|checking" \
-    "a job whose PR has not merged keeps its reading"
+    "before its merge is recorded the job reads its checks"
+  assert_equals "$(q .counts.busy)" "2" "before its merge is recorded the job counts busy"
+  assert_equals "$(overview_cached python3 "$FACTORY" --screen | jq -r '[.factories[] | select(.id == "sample-shop") | .jobs[]
+      | select(.id == "shop-checkout" or .id == "shop-search") | "\(.id)=\(.pr_number)|\(.pr)"] | join(" ")')" \
+    "shop-search=#12345|$gerrit shop-checkout=#404|$url" \
+    "a job's card names its change by number, linked, a Gerrit change by its change number, not its patchset"
+  printf 'fm-pr-poll-merge-notified-v1\ngithub\ngithub.com\no/shop\n404\n' > "$marker"
+  chmod 600 "$marker"
+  overview_cached data > "$TMP_ROOT/case$CASE/record.json" || fail "--data failed"
+  assert_equals "$(q '.factories[] | .jobs[] | select(.id == "shop-checkout") | "\(.state)|\(.step // "-")|\(.pr)"')" \
+    "finished|-|$url" "a job whose recorded PR merged reads finished"
+  assert_equals "$(q '.factories[] | .jobs[] | select(.id == "shop-search") | "\(.state)|\(.step)"')" "busy|building" \
+    "a job with no merge record keeps its reading"
+  assert_equals "$(q .counts.busy)" "1" "the count line still counts a job whose PR merged as busy"
+  strip=$(FM_HOME="$HOME_FIX" overview_cached bash "$ROOT/bin/fm-bridge-strip.sh" fields) || fail "strip fields failed"
+  assert_equals "$(grep '^busy=' <<<"$strip")" "busy=1" "the bridge strip still counts a job whose PR merged as busy"
   # Its marker names another PR: the recorded one has not merged.
   printf 'fm-pr-poll-merge-notified-v1\ngithub\ngithub.com\no/shop\n999\n' > "$marker"
-  take_record
-  assert_equals "$(q '.factories[] | .jobs[] | select(.id == "shop-labels") | .state')" "waiting" \
+  overview_cached data > "$TMP_ROOT/case$CASE/record.json" || fail "--data failed"
+  assert_equals "$(q '.factories[] | .jobs[] | select(.id == "shop-checkout") | "\(.state)|\(.step)"')" "busy|checking" \
     "a merge recorded for another PR is not this job's"
-  assert_equals "$(python3 "$FACTORY" --screen | jq -r '[.factories[] | select(.id == "sample-shop") | .jobs[]
-      | select(.id == "shop-checkout" or .id == "shop-search") | "\(.id)=\(.pr_number)|\(.pr)"] | join(" ")')" \
-    "shop-search=null|null shop-checkout=#404|https://github.com/o/shop/pull/404" \
-    "a job's card names its change by number, linked"
-  pass "factory record: a job whose recorded PR merged reads finished; a card names its PR by number"
+  pass "factory record: a job whose recorded PR merged reads finished on the pane and the strip; a card names its PR by number"
 }
 
 # A home whose backlog is not markdown has no rows in the snapshot's markdown
