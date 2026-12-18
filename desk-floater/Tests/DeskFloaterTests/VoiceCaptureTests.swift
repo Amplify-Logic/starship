@@ -189,6 +189,49 @@ final class VoiceCaptureTests: XCTestCase {
                        "audio up to the end of the tail is kept, nothing after it")
     }
 
+    /// Call mode: with no engine kept, nothing runs between captures, so
+    /// macOS stops lowering other audio; each capture builds its own engine.
+    func testWithoutKeepingWarmTheEngineExistsOnlyDuringACapture() throws {
+        let capture = makeCapture()
+        try capture.warm()
+        capture.keepsWarm = false
+        XCTAssertFalse(capture.isBuilt, "turning Call mode on lets the warm engine go")
+
+        let url = newFile()
+        try capture.start(writingTo: url)
+        XCTAssertTrue(capture.isBuilt)
+        built.last!.speak(1.0)
+        built.last!.reportChange()
+        drainMainQueue()
+        capture.stop()
+        XCTAssertFalse(capture.isBuilt, "the engine goes again once the capture stops")
+        XCTAssertEqual(try seconds(in: url), 1.0, accuracy: 0.05)
+        XCTAssertEqual(built.count, 2)
+
+        built.last!.reportChange()
+        drainMainQueue()
+        XCTAssertFalse(capture.isBuilt, "a device change does not build one back")
+
+        capture.keepsWarm = true
+        try capture.warm()
+        try capture.start(writingTo: newFile())
+        capture.stop()
+        XCTAssertTrue(capture.isBuilt, "turning Call mode off keeps an engine warm again")
+    }
+
+    func testTurningKeepWarmOffDuringACaptureLeavesTheRecordingAlone() throws {
+        let capture = makeCapture()
+        let url = newFile()
+        try capture.start(writingTo: url)
+        built[0].speak(0.5)
+        capture.keepsWarm = false
+        XCTAssertTrue(capture.isBuilt, "the running capture keeps its engine")
+        built[0].speak(0.5)
+        capture.stop()
+        XCTAssertFalse(capture.isBuilt)
+        XCTAssertEqual(try seconds(in: url), 1.0, accuracy: 0.05)
+    }
+
     func testAnEngineThatStopsWorkingIsRebuiltForTheCapture() throws {
         let capture = makeCapture()
         try capture.warm()
