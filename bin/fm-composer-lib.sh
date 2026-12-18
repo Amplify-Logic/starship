@@ -280,6 +280,21 @@ fm_composer_unspaced_var() {  # <varname>
   printf -v "$__fmun_name" '%s' "${__fmun_text//$'\xE2\x81\xA3'/}"
 }
 
+# fm_composer_nfc_var: in place through the named variable, the text in
+# Unicode normalization form C, so a letter and its combining mark compare
+# equal to the one precomposed character a terminal reads back. Bytes that are
+# not UTF-8 pass through unchanged, whatever the locale; without python3 the
+# text is left as it is.
+fm_composer_nfc_var() {  # <varname>
+  local __fmnfc_name=$1 __fmnfc_text
+  __fmnfc_text=$(printf '%s' "${!__fmnfc_name}" | python3 -c '
+import sys, unicodedata
+text = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
+sys.stdout.buffer.write(unicodedata.normalize("NFC", text).encode("utf-8", "surrogateescape"))
+' 2>/dev/null) || return 0
+  printf -v "$__fmnfc_name" '%s' "$__fmnfc_text"
+}
+
 # fm_composer_normalize_trim_var: the one whitespace-normalizing trim shared by
 # this owner and every structural row scan - map Unicode whitespace onto ASCII
 # space, then strip leading and trailing whitespace, in place through the named
@@ -2882,7 +2897,12 @@ fm_composer_proof_lines() {  # <text>
 # press Enter only on this proof (bin/backends/herdr.sh for Claude, and
 # bin/fm-desk-voice.sh when it sends past the captain's draft).
 # Literal equality ignores whitespace, the same comparison zellij uses, so a
-# wrapped payload still matches. It also ignores U+2063, the invisible mark
+# wrapped payload still matches. It is also blind to Unicode normalization:
+# a terminal draws a letter and its combining mark in one cell, and herdr
+# reads that cell back composed (verified live, herdr 0.9.5 with Claude
+# 2.1.345: a typed a+U+0308 reads back as U+00E4), while Deepgram writes
+# German umlauts decomposed, so a byte comparison refused every voice message
+# with an umlaut (fm_composer_nfc_var). It also ignores U+2063, the invisible mark
 # that starts operational inputs and separates the from-firstmate label:
 # Claude's composer read-back on Herdr never shows it (verified live), and it
 # carries no instruction text of its own. A composer that holds only
@@ -2898,6 +2918,13 @@ fm_composer_payload_shown() {  # <text> <after>
   fm_composer_unspaced_var after
   [ -n "$text" ] && [ -n "$after" ] || return 1
   [ "$after" = "$text" ] && return 0
+  case "$text$after" in
+    *[![:ascii:]]*)
+      fm_composer_nfc_var text
+      fm_composer_nfc_var after
+      [ "$after" = "$text" ] && return 0
+      ;;
+  esac
   literal=$after
   while [[ $literal =~ \[Pastedtext#[0-9]+(\+[0-9]+lines?)?\] ]]; do
     literal=${literal/"${BASH_REMATCH[0]}"/}

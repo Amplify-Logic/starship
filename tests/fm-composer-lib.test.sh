@@ -42,6 +42,20 @@ test_payload_proof_handles_a_long_paste_quickly() {
   pass "fm_composer_payload_shown: a long paste is proven in a moment, with the same verdicts"
 }
 
+# Deepgram writes an umlaut as a letter plus U+0308, and the terminal reads the
+# cell back as the one precomposed letter (verified live, herdr 0.9.5 with
+# Claude 2.1.345), so every voice message with an umlaut was refused.
+test_payload_proof_ignores_unicode_normalization() {
+  [ $'a\xCC\x88hm' != $'\xC3\xA4hm' ] || fail "the two forms must differ in bytes for this case to mean anything"
+  fm_composer_payload_shown $'Okay, a\xCC\x88hm, alles gut' $'Okay, \xC3\xA4hm, alles gut' \
+    || fail "a decomposed umlaut is proven by its composed read-back"
+  fm_composer_payload_shown $'\xC3\xA4hm' $'a\xCC\x88hm' || fail "and the other way round"
+  ! fm_composer_payload_shown $'Okay, a\xCC\x88hm, alles gut' $'\xC3\xA4hm, alles gut' \
+    || fail "a shorter suffix is still not proof once normalized"
+  ! fm_composer_payload_shown $'a\xCC\x88hm' 'ahm' || fail "a dropped mark is not proof"
+  pass "fm_composer_payload_shown: a decomposed umlaut is proven by the composed letter the screen shows"
+}
+
 # --- Safety fix: bare shell prompt is NOT an empty agent composer -----------
 
 test_bare_shell_glyphs_are_unknown() {
@@ -2392,5 +2406,6 @@ test_kiro_near_gray_ghost_is_stripped_and_real_text_survives
 test_kiro_palette_gray_ghost_is_stripped_and_chromatic_indexes_survive
 test_composer_widening_is_kiro_only
 test_payload_proof_handles_a_long_paste_quickly
+test_payload_proof_ignores_unicode_normalization
 test_agy_chat_box_reads_from_real_captures
 test_agy_chat_box_text_and_paste_proof

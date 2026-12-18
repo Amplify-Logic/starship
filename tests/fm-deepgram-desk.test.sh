@@ -2501,6 +2501,30 @@ test_desk_voice_send_goes_past_a_claude_draft() {
   pass "fm-desk-voice send: a Claude draft is set aside, the message sent alone, and the draft put back"
 }
 
+# Deepgram writes a German umlaut as a letter plus U+0308, and herdr reads
+# Claude's box back with the precomposed letter, so the check that the box
+# shows the whole message before Enter once refused every voice message with
+# an umlaut, and each one fell to the mailbox.
+test_desk_voice_send_proves_a_decomposed_umlaut_for_claude() {
+  local home out words
+  home=$(desk_send_fixture send-umlaut) || { desk_send_skip send-umlaut; return 0; }
+  cp "$HERDR_CLAUDE_SCREEN" "$home/fixture/screen"
+  printf 'claude' > "$home/fixture/agent"
+  words=$'Okay, a\xCC\x88hm, alles gut. Kann ich starten?'
+  out=$(desk_send "$home" "$words") || fail "send failed: $out"
+  assert_contains "$out" "sent: herdr fm-desk-send-test:w7:p3" "a decomposed umlaut does not send the message to the mailbox"
+  # The read-back must really differ from what was typed, or this proves nothing.
+  grep -qF $'Okay, \xC3\xA4hm, alles gut.' "$home/fixture/screen.now" \
+    || fail "the stand-in chat box must show the umlaut composed"
+  assert_contains "$(cat "$home/fixture/submitted")" "$words" "the message is submitted as typed"
+  [ "$(herdr_calls "$home" pane send-keys w7:p3 enter | wc -l | tr -d ' ')" = 1 ] \
+    || fail "Enter must be pressed exactly once"
+  [ -z "$(herdr_calls "$home" pane send-keys w7:p3 ctrl+u)" ] || fail "a proven message must not be cleared"
+  [ "$(inbox_count "$home")" = 0 ] || fail "a pane delivery must not also land in the mailbox"
+  desk_send_done "$home"
+  pass "fm-desk-voice send: a voice message with a decomposed umlaut reaches a Claude primary on herdr"
+}
+
 # A herdr read with a line count of an idle Claude pane makes herdr scroll
 # Claude's conversation up to collect its history and back again, which the
 # captain sees as the chat jumping while a message is delivered. Every screen
@@ -3560,6 +3584,7 @@ test_desk_voice_suggestion_reads_claudes_suggested_prompt
 test_desk_voice_prompt_reads_the_question_the_screen_waits_on
 test_desk_voice_compact_reads_claudes_footer_only
 test_desk_voice_send_goes_past_a_claude_draft
+test_desk_voice_send_proves_a_decomposed_umlaut_for_claude
 test_desk_voice_send_reads_only_the_visible_screen
 test_desk_voice_send_goes_past_a_draft_in_a_narrow_pane
 test_desk_voice_send_goes_past_a_pasted_text_draft
