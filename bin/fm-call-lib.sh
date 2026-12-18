@@ -25,8 +25,8 @@
 #   transcription_engine where the microphone recording is transcribed: local
 #                        (whisper.cpp on this Mac, the default) or deepgram
 #                        (each chunk is sent to Deepgram with the key the home
-#                        sets for voice, DEEPGRAM_API_KEY in its .env or the
-#                        environment, read by bin/fm-deepgram-lib.sh; with no
+#                        sets for voice, read by bin/fm-deepgram-lib.sh, which
+#                        lists its sources; with no
 #                        key the recording transcribes locally and says so)
 #   whisper_model        whisper.cpp model file (empty: large-v3-turbo, then
 #                        base.en, under ~/.cache/whisper)

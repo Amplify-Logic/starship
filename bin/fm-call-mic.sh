@@ -17,7 +17,7 @@
 # The transcription_engine setting picks the engine (bin/fm-call-lib.sh). With
 # "local" each chunk goes through whisper-cli on this Mac. With "deepgram" each
 # mixed chunk is sent to Deepgram by bin/fm-deepgram-stt.sh --segments (the key
-# comes from DEEPGRAM_API_KEY in the home's .env or the environment, and is
+# comes from bin/fm-deepgram-lib.sh, which lists its sources, and is
 # never written anywhere here) and deleted as soon as its lines are written,
 # like a local chunk; the audio therefore leaves this Mac for Deepgram, which
 # every request asks not to keep it (mip_opt_out). Deepgram is chosen but no

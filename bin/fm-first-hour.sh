@@ -38,8 +38,8 @@
 #     Remote Login (SSH)   something answers on this machine's SSH port, so
 #                          the inviter's Starship can help remotely
 #   Voice:
-#     Deepgram key         DEEPGRAM_API_KEY in the environment or the home's
-#                          .env (bin/fm-deepgram-lib.sh); never printed
+#     Deepgram key         found by bin/fm-deepgram-lib.sh, which lists its
+#                          sources; never printed
 #     Spoken voice         `bin/fm-speak.sh --check` prints ready; otherwise
 #                          its first missing piece is the hint
 # These are guided steps: the checklist explains them and checks what can be

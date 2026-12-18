@@ -71,7 +71,7 @@ Anarlog's local models need no key either.
 If you choose a cloud transcription provider in Anarlog, such as Deepgram, create the key in that provider's own console and paste it into Anarlog's settings on the Mac yourself.
 Never paste a key into a chat with the first mate, a worker, or any agent: a chat is logged, and a key that has been in one should be treated as leaked and replaced.
 Starship never reads, stores or needs that key; it reads only the transcripts Anarlog has already written.
-The desk floater's own Deepgram key lives in this home's gitignored `.env`, as [fork-configuration.md](fork-configuration.md#desk-voice-out-configspeak) describes, and is unrelated to Anarlog's.
+The desk floater's own Deepgram key is stored as [desk-floater.md](desk-floater.md#enablement) describes, and is unrelated to Anarlog's.
 
 ## Use it
 
