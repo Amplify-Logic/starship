@@ -41,6 +41,11 @@ import Foundation
 /// the one a new engine receives when the engine it replaced is torn down, is
 /// ignored.
 ///
+/// While a call is on, the captain can turn `keepsWarm` off (Call mode): the
+/// kept engine is let go, so macOS stops lowering the call's audio, and each
+/// capture builds its own engine, taking that second or two to start, and
+/// lets it go again when it stops.
+///
 /// Audio still on its way in when the key comes up (up to one tap buffer, a
 /// tenth of a second) would be lost by stopping at once, and a release often
 /// lands on the last syllable, so a finished capture keeps recording for
@@ -59,6 +64,19 @@ final class VoiceCapture {
     private let lock = NSLock()
     private var file: AVAudioFile?
     private var converter: CaptureConverter?
+
+    /// Whether an engine is kept between captures. Off, the engine exists
+    /// only while a capture runs.
+    var keepsWarm = true {
+        didSet {
+            if !keepsWarm {
+                releaseIfIdle()
+            }
+        }
+    }
+
+    /// Whether an engine is built now.
+    var isBuilt: Bool { engine != nil }
 
     init(makeEngine: @escaping () throws -> CaptureEngine = { try VoiceEngine() }) {
         self.makeEngine = makeEngine
@@ -80,8 +98,15 @@ final class VoiceCapture {
     }
 
     private func rebuildIfIdle() {
-        guard lock.withLock({ file == nil }) else { return }
+        guard keepsWarm, lock.withLock({ file == nil }) else { return }
         try? warm()
+    }
+
+    /// Lets the engine go while no capture runs and none is to be kept.
+    private func releaseIfIdle() {
+        guard !keepsWarm, lock.withLock({ file == nil }) else { return }
+        engine = nil
+        builtFor = nil
     }
 
     /// Starts recording into a new file at `url`.
@@ -128,7 +153,7 @@ final class VoiceCapture {
     }
 
     /// Stops capturing and closes the file at once; safe to call more than
-    /// once. The engine is kept for the next capture.
+    /// once. The engine is kept for the next capture while `keepsWarm` is on.
     func stop() {
         engine?.removeTap()
         engine?.stop()
@@ -136,6 +161,7 @@ final class VoiceCapture {
             file = nil
             converter = nil
         }
+        releaseIfIdle()
     }
 
     private func write(_ buffer: AVAudioPCMBuffer) {
@@ -201,6 +227,9 @@ final class VoiceEngine: CaptureEngine {
         }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        // Switched off explicitly, so macOS stops lowering other audio as
+        // soon as the engine is let go (Call mode).
+        try? engine.inputNode.setVoiceProcessingEnabled(false)
     }
 
     var inputFormat: AVAudioFormat { engine.inputNode.outputFormat(forBus: 0) }
