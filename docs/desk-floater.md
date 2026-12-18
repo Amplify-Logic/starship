@@ -190,7 +190,7 @@ The offer is a small record of its own beside the reply, because the spoken line
 
 You can talk while a reply is being spoken.
 The reply keeps playing, and it stays out of your message: the floater records with macOS voice processing, which removes the Mac's own playback from the microphone.
-macOS always lowers other audio a little while voice processing records; the floater sets that to the minimum, applied only while you are actually speaking, so a reply may dip briefly but is never paused or stopped.
+macOS always lowers other audio a little while voice processing records; the floater sets that to the minimum, so a reply may dip briefly but is never paused or stopped; for calls and videos that should not be lowered at all, see [Call mode](#call-mode).
 When the Mac's sound output is a Multi-Output Device or a virtual device such as BlackHole, voice processing listens against the Mac's built-in speakers instead.
 macOS cannot use a Multi-Output Device for it and picks a device inside it, and against a virtual device it leaves a MacBook's built-in microphone unboosted, so the recording would come out near silent.
 Recording starts the moment you press: once the microphone is allowed, the floater gets it ready when it opens and again after your audio devices change, so your first words are kept.
