@@ -5,8 +5,9 @@
 # Contract:
 #   fm_deepgram_api_key
 #     Print the API key to stdout when available. Prefer the process environment
-#     (DEEPGRAM_API_KEY). Otherwise read only that key from the home's gitignored
-#     .env. Never prints the key to stderr. Exit 0 with empty stdout when absent.
+#     (DEEPGRAM_API_KEY), then the macOS Keychain item starship-deepgram, then
+#     the home's gitignored .env. Never print the key to stderr.
+#     Exit 0 with empty stdout when absent.
 #   fm_deepgram_load_dotenv_key
 #     Internal: read one key from a .env-style file without sourcing it.
 #   fm_deepgram_tts_model / fm_deepgram_stt_model
@@ -63,6 +64,11 @@ fm_deepgram_api_key() {
   local key env_file
   if [ -n "${DEEPGRAM_API_KEY:-}" ]; then
     printf '%s' "$DEEPGRAM_API_KEY"
+    return 0
+  fi
+  if [[ "$OSTYPE" == darwin* ]] && command -v security >/dev/null 2>&1 &&
+    key=$(security find-generic-password -s starship-deepgram -w 2>/dev/null) && [ -n "$key" ]; then
+    printf '%s' "$key"
     return 0
   fi
   env_file="${FM_DEEPGRAM_ENV_FILE:-$FM_HOME/.env}"

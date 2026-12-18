@@ -7,7 +7,8 @@
 #   fm-deepgram-stt.sh --check-key
 #   fm-deepgram-stt.sh --help
 #
-# Reads DEEPGRAM_API_KEY from the environment or the home's gitignored .env.
+# Reads the Deepgram key from the environment (DEEPGRAM_API_KEY), the macOS
+# Keychain (starship-deepgram), or the home's gitignored .env, in that order.
 # Never logs the key. Default model: nova-3 (override with DEEPGRAM_STT_MODEL
 # in the environment or the home's gitignored .env; the environment wins).
 #
@@ -365,7 +366,7 @@ main() {
   if [ "$output" = check ]; then
     [ "$#" -eq 0 ] || refuse "usage: fm-deepgram-stt.sh --check-key"
     key=$(fm_deepgram_api_key)
-    [ -n "$key" ] || refuse "DEEPGRAM_API_KEY is not set (env or gitignored .env)"
+    [ -n "$key" ] || refuse "DEEPGRAM_API_KEY is not set (env, macOS Keychain, or gitignored .env)"
     check_key "$key"
   fi
   [ "$#" -eq 1 ] || refuse "usage: fm-deepgram-stt.sh [--json | --segments] <audio-file>"
@@ -373,7 +374,7 @@ main() {
   [ -f "$audio" ] || refuse "audio file not found: $audio"
 
   key=$(fm_deepgram_api_key)
-  [ -n "$key" ] || refuse "DEEPGRAM_API_KEY is not set (env or gitignored .env)"
+  [ -n "$key" ] || refuse "DEEPGRAM_API_KEY is not set (env, macOS Keychain, or gitignored .env)"
   model=$(fm_deepgram_stt_model)
   vocab=$FM_HOME/config/stt-vocabulary
   extra=$(vocab_query "$vocab" "$model")
