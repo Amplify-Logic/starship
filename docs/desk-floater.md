@@ -30,7 +30,9 @@ Exactly one fleet brain remains: the primary already running in this home.
 
 ## Enablement
 
-1. If you open the floater from Applications, store the Deepgram key in the macOS Keychain:
+1. Put `DEEPGRAM_API_KEY=...` in this home's gitignored `.env` (or export it).
+   If you open the floater from Applications, it gets no shell environment.
+   In that case, you can store the key in the macOS Keychain instead:
 
    ```sh
    security add-generic-password -U -s starship-deepgram -a "$USER" -w
