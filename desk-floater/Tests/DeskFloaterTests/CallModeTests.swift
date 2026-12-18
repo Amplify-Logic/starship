@@ -2,39 +2,9 @@ import CoreAudio
 import XCTest
 @testable import DeskFloater
 
-/// Call mode's kept switch, which output devices a hold silences, and how a
-/// call's mute control is read.
+/// Which output devices a Call mode hold silences, and how a call's mute
+/// control is read.
 final class CallModeTests: XCTestCase {
-    private var home: String!
-
-    override func setUp() {
-        super.setUp()
-        home = (NSTemporaryDirectory() as NSString).appendingPathComponent("call-mode-test-\(UUID().uuidString)")
-    }
-
-    override func tearDown() {
-        try? FileManager.default.removeItem(atPath: home)
-        super.tearDown()
-    }
-
-    // MARK: the switch
-
-    func testAHomeThatNeverTouchedCallModeStartsWithItOff() {
-        XCTAssertEqual(CallModeSwitch.load(home: home), CallModeSwitch.State(on: false, mutedVoice: false))
-    }
-
-    func testCallModeSurvivesARestartWithWhetherItMutedTheVoice() {
-        for state in [CallModeSwitch.State(on: true, mutedVoice: true),
-                      CallModeSwitch.State(on: true, mutedVoice: false)] {
-            XCTAssertTrue(CallModeSwitch.save(state, home: home))
-            XCTAssertEqual(CallModeSwitch.load(home: home), state)
-        }
-        XCTAssertTrue(CallModeSwitch.save(CallModeSwitch.State(on: false, mutedVoice: false), home: home))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: CallModeSwitch.path(home: home)),
-                       "off leaves no file behind")
-        XCTAssertEqual(CallModeSwitch.load(home: home), CallModeSwitch.State(on: false, mutedVoice: false))
-    }
-
     // MARK: silencing the sound
 
     func testAMutableOutputIsMutedItself() {

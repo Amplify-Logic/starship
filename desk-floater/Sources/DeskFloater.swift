@@ -1733,9 +1733,10 @@ final class FloaterModel: ObservableObject {
     @Published var screenTrusted = false
     /// Screenshots taken and not yet sent, counting any still being captured.
     @Published var shotCount = 0
-    /// Call mode (CallModeSwitch), kept per home: no warm microphone engine,
-    /// spoken replies muted, and the call silenced while Right Option is held.
-    @Published private(set) var callMode: Bool
+    /// Call mode (see CallMode.swift), off at every launch: no warm microphone
+    /// engine, spoken replies muted, and the call silenced while Right Option
+    /// is held.
+    @Published private(set) var callMode = false
 
     let repoRoot: String
     let fmHome: String
@@ -1798,13 +1799,16 @@ final class FloaterModel: ObservableObject {
     private var showTalking = false
 
     // Call mode muted the spoken voice, so leaving it unmutes it.
-    private var callMutedVoice: Bool
+    private var callMutedVoice = false
     // While Right Option is held in Call mode: the output devices silenced,
     // and the muting of the call's microphone (CallMic).
     private var callOutput: [OutputSilencer.Saved]?
     private var callHold: Task<CallMic.Hold, Never>?
-    // The call's microphone could not be muted for this hold.
-    private var callMicLeftOn = false
+    // The last unmuting of the call's microphone; the next muting waits for
+    // it, so the two never run out of order.
+    private var callRestore: Task<Void, Never>?
+    // What muting the call's microphone did for this hold, once known.
+    private var callMicResult: CallMic.Hold?
 
     init(repoRoot: String, fmHome: String) {
         self.repoRoot = repoRoot
@@ -1817,10 +1821,6 @@ final class FloaterModel: ObservableObject {
         let look = FloaterLook.load(repoRoot: repoRoot, fmHome: fmHome)
         FloaterLook.current = look
         motion = ReplyMotion.load(home: fmHome, defaults: look.motionDefaults)
-        let call = CallModeSwitch.load(home: fmHome)
-        callMode = call.on
-        callMutedVoice = call.mutedVoice
-        capture.keepsWarm = !call.on
         muteTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refreshMute()
@@ -2562,9 +2562,6 @@ final class FloaterModel: ObservableObject {
             callMutedVoice = false
             warmMicrophone()
         }
-        if !CallModeSwitch.save(CallModeSwitch.State(on: on, mutedVoice: callMutedVoice), home: fmHome) {
-            NSLog("DeskFloater: could not keep the Call mode switch in %@", CallModeSwitch.path(home: fmHome))
-        }
     }
 
     /// Silences the Mac and mutes the call's microphone for a Right Option
@@ -2572,12 +2569,16 @@ final class FloaterModel: ObservableObject {
     private func holdCall() {
         releaseCall()
         callOutput = OutputSilencer.silence()
-        let task = Task.detached(priority: .userInitiated) { CallMic.muteCall() }
+        let previous = callRestore
+        let task = Task.detached(priority: .userInitiated) { () -> CallMic.Hold in
+            await previous?.value
+            return CallMic.muteCall()
+        }
         callHold = task
         Task { [weak self] in
             let hold = await task.value
-            guard let self, self.callHold == task, hold == .failed else { return }
-            self.callMicLeftOn = true
+            guard let self, self.callHold == task else { return }
+            self.callMicResult = hold
             if self.mode == .recording {
                 self.status = self.listeningStatus
             }
@@ -2591,10 +2592,10 @@ final class FloaterModel: ObservableObject {
             OutputSilencer.restore(saved)
             callOutput = nil
         }
-        callMicLeftOn = false
+        callMicResult = nil
         if let task = callHold {
             callHold = nil
-            Task.detached(priority: .userInitiated) {
+            callRestore = Task.detached(priority: .userInitiated) {
                 CallMic.restore(await task.value)
             }
         }
@@ -2681,7 +2682,11 @@ final class FloaterModel: ObservableObject {
         }
         if callMode {
             // The cue that the slower Call mode start is done.
-            return callMicLeftOn ? "Speak now - call mic on" : "Speak now"
+            switch callMicResult {
+            case .failed: return "Speak now - call mic on"
+            case .noCall: return "Speak now - call not muted"
+            default: return "Speak now"
+            }
         }
         return "Listening…"
     }
@@ -3130,7 +3135,7 @@ final class FloaterModel: ObservableObject {
 }
 
 /// Option B, "Quiet": two round buttons, Talk and a smaller Show, and the
-/// small Call mode switch (CallModeSwitch), with the status line under them on a small paper card, and the reply bubble below.
+/// small Call mode switch, with the status line under them on a small paper card, and the reply bubble below.
 /// The rare controls are on the bubble, only while they mean something: Stop
 /// while a line plays or Firstmate acts on an offer, the speaker mark while a
 /// line plays or the voice is muted, and Hear again under a reply. Voice volume

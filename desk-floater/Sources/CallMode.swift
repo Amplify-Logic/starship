@@ -3,61 +3,20 @@ import ApplicationServices
 import CoreAudio
 import Foundation
 
-/// Call mode, for when the captain is on a call or watching a video.
-///
-/// The warm voice-processing engine (VoiceCapture) makes macOS lower every
-/// other sound on the Mac, so a call or a video plays quietly while the
-/// floater runs. In Call mode the floater lets that engine go and builds one
-/// only while Right Option is held, so a capture takes a second or two to
-/// start; the status line says when it is listening. While Right Option is
-/// held, the Mac's sound is silenced and the call's microphone is muted
-/// (CallMic), so the call hears none of the voice note, and both come back on
-/// release. Spoken replies are muted through bin/fm-speak.sh for as long as
-/// Call mode is on; the reply bubble still shows every reply.
-///
-/// The choice is kept per home in state/desk-voice/call-mode, so it survives
-/// restarting the floater. The file holds `voice-muted` when Call mode muted
-/// the voice itself, so leaving Call mode unmutes only a voice it muted.
-enum CallModeSwitch {
-    struct State: Equatable {
-        var on: Bool
-        /// Call mode muted the spoken voice, so leaving it unmutes it.
-        var mutedVoice: Bool
-    }
-
-    static let mutedVoiceLine = "voice-muted"
-
-    static func path(home: String) -> String {
-        (home as NSString).appendingPathComponent("state/desk-voice/call-mode")
-    }
-
-    static func load(home: String) -> State {
-        guard let text = try? String(contentsOfFile: path(home: home), encoding: .utf8) else {
-            return State(on: false, mutedVoice: false)
-        }
-        let lines = text.split(whereSeparator: \.isNewline).map {
-            $0.trimmingCharacters(in: .whitespaces)
-        }
-        return State(on: true, mutedVoice: lines.contains(mutedVoiceLine))
-    }
-
-    /// Keeps the state; false when it could not be kept.
-    @discardableResult
-    static func save(_ state: State, home: String) -> Bool {
-        let file = path(home: home)
-        let manager = FileManager.default
-        guard state.on else {
-            guard manager.fileExists(atPath: file) else { return true }
-            return (try? manager.removeItem(atPath: file)) != nil
-        }
-        let dir = (file as NSString).deletingLastPathComponent
-        guard (try? manager.createDirectory(atPath: dir, withIntermediateDirectories: true)) != nil else {
-            return false
-        }
-        let body = state.mutedVoice ? mutedVoiceLine + "\n" : ""
-        return manager.createFile(atPath: file, contents: Data(body.utf8))
-    }
-}
+// Call mode, for when the captain is on a call or watching a video.
+//
+// The warm voice-processing engine (VoiceCapture) makes macOS lower every
+// other sound on the Mac, so a call or a video plays quietly while the
+// floater runs. In Call mode the floater lets that engine go and builds one
+// only while Right Option is held, so a capture takes a second or two to
+// start; the status line says when it is listening. While Right Option is
+// held, the Mac's sound is silenced and the call's microphone is muted
+// (CallMic), so the call hears none of the voice note, and both come back on
+// release. Spoken replies are muted through bin/fm-speak.sh for as long as
+// Call mode is on; the reply bubble still shows every reply.
+//
+// Call mode lives only in the running floater (FloaterModel.callMode) and is
+// always off when the floater starts.
 
 /// Silences the Mac's sound output while Right Option is held in Call mode,
 /// and puts each device back as it was.
