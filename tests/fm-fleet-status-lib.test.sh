@@ -662,6 +662,41 @@ test_one_tasks_bucket_is_read_whole_in_a_fresh_shell() {
   pass "fleet status: one task's bucket reads whole in a fresh shell, an ask-user gate and a green ship done included"
 }
 
+# A task whose recorded pr= merged has landed and waits only for cleanup, so
+# every surface the fold feeds files it finished, whatever its run or its
+# worker's last line still says: on 2026-12-17 a lane whose PR merged a week
+# before still read as checks running. The merge poll's notification names the
+# PR it saw merge (bin/fm-pr-lib.sh), so a notification for another PR leaves
+# the task where its line puts it.
+test_a_task_whose_recorded_pr_merged_is_finished_everywhere() {
+  local out id
+  reset_state
+  for id in landed green open other; do
+    fm_write_meta "$STATE/$id.meta" kind=ship mode=no-mistakes "pr=https://github.com/o/r/pull/7$((${#id}))"
+  done
+  printf '%s\n' 'state: working · source: run-step · validating (running) · run: r1' > "$FLEET_FIX/landed"
+  for id in green open other; do
+    printf '%s\n' "state: done · source: status-log · PR https://github.com/o/r/pull/7${#id} checks green" > "$FLEET_FIX/$id"
+  done
+  printf 'fm-pr-poll-merge-notified-v1\ngithub\ngithub.com\no/r\n76\n' > "$STATE/landed.pr-poll-merge-notified"
+  printf 'fm-pr-poll-merge-notified-v1\ngithub\ngithub.com\no/r\n75\n' > "$STATE/green.pr-poll-merge-notified"
+  printf 'fm-pr-poll-merge-notified-v1\ngithub\ngithub.com\no/r\n9\n' > "$STATE/other.pr-poll-merge-notified"
+  chmod 600 "$STATE"/*.pr-poll-merge-notified
+  for id in landed green open other; do
+    out=$(FM_FLEET_STATE_READER="$BINDIR/fake-crew-state" \
+      bash -uc '. "$1/bin/fm-fleet-status-lib.sh"; fm_fleet_task_bucket "$2" "$3"' _ "$ROOT" "$STATE" "$id" 2>&1) \
+      || fail "$id could not be folded: $out"
+    printf '%s=%s ' "$id" "$out"
+  done > "$TMP_ROOT/buckets"
+  assert_equals "landed=finished green=finished open=ready other=ready " "$(cat "$TMP_ROOT/buckets")" \
+    "the fold over a merged recorded PR"
+  out=$(FM_FLEET_STATE_READER="$BINDIR/fake-crew-state" \
+    bash -uc '. "$1/bin/fm-fleet-status-lib.sh"; fm_owner_calls "$2"' _ "$ROOT" "$STATE" 2>&1) \
+    || fail "the owner's calls failed: $out"
+  assert_equals "$(printf 'merge\topen\nmerge\tother')" "$(sort <<<"$out")" "the owner's calls leave out merged work"
+  pass "fleet status: a task whose recorded PR merged is finished in the fold and the owner's calls"
+}
+
 # backlog_row <line>: append one row to this case's backlog, the home that owns
 # $STATE, in the markdown shape tasks-axi writes.
 backlog_row() {
@@ -1193,6 +1228,7 @@ test_under_load_the_last_good_reading_stands_in_for_unknown
 test_a_done_waits_on_the_captain_only_when_it_is_the_ready_report
 test_a_workers_question_needs_firstmate_not_the_captain
 test_one_tasks_bucket_is_read_whole_in_a_fresh_shell
+test_a_task_whose_recorded_pr_merged_is_finished_everywhere
 test_the_owners_calls_are_live_decisions_and_ready_merges
 test_the_owners_calls_come_through_a_non_markdown_adapter
 test_a_second_mates_ready_prs_are_the_owners_calls

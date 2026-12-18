@@ -74,6 +74,7 @@ Any other status-log `done`, such as a scout report Firstmate reads first, is Fi
 A no-mistakes build committed and handed off before validation reads `blocked` from the canonical reader, a handoff waiting for the pipeline trigger, so it counts under `needs a look` as Firstmate's turn and never as `ready to merge`.
 Any other `parked · run-step` gate is the pipeline still carrying the task through its checks, so it counts as `busy` (validating) whether or not its worker lives, as the Factory pane shows it busy at `checking`: on 2026-11-19 the strip read 0 busy while the pane showed two workers parked in their checks.
 A `done` whose PR was merged or closed waits on nobody and counts in no figure at all.
+So does any task whose recorded PR merged (`fm_dod_recorded_pr_merged` in `bin/fm-dod-lib.sh`: the merge poll's notification or retirement receipt for that very PR), whatever its run or its worker's last line still says, since the work landed and waits only for cleanup.
 `needs a look` covers `blocked` and a worker's question, and `failed` the failures, which are the states that need Firstmate rather than time.
 
 ### Live agents and stopped records

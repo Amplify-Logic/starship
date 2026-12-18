@@ -678,6 +678,55 @@ def alive_ids(tasks: List[Dict[str, Any]]) -> set:
             if "\t" in line and line.split("\t", 1)[1].strip() == "alive"}
 
 
+PR_NUMBER_RE = re.compile(r"^https?://[^/\s]+\S*?(?:/pull/(\d+)|/-/merge_requests/(\d+)|/c/\S+?/\+/(\d+)(?:/\d+)?)/?(?:[?#]\S*)?$")
+
+
+def pr_number(url: Optional[str]) -> Optional[str]:
+    """A change's number as the forge shows it ("#417"), or None for no URL or one with no number.
+
+    It reads the shapes fm_pr_url_parse in bin/fm-pr-lib.sh accepts: GitHub's
+    /pull/<n>, GitLab's /-/merge_requests/<n> and Gerrit's /c/<project>/+/<n>,
+    whose number is the change's, never a patchset after it.
+    """
+    found = PR_NUMBER_RE.match(url or "")
+    number = found and next((group for group in found.groups() if group), None)
+    return "#" + number if number else None
+
+
+def merged_pr_ids(home: str, tasks: List[Dict[str, Any]]) -> set:
+    """The tasks whose recorded pr= merged, in one bash call.
+
+    fm_dod_recorded_pr_merged in bin/fm-dod-lib.sh owns that reading: the merge
+    poll's notification or retirement receipt for that very PR. The shared fold
+    (_fm_fleet_bucket) already files such work as finished; this only tells the
+    pane that a finished job landed rather than being Starship's turn.
+    """
+    lines = []
+    state = os.path.join(home, "state")
+    for task in tasks:
+        meta = (((task.get("paths") or {}).get("meta") or {}).get("path") or "")
+        # Only a task with a merge record is asked about, so a fleet with none
+        # costs no shell at all.
+        if task.get("id") and meta and any(
+                os.path.exists(os.path.join(state, "%s.%s" % (task["id"], kind)))
+                for kind in ("pr-poll-merge-notified", "pr-poll-retirement")):
+            lines.append("%s\t%s" % (task["id"], meta))
+    if not lines:
+        return set()
+    script = (
+        '. "$1/fm-dod-lib.sh" || exit 1\n'
+        'while IFS="$(printf "\\t")" read -r id meta; do\n'
+        '  if fm_dod_recorded_pr_merged "$2" "$id" "$meta" 2>/dev/null </dev/null; then printf "%s\\n" "$id"; fi\n'
+        'done\n'
+    )
+    try:
+        out = subprocess.run(["bash", "-c", script, "fm-factory", BIN, state],
+                             input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return set(out.stdout.split()) if out.returncode == 0 else set()
+
+
 def overview_reading(home: str) -> Optional[Dict[str, Any]]:
     """The overview reading the bridge strip and the status bar show.
 
@@ -1886,6 +1935,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
     unverified_alive = alive_ids([t for t in tasks if not buckets.get(t["id"])
                                   and (t.get("current_state") or {}).get("source") == "run-step"
                                   and (t.get("current_state") or {}).get("state") == "unknown"])
+    merged = merged_pr_ids(home, [t for t in tasks if buckets.get(t["id"]) == "finished"])
     running_ids = []
     for task in tasks:
         row = row_of.get(task["id"])
@@ -1949,7 +1999,7 @@ def build_record(home: str, now: int, snapshot: Dict[str, Any], since: Optional[
                               "for": "you", "pr": pr, "checking": False,
                               "read": read_sources(home, task["id"])})
         elif bucket == "finished":
-            job.update(state="finished" if "PR merged" in detail else "with Starship")
+            job.update(state="finished" if "PR merged" in detail or task["id"] in merged else "with Starship")
         elif bucket == "paused":
             job.update(state="waiting")
             found = UNTIL_RE.search(detail)
@@ -4131,11 +4181,14 @@ def screen(view: View) -> Dict[str, Any]:
 
     def job_of(job: Dict[str, Any]) -> Dict[str, Any]:
         words, elapsed, quiet = view.job_words(job)
+        number = pr_number(job.get("pr"))
         colour = "amber" if job["state"] == "busy" else STATE_COLOUR.get(job["state"], "faint")
         return {"id": job["id"], "title": job["title"], "state": job["state"], "words": words, "elapsed": elapsed,
                 "colour": colour, "quiet": quiet,
                 "step": STEPS.index(job["step"]) if job.get("step") in STEPS else 1,
                 "queue": job_queue_words(job) if job.get("queue") else "", "read": bool(job.get("read")),
+                # Its change, as a link and its number ("#417"), when it has one.
+                "pr": job.get("pr") if number else None, "pr_number": number,
                 # Whether a live copy of its worker can be watched (MIRROR_KEEP), as `follow` keeps one.
                 "live": bool(job.get("started")) and job["state"] in MIRROR_KEEP}
 

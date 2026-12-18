@@ -111,6 +111,7 @@ The band and both project views are drawn from what the terminal's own regions s
 The page chooses no call and counts nothing itself, so it cannot disagree with the terminal; a worker whose checks are running counts as busy in the lamps and the counts, as it does on the worker's own row ([factory-pane.md](factory-pane.md)).
 It reads them again about every three seconds while visible. Opening the page is not a look for what each factory tells as new; pressing one of its buttons or keys on Factories is, as a key press in the pane is, and one on a project tab is not, as a key in a factory's own tab is not.
 A worker shows the step it is on and the one line it says about what it is doing; [Watch this worker](#watch-this-worker) opens a copy of its screen.
+A job with a pull request shows its number beside the title, such as `#417`, which opens the pull request.
 A long title shows on one or two lines; click it to read the rest, and a call's title shows whole once its card is open.
 A web address in a title or the feed reads as a short label, such as `the pull request`, that opens the link.
 

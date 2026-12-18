@@ -1759,6 +1759,7 @@ def parse_fields(text: str) -> Dict[str, str]:
 
 def _job_model(job: Dict[str, Any]) -> Dict[str, Any]:
     busy = job.get("state") == "busy"
+    pr = str(job.get("pr") or "")
     return {
         "id": job.get("id"),
         "title": job.get("title") or "",
@@ -1771,6 +1772,9 @@ def _job_model(job: Dict[str, Any]) -> Dict[str, Any]:
         "mark": MARKS.get(job.get("colour") or "", ""),
         "queue": plain_phrase(job.get("queue")),
         "read": bool(job.get("read")),
+        # Its change's number ("#417"), linked to the change, when it has one.
+        "pr": pr if pr.startswith(("https://", "http://")) and job.get("pr_number") else "",
+        "pr_number": (job.get("pr_number") or "") if pr.startswith(("https://", "http://")) else "",
     }
 
 
@@ -3686,6 +3690,7 @@ details.news.settled .more b{font-weight:600}
 .job-top .dot{align-self:center}
 .job-title{flex:1;min-width:0;font-weight:600;font-size:.9rem}
 .mins{font-size:.8rem;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.prn{font-size:.8rem;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
 .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.25rem;margin-top:.45rem}
 .steps li{font-size:.78rem;color:var(--ink-2);padding-top:.3rem;border-top:.2rem solid var(--line);border-radius:.125rem;line-height:1.2;display:flex;gap:.2rem;align-items:flex-start}
 .steps li svg{font-size:.84rem;margin-top:.03rem}
@@ -5058,10 +5063,15 @@ function callCard(n,ownTab){
   if(mineTalk)body.appendChild(talkBox(talk.kind==='change'?'What should change?':'Talk it through'));
   card.appendChild(body);return card;
 }
+function prLink(job){
+  if(!job.pr||!job.pr_number)return null;
+  const a=el('a','prn',job.pr_number);a.href=job.pr;a.target='_blank';a.rel='noopener noreferrer';
+  a.title='Open the change '+job.pr_number;return a;
+}
 function jobCard(job,p,watch){
   const card=el('div','job'+(!watch&&selJob===job.id?' sel':''));card.dataset.job=job.id;
   const top=el('div','job-top');
-  add(top,el('span','dot work'),clip('job-title',V.plainText(job.title),'job:'+job.id),job.elapsed?el('span','mins',job.elapsed):null);
+  add(top,el('span','dot work'),clip('job-title',V.plainText(job.title),'job:'+job.id),prLink(job),job.elapsed?el('span','mins',job.elapsed):null);
   card.appendChild(top);card.appendChild(steps(job));
   const foot=el('div','job-foot');
   foot.appendChild(el('span','doing'+(job.quiet?' quiet':''),job.words));
@@ -5071,7 +5081,7 @@ function jobCard(job,p,watch){
 }
 function jobLine(job,p){
   const line=el('div','jobline'+(selJob===job.id?' sel':''));line.dataset.job=job.id;
-  add(line,el('span','dot '+job.mark),clip('t',V.plainText(job.title),'job:'+job.id),el('span','w '+job.mark,job.words));
+  add(line,el('span','dot '+job.mark),clip('t',V.plainText(job.title),'job:'+job.id),prLink(job),el('span','w '+job.mark,job.words));
   if(job.read)line.appendChild(btn('btn small plain','Read the report','read',{factory:p.id,job:job.id}));
   return line;
 }
