@@ -25,6 +25,7 @@ export FM_DEEPGRAM_ENV_FILE=/dev/null
 
 SPEAK="$ROOT/bin/fm-speak.sh"
 TMP_ROOT=$(fm_test_tmproot fm-speak)
+fm_hide_deepgram_keychain "$TMP_ROOT/keychain-bin"
 
 # Each case gets its own home, its own fake owner, and its own speaker log, so
 # one case can never read another's state.

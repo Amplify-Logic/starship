@@ -19,6 +19,7 @@ unset DEEPGRAM_API_KEY GLASSES_ANNOUNCE_CONFIG || true
 export FM_DEEPGRAM_ENV_FILE=/dev/null
 
 TMP_ROOT=$(fm_test_tmproot fm-claude-reply-speak)
+fm_hide_deepgram_keychain "$TMP_ROOT/keychain-bin"
 fm_git_identity fmtest fmtest@example.invalid
 
 FAKEBIN=$(fm_fakebin "$TMP_ROOT/fakebin")
