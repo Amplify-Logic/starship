@@ -361,6 +361,7 @@ family_for_basename() {
     fm-mail.test.sh|fm-mail-check.test.sh|\
     fm-turnend-foreign-owner-arm-fix.test.sh|\
     fm-wake-queue.test.sh|fm-watch-arm.test.sh|fm-watch-checkpoint.test.sh|fm-watch-recovery-loop.test.sh|\
+    fm-watch-doorbell.test.sh|fm-watch-fast-wake.test.sh|\
     fm-codex-stop-park.test.sh|\
     fm-watch-inbox-meta.test.sh|fm-watch-meta-index.test.sh|fm-watch-open-decisions.test.sh|\
     fm-watch-triage.test.sh|fm-watch-beacon-progress.test.sh|fm-watch-triage-pause.test.sh|\
@@ -2040,10 +2041,10 @@ families_for_changed_path() {
       printf '%s\n' "__unmapped__:$path"
       ;;
     # Standalone public prose (VISION, GROK_BOT, ONBOARDING, CHANGELOG,
-    # SECURITY) and .greptile/ code-review configuration carry no executable
-    # surface, so they have no test ownership, exactly like README and docs
-    # beside them.
-    README.md|VISION.md|GROK_BOT.md|ONBOARDING.md|CHANGELOG.md|SECURITY.md|LICENSE|assets/*|docs/*|.gitignore|.greptile/*)
+    # SECURITY, the localized READMEs) and .greptile/ code-review configuration
+    # carry no executable surface, so they have no test ownership, exactly like
+    # README and docs beside them.
+    README.md|README.*.md|VISION.md|GROK_BOT.md|ONBOARDING.md|CHANGELOG.md|SECURITY.md|LICENSE|assets/*|docs/*|.gitignore|.greptile/*)
       ;;
     *)
       if [ -e "$path" ]; then
