@@ -1203,7 +1203,7 @@ Before that Enter, the adapter continues only when the selected composer shows t
 A mid-turn Claude can draw a long payload slowly, so the composer is read again every 0.2 seconds for up to about 2 seconds after typing before the payload counts as missing (`fm_backend_herdr_payload_reads`).
 Every herdr adapter composer read (`fm_backend_herdr_composer_state`, `fm_backend_herdr_composer_content`) captures the full visible viewport, never a bounded tail.
 An overlay Claude renders between the composer and the pane bottom - the slash-command popup is the verified shape - pushes the composer outside a tail window, and the composer is by definition inside the viewport.
-[`bin/fm-task-inbox-lib.sh`](../bin/fm-task-inbox-lib.sh) owns the separate shared inbox pending-line confirmation read.
+See [steering-inbox doorbell recovery](configuration.md#steering-inbox-doorbell-recovery) for the separate path that checks for an unsent doorbell in the composer.
 Dated measurement: docs/verification/runtime-backends.md "Claude exit behind the slash-command popup".
 
 That comparison ignores whitespace and U+2063, the invisible mark that starts operational inputs and ends the from-firstmate label.
@@ -1477,7 +1477,7 @@ The watcher maps the pane back to the task and skips these:
 ### Polling fallback
 
 The push path only shortens latency.
-Polling runs every cycle and remains the permanent fallback when any of these is unavailable:
+Polling remains the permanent fallback when any of these is unavailable:
 
 - Protocol 16.
 - The event schema.
@@ -1487,6 +1487,7 @@ Polling runs every cycle and remains the permanent fallback when any of these is
 - Repeated reader execution.
 
 There is still one watcher process; the event reader is a bounded child of that watcher.
+See [fast watcher wake](configuration.md#fast-watcher-wake-configwatch-fast-wake) for early rescans from completion edges.
 
 `tests/fm-backend-herdr-eventwait-smoke.test.sh`, `tests/fm-transition-lib.test.sh`, and `tests/fm-supervision-events.test.sh` cover capability, subscribe-then-reconcile ordering, dedupe, exemptions, and polling fallback.
 
