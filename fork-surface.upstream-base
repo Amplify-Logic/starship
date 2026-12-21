@@ -1,4 +1,4 @@
-# upstream_base = 94a0ec7a9986f1f5118e867d7dd87a86d0bedd21
+# upstream_base = ed7ea46a36af068badcd1c2adbcd268f3e75cd55
 .agents/hooks.json
 .agents/skills/afk/SKILL.md
 .agents/skills/agent-skill-trigger-index/SKILL.md
@@ -124,7 +124,18 @@ CLAUDE.md
 CONTRIBUTING.md
 GROK_BOT.md
 LICENSE
+README.ar.md
+README.de.md
+README.es.md
+README.fr.md
+README.ja.md
+README.ko.md
 README.md
+README.pt-BR.md
+README.ru.md
+README.vi.md
+README.zh-CN.md
+README.zh-Hant.md
 VISION.md
 assets/banner.png
 bin/backends/cmux.sh
@@ -401,6 +412,7 @@ bin/fm-wake-lib.sh
 bin/fm-warm-compact-lib.sh
 bin/fm-watch-arm.sh
 bin/fm-watch-checkpoint.sh
+bin/fm-watch-doorbell.sh
 bin/fm-watch-key-lib.sh
 bin/fm-watch.sh
 bin/fm-worker-account-lib.sh
@@ -883,6 +895,8 @@ tests/fm-warm-compact.test.sh
 tests/fm-watch-arm.test.sh
 tests/fm-watch-beacon-progress.test.sh
 tests/fm-watch-checkpoint.test.sh
+tests/fm-watch-doorbell.test.sh
+tests/fm-watch-fast-wake.test.sh
 tests/fm-watch-inbox-meta.test.sh
 tests/fm-watch-meta-index.test.sh
 tests/fm-watch-open-decisions.test.sh
