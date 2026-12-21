@@ -22,6 +22,7 @@ The same catch-up added the upstream's projection-lock cases to `tests/fm-spawn-
 The upstream catch-up through `40225729` added five serial scripts: `tests/fm-ask-freshness.test.sh` (1000 ms), `tests/fm-primary-boot.test.sh` (1512 ms), `tests/fm-primary-hook-scope.test.sh` (4122 ms), and `tests/fm-watch-meta-index.test.sh` (2703 ms) carry the upstream's committed CI hints, and `tests/fm-spawn-shell-history-ignorespace.test.sh` carries a provisional 60000 ms hint above one local macOS run of about 44 seconds, until the next refresh.
 The upstream catch-up through `94a0ec7a` added four serial scripts: `tests/fm-abacusai-harness.test.sh` (15000 ms) and `tests/fm-abacusai-signals-live-e2e.test.sh` (345 ms) carry the upstream's provisional hints, and `tests/fm-progress-sweep.test.sh` and `tests/fm-contributions-reraise.test.sh` stay unhinted on the default, as upstream left them, until the next refresh.
 The upstream catch-up through `ed7ea46a` added two serial scripts, `tests/fm-watch-doorbell.test.sh` and `tests/fm-watch-fast-wake.test.sh`, which also stay unhinted on the default, as upstream left them, until the next refresh.
+That catch-up also grew `tests/fm-watch-triage-pause.test.sh` by fourteen cases, so its stale 621016 ms hint packed serial shard 5 to the 30-minute step cap on run [50820369823](https://github.com/Amplify-Logic/starship/actions/runs/50820369823); the script carries that run's provisional 1130846 ms measurement until the next refresh, and the serial lane moved from eighteen to nineteen shards so the largest shard packs under the 1200000 ms target.
 
 The parallel table, the `parallel-hint` rows, keeps the slowest successful `duration_ms` per script.
 It was refreshed on 2026-09-30 from five Ubuntu CI runs: [36583881812](https://github.com/kunchenguid/firstmate/actions/runs/36583881812), [36658498535](https://github.com/kunchenguid/firstmate/actions/runs/36658498535), [36663947738](https://github.com/kunchenguid/firstmate/actions/runs/36663947738), [36664663190](https://github.com/kunchenguid/firstmate/actions/runs/36664663190), and [36669175457](https://github.com/kunchenguid/firstmate/actions/runs/36669175457), using their uploaded portable timing artifacts and completed `FM_TEST_END` log markers.
@@ -138,9 +139,9 @@ Its `--list-files` interface exposes partition membership; `tests/fm-lint.test.s
 The workflow uploads each partition's quiet telemetry plus its per-root lifecycle sidecar to distinguish analysis cost, memory use, and host contention.
 No fast mode or paid runner provisioning is part of this layout.
 
-The longer-term performance objective remains a complete green run under fifteen minutes including start delay, but the three watch-triage members still sum to about 26 minutes of CI test time.
+The longer-term performance objective remains a complete green run under fifteen minutes including start delay, but the three watch-triage members still sum to about 34 minutes of CI test time.
 The immediate packing target is the runner's modeled script budget, not a claim that more shards alone can make an indivisible script faster.
-The layout uses twenty-six long-lived Linux jobs (eighteen serial, three parallel, Herdr, four lint), plus short checks and macOS; insufficient shared account capacity can erase the packing gain.
+The layout uses twenty-seven long-lived Linux jobs (nineteen serial, three parallel, Herdr, four lint), plus short checks and macOS; insufficient shared account capacity can erase the packing gain.
 Compare complete before/after runs, preserve cancelled and partial-run evidence, and measure a representative normal-run sample before claiming a P95 improvement.
 The workflow retains per-PR supersession and keeps only the newest of close main pushes' runs, without changing the compliance workflow's event semantics.
 
