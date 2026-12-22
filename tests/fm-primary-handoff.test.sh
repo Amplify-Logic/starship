@@ -1966,6 +1966,9 @@ test_profile_reads_back_from_every_launch_line() {
   done
   read_back=$(bash -c '. "$1/bin/fm-primary-handoff-lib.sh"; fm_handoff_profile_from_argv "node /x/pi --name FIRSTMATE"' _ "$ROOT")
   assert_equals pi "$read_back" "a node-hosted launch line did not read back"
+  # A session launched before the Opus pin moved to 5.6 still reads back as claude-opus.
+  read_back=$(bash -c '. "$1/bin/fm-primary-handoff-lib.sh"; fm_handoff_profile_from_argv "claude --model claude-opus-5-5 --effort medium --name FIRSTMATE"' _ "$ROOT")
+  assert_equals claude-opus "$read_back" "an Opus 5.5 launch line did not read back as claude-opus"
   pass "every primary profile reads back from its own launch line"
 }
 

@@ -13,7 +13,7 @@
 #                 No context-window flag either: see "Context window" below.
 #   claude-fable  claude --model claude-fable-5-1 --effort <value> --name FIRSTMATE
 #                 <permission flag>
-#   claude-opus   claude --model claude-opus-5-5 --effort <value> --name FIRSTMATE
+#   claude-opus   claude --model claude-opus-5-6 --effort <value> --name FIRSTMATE
 #                 <permission flag>
 #                 Every Claude profile (claude-fable, claude-fable52,
 #                 claude-opus) takes its permission flag from the first trimmed
@@ -1051,7 +1051,7 @@ case "$PROFILE" in
   pi) CLI=pi ;;
   claude-fable) CLI=claude; CLAUDE_MODEL=claude-fable-5-1 ;;
   claude-fable52) CLI=claude; CLAUDE_MODEL=claude-fable-5-2 ;;
-  claude-opus) CLI=claude; CLAUDE_MODEL=claude-opus-5-5 ;;
+  claude-opus) CLI=claude; CLAUDE_MODEL=claude-opus-5-6 ;;
   codex) CLI=codex ;;
   astra) CLI=codex ;;
   opencode) CLI=opencode ;;

@@ -819,7 +819,8 @@ fm_handoff_profile_from_argv() {  # <command-line>
   case "$cli:$model" in
     claude:claude-fable-5-1) printf 'claude-fable\n' ;;
     claude:claude-fable-5-2) printf 'claude-fable52\n' ;;
-    claude:claude-opus-5-5) printf 'claude-opus\n' ;;
+    # 5.5 stays so a session launched before the launcher moved to 5.6 still reads back.
+    claude:claude-opus-5-6|claude:claude-opus-5-5) printf 'claude-opus\n' ;;
     codex:gpt-6-astra) printf 'astra\n' ;;
     codex:) printf 'codex\n' ;;
     pi:) printf 'pi\n' ;;
