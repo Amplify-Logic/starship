@@ -135,7 +135,7 @@ You should see: Claude Code open inside the `starship` folder, ready for a messa
 
 That first launch also sets up your home with Starship's starter settings, with nothing to copy:
 
-- **Which model does which job.** Opus 5.5 does nearly everything; Sonnet 5.5 and Haiku 5.5 take only small, fully specified chores, so a Claude Pro or Max 5x plan lasts.
+- **Which model does which job.** Your first mate runs on Opus 5.6; among workers, Opus 5.5 does nearly everything; Sonnet 5.5 and Haiku 5.5 take only small, fully specified chores, so a Claude Pro or Max 5x plan lasts.
 - **How hard your first mate thinks.** It follows your Claude plan: `medium` on Pro, `high` on Max 5x, and `xhigh` only on Max 20x. The launch line names the level and your plan.
   A Team or Enterprise seat does not report a plan Starship can read, so it gets `high` and the launch line says "the default when the Claude plan cannot be read"; that is expected, not an error.
 - **Transcription words** for the desk floater; replies stay text unless you set up [desk voice-out](docs/fork-configuration.md#desk-voice-out-configspeak).
