@@ -134,7 +134,7 @@ test_profiles_and_root() {
     "Pi dry-run leaked the Claude pressure-reap env line"
 
   out=$(dry claude-opus)
-  assert_contains "$out" "'claude' '--model' 'claude-opus-5-5' '--effort' 'high' '--name' 'FIRSTMATE' '--dangerously-skip-permissions'" \
+  assert_contains "$out" "'claude' '--model' 'claude-opus-5-6' '--effort' 'high' '--name' 'FIRSTMATE' '--dangerously-skip-permissions'" \
     "Claude Opus profile did not pin model, default effort, role, and bypass"
   assert_contains "$out" "CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1" \
     "Claude Opus dry-run omitted the background-shell pressure-reap disable"
@@ -985,8 +985,8 @@ test_claude_effort() {
   out=$(dry claude-opus 2>/dev/null)
   assert_contains "$out" "'--effort' 'medium'" \
     "primary-effort medium did not apply to Claude Opus"
-  assert_contains "$out" "'--model' 'claude-opus-5-5'" \
-    "primary-effort medium lost the Opus 5.5 model pin"
+  assert_contains "$out" "'--model' 'claude-opus-5-6'" \
+    "primary-effort medium lost the Opus 5.6 model pin"
 
   printf '  medium \n' > "$effort_file"
   out=$(dry claude-opus 2>/dev/null)
