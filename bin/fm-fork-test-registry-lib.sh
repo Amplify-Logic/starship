@@ -241,6 +241,8 @@ fork_registry_probe_paths() { # <glob>
   # A wildcard glob is never itself a path. Passing its text to the upstream
   # map would reach the reference fallback as a literal string and could claim
   # a shadow that no real path has, so only the paths it matches are probed.
+  # Git narrows the listing first, because reading every tracked path through
+  # this loop once per glob is slow; the case below still decides each match.
   while IFS= read -r -d '' path; do
     [ -n "$path" ] || continue
     # Registry cover values are intentionally expanded as shell globs.
@@ -248,7 +250,7 @@ fork_registry_probe_paths() { # <glob>
     case "$path" in
       $pattern) printf '%s\n' "$path" ;;
     esac
-  done < <(git ls-files -z 2>/dev/null)
+  done < <(git ls-files -z -- "./$pattern" 2>/dev/null)
 }
 
 # What the upstream map selects for <path> with this registry out of the way.

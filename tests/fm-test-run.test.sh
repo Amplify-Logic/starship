@@ -497,6 +497,52 @@ test_changed_bin_reference_selects_per_script_not_per_family() {
   pass "a bin reference selects the referencing scripts, and consumers still select their curated families"
 }
 
+# Listing a widely used file once started a grep and a basename for every test in
+# the suite, again for each file it looked up, and outran the CI limit. The
+# number of processes must depend on the change, never on how many tests exist.
+test_changed_listing_cost_does_not_grow_with_the_suite() {
+  local tmp repo tool real i before after listed
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/fm-test-run-listing-cost.XXXXXX")
+  repo="$tmp/repo"
+  init_changed_fixture_repo "$repo"
+  mkdir "$tmp/shims"
+  for tool in grep basename; do
+    real=$(command -v "$tool")
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s >>"%s"\nexec "%s" "$@"\n' \
+      "$tool" "$tmp/calls" "$real" >"$tmp/shims/$tool"
+    chmod +x "$tmp/shims/$tool"
+  done
+  # One path of each kind: a bin library found by reference and through its
+  # consumers, a shared test file, and a path with a curated family.
+  printf '\n' >>"$repo/bin/shared-probe-lib.sh"
+  printf '\n' >>"$repo/tests/shared-probe-fixture.sh"
+  printf '\n' >>"$repo/bin/fm-timeout-lib.sh"
+
+  : >"$tmp/calls"
+  (cd "$repo" && PATH="$tmp/shims:$PATH" bin/fm-test-run.sh --list --changed --base HEAD) >/dev/null \
+    || fail "the listing failed in the original suite"
+  before=$(wc -l <"$tmp/calls" | tr -d ' ')
+  [ "$before" -gt 0 ] || fail "the listing never reached the counted tools, so this case proves nothing"
+
+  for ((i = 0; i < 40; i++)); do
+    printf '# shared-probe-lib.sh shared-probe-fixture.sh\n' >"$repo/tests/fm-listing-cost-$i.test.sh"
+  done
+  git -C "$repo" add tests/fm-listing-cost-*.test.sh
+  git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -qm more-tests \
+    -- tests/fm-listing-cost-*.test.sh
+  : >"$tmp/calls"
+  listed=$(cd "$repo" && PATH="$tmp/shims:$PATH" bin/fm-test-run.sh --list --changed --base HEAD) \
+    || fail "the listing failed in the larger suite"
+  after=$(wc -l <"$tmp/calls" | tr -d ' ')
+  assert_contains "$listed" "tests/fm-listing-cost-39.test.sh" \
+    "the added tests must be read and selected, or their cost is not measured"
+  [ "$after" -eq "$before" ] \
+    || fail "40 more tests raised the listing from $before to $after processes"
+
+  rm -rf "$tmp"
+  pass "listing changed tests starts the same number of processes however many tests exist"
+}
+
 # Exercise begin/end markers from real fixture processes to prove the automatic
 # changed-suite default and its explicit serial override.
 test_changed_uses_bounded_automatic_concurrency() {
@@ -2391,6 +2437,7 @@ test_shell_line_ending_policy_selects_runner_contract
 test_changed_remote_inheritance_selects_generation_contract
 test_changed_dependency_selection_and_unmapped_failure
 test_changed_bin_reference_selects_per_script_not_per_family
+test_changed_listing_cost_does_not_grow_with_the_suite
 test_changed_uses_bounded_automatic_concurrency
 test_windows_posix_mode_emulation_does_not_fail_parallel_runs
 test_script_list_uses_bounded_automatic_concurrency
