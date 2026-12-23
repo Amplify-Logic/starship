@@ -1818,9 +1818,12 @@ final class FloaterModel: ObservableObject {
     private var callHold: Task<CallMic.Hold, Never>?
     // The last unmuting of the call's microphone; the next muting waits for
     // it, so the two never run out of order.
-    private var callRestore: Task<Void, Never>?
+    private var callRestore: Task<Bool, Never>?
     // What muting the call's microphone did for this recording, once known.
     private var callMicResult: CallMic.Hold?
+    // The last recording's mute of the call could not be undone; said until
+    // the next recording or a change of Call mode.
+    private var callStillMuted = false
     private let callControls: CallControls
 
     init(repoRoot: String, fmHome: String, callControls: CallControls = CallControls(),
@@ -1855,6 +1858,7 @@ final class FloaterModel: ObservableObject {
     static let micSilent = "Mic silent - not sent"
     /// The status at rest in Call mode, which the card shows as its marker.
     static let callModeStatus = "Call mode"
+    static let callStillMutedStatus = "Call still muted"
 
     /// Whether the card shows its status line: only while there is something
     /// to say, so at rest the card hugs its two buttons.
@@ -1865,6 +1869,9 @@ final class FloaterModel: ObservableObject {
     var statusShown: Bool { Self.statusShown(status, mode: mode) }
 
     var idleStatus: String {
+        if callStillMuted {
+            return Self.callStillMutedStatus
+        }
         if stack.transcript != nil {
             return "Adding shots…"
         }
@@ -2559,6 +2566,7 @@ final class FloaterModel: ObservableObject {
     func setCallMode(_ on: Bool) {
         guard on != callMode else { return }
         callMode = on
+        callStillMuted = false
         capture.keepsWarm = !on
         if on {
             if callHold == nil, mode == .starting || mode == .recording {
@@ -2589,7 +2597,7 @@ final class FloaterModel: ObservableObject {
         callOutput = callControls.silence()
         let previous = callRestore
         let task = Task.detached(priority: .userInitiated) { [callControls] () -> CallMic.Hold in
-            await previous?.value
+            _ = await previous?.value
             return callControls.muteCall()
         }
         callHold = task
@@ -2613,8 +2621,16 @@ final class FloaterModel: ObservableObject {
         callMicResult = nil
         if let task = callHold {
             callHold = nil
-            callRestore = Task.detached(priority: .userInitiated) { [callControls] in
+            let restore = Task.detached(priority: .userInitiated) { [callControls] in
                 callControls.restoreCall(await task.value)
+            }
+            callRestore = restore
+            Task { [weak self] in
+                guard await !restore.value, let self else { return }
+                self.callStillMuted = true
+                if self.mode == .idle || self.mode == .busy {
+                    self.status = Self.callStillMutedStatus
+                }
             }
         }
     }
@@ -2633,7 +2649,7 @@ final class FloaterModel: ObservableObject {
         if let restore {
             done.enter()
             Task.detached(priority: .userInitiated) {
-                await restore.value
+                _ = await restore.value
                 done.leave()
             }
         }
@@ -2709,6 +2725,7 @@ final class FloaterModel: ObservableObject {
         latched = false
         fromHotkey = false
         pressStartedAt = nil
+        callStillMuted = false
         if callMode {
             // No warm engine in Call mode: building one takes a second or two.
             status = Self.gettingReady

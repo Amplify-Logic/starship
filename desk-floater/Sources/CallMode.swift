@@ -24,7 +24,7 @@ struct CallControls: Sendable {
     var silence: @Sendable () -> [OutputSilencer.Saved] = { OutputSilencer.silence() }
     var restoreSound: @Sendable ([OutputSilencer.Saved]) -> Void = { OutputSilencer.restore($0) }
     var muteCall: @Sendable () -> CallMic.Hold = { CallMic.muteCall() }
-    var restoreCall: @Sendable (CallMic.Hold) -> Void = { CallMic.restore($0) }
+    var restoreCall: @Sendable (CallMic.Hold) -> Bool = { CallMic.restore($0) }
 }
 
 /// Runs `quit` on the main thread when the floater is asked to stop with
@@ -219,12 +219,14 @@ enum CallMic {
         return .noCall
     }
 
-    /// Unmutes a microphone `muteCall` muted, if it is still muted.
-    static func restore(_ hold: Hold) {
-        guard case let .muted(pid, app) = hold,
-              let (control, state) = findControl(pid: pid, app: app), state == .off
-        else { return }
-        _ = press(control)
+    /// Unmutes a microphone `muteCall` muted, if it is still muted. False when
+    /// it could not: its control is no longer found, or pressing it failed.
+    static func restore(_ hold: Hold,
+                        find: (pid_t, App) -> (AXUIElement, State)? = findControl(pid:app:),
+                        press: (AXUIElement) -> Bool = press) -> Bool {
+        guard case let .muted(pid, app) = hold else { return true }
+        guard let (control, state) = find(pid, app) else { return false }
+        return state == .on || press(control)
     }
 
     private static func kind(of app: NSRunningApplication) -> App? {

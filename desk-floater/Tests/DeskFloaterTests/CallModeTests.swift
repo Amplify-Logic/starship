@@ -1,3 +1,4 @@
+import ApplicationServices
 import CoreAudio
 import XCTest
 @testable import DeskFloater
@@ -60,7 +61,8 @@ final class CallModeTests: XCTestCase {
     }
 
     private func controls(_ log: Log, muteTakes: TimeInterval = 0,
-                          result: CallMic.Hold = .muted(pid: 7, app: .zoom)) -> CallControls {
+                          result: CallMic.Hold = .muted(pid: 7, app: .zoom),
+                          restore: @escaping @Sendable (CallMic.Hold) -> Bool = { _ in true }) -> CallControls {
         CallControls(
             silence: {
                 log.add("silence")
@@ -72,7 +74,10 @@ final class CallModeTests: XCTestCase {
                 log.add("mute call")
                 return result
             },
-            restoreCall: { log.add("call back \($0 == .muted(pid: 7, app: .zoom))") })
+            restoreCall: {
+                log.add("call back \($0 == .muted(pid: 7, app: .zoom))")
+                return restore($0)
+            })
     }
 
     /// A home whose bin/fm-speak.sh notes what it was asked in `asked`.
@@ -269,6 +274,34 @@ final class CallModeTests: XCTestCase {
     }
 
     // MARK: putting things back
+
+    /// Dictating, then switching to another tab of Meet's window, hides the
+    /// call's control by the time the recording ends.
+    @MainActor
+    func testACallWhoseControlIsGoneIsSaidToBeStillMuted() async throws {
+        let model = makeModel(try makeHome(), controls(Log(), restore: {
+            CallMic.restore($0, find: { _, _ in nil }, press: { _ in true })
+        }))
+        model.setCallMode(true)
+        model.toggleDictation()
+        try await waitUntil("listens") { model.status == "Dictating… tap to end" }
+        model.toggleDictation()
+        try await waitUntil("finishes") { model.mode == .idle }
+        try await waitUntil("says so at rest") { model.idleStatus == "Call still muted" }
+    }
+
+    @MainActor
+    func testACallWhoseControlCannotBePressedIsSaidToBeStillMuted() async throws {
+        let model = makeModel(try makeHome(), controls(Log(), restore: {
+            CallMic.restore($0, find: { _, _ in (AXUIElementCreateSystemWide(), .off) }, press: { _ in false })
+        }))
+        model.setCallMode(true)
+        model.hotkeyTalkBegan()
+        try await waitUntil("listens") { model.status == "Speak now" }
+        model.hotkeyTalkChorded()
+        XCTAssertEqual(model.mode, .idle)
+        try await waitUntil("says so") { model.status == "Call still muted" }
+    }
 
     /// Quitting during a recording must not leave the Mac silent or the call
     /// muted, even when the call is still being muted.
