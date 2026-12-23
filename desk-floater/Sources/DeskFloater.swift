@@ -1862,7 +1862,7 @@ final class FloaterModel: ObservableObject {
     static let callStillMutedStatus = "Call still muted"
 
     /// Whether the card shows its status line: only while there is something
-    /// to say, so at rest the card hugs its two buttons.
+    /// to say, so at rest the card hugs its buttons.
     static func statusShown(_ status: String, mode: Mode) -> Bool {
         !(mode == .idle && status == restingStatus)
     }

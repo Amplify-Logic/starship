@@ -23,10 +23,10 @@ import Foundation
 /// virtual device, the engine therefore compares against the Mac's built-in
 /// output instead (see `ReferenceOutput`).
 ///
-/// macOS always lowers other audio while voice processing captures; there is no
-/// setting that turns that off. The lowering is set to its minimum and to apply
-/// only while speech is detected, so a reply dips briefly while the captain
-/// talks and is never paused or stopped.
+/// macOS lowers other audio for as long as a voice-processing engine exists,
+/// even one that is not started; there is no setting that turns that off. The
+/// lowering is set to its minimum, and to vary with detected speech, so a reply
+/// may dip but is never paused or stopped.
 ///
 /// Switching voice processing on takes one to two seconds, and nothing is
 /// recorded until it is done, so an engine built on each key press lost the

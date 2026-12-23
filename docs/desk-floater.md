@@ -67,7 +67,7 @@ Exactly one fleet brain remains: the primary already running in this home.
 
 ## Controls
 
-At rest the floater is a small paper card that hugs Talk and Show; the status line appears only while there is something to say, on the side toward the middle of the screen (under the buttons in the top half, above them in the bottom half), so Talk and Show never move as it comes and goes.
+At rest the floater is a small paper card that hugs Talk, Show and the Call mode switch; the status line appears only while there is something to say, on the side toward the middle of the screen (under the buttons in the top half, above them in the bottom half), so Talk and Show never move as it comes and goes.
 Dropped across the middle while the status line shows, the card keeps the status line on its old side until it next goes, so the buttons stay still under the pointer.
 Drag it by the card.
 It stays wherever you put it, even pushed almost wholly off the screen into a corner with only an edge left to grab: neither a reply nor the status line moves it.
@@ -195,11 +195,11 @@ The offer is a small record of its own beside the reply, because the spoken line
 
 You can talk while a reply is being spoken.
 The reply keeps playing, and it stays out of your message: the floater records with macOS voice processing, which removes the Mac's own playback from the microphone.
-macOS always lowers other audio a little while voice processing records; the floater sets that to the minimum, so a reply may dip briefly but is never paused or stopped.
+macOS always lowers other audio a little while voice processing is ready or recording; the floater sets that to the minimum, so a reply may dip briefly but is never paused or stopped.
 For calls and videos that should not be lowered at all, see [Call mode](#call-mode).
 When the Mac's sound output is a Multi-Output Device or a virtual device such as BlackHole, voice processing listens against the Mac's built-in speakers instead.
 macOS cannot use a Multi-Output Device for it and picks a device inside it, and against a virtual device it leaves a MacBook's built-in microphone unboosted, so the recording would come out near silent.
-Recording starts the moment you press: once the microphone is allowed, the floater gets it ready when it opens and again after your audio devices change, so your first words are kept.
+Outside Call mode, recording starts the moment you press: once the microphone is allowed, the floater gets it ready when it opens and again after your audio devices change, so your first words are kept.
 After you release, it keeps listening for a moment, so a last word still being spoken is not cut off.
 `desk-floater/Sources/VoiceCapture.swift` owns the capture.
 
@@ -286,7 +286,7 @@ Nothing is sent anywhere but to this home's Firstmate.
 | Permission | Needed for | Where |
 | --- | --- | --- |
 | Microphone | Every capture | Asked the first time you talk. |
-| Accessibility | The Right Option, Right Command and Right Shift hotkeys, and pasting dictated text into other apps | Asked on the first launch. Grant it in System Settings, Privacy & Security, Accessibility, by switching on DeskFloater. |
+| Accessibility | The Right Option, Right Command and Right Shift hotkeys, pasting dictated text into other apps, and muting a call in [Call mode](#call-mode) | Asked on the first launch. Grant it in System Settings, Privacy & Security, Accessibility, by switching on DeskFloater. |
 | Screen Recording | Screenshots | Asked on the first launch. Grant it in System Settings, Privacy & Security, Screen & System Audio Recording, by switching on DeskFloater. |
 | Automation (Terminal) | Sending dictation typed into the Firstmate chat | Asked the first time you dictate with Terminal in front. Grant it in System Settings, Privacy & Security, Automation, by switching on Terminal under DeskFloater. |
 
