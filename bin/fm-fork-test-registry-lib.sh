@@ -270,8 +270,8 @@ fork_registry_upstream_owners() { # <upstream-map-function> <path>
 # Call this once from the changed-path selector, in the parent shell, so a
 # failure can stop the run: from a process substitution an exit would only end
 # the subshell and the selection would silently continue. The check asks the
-# upstream map once per claimed path, so it costs about a second on a repository
-# this size, paid once per changed-run and only when a registry is present.
+# upstream map once per claimed path, so its cost grows with the paths the
+# covers rows claim, paid once per changed-run and only when a registry is present.
 fork_registry_assert_no_shadow() { # <upstream-map-function>
   local fn=${1:-} index=0 pattern probe owner script failed=0
   [ -n "$fn" ] || {
