@@ -264,7 +264,6 @@ final class CallModeTests: XCTestCase {
         let model = makeModel(try makeHome(), controls(Log()), buildTakes: 0.6)
         model.setCallMode(true)
         model.pressBegan()
-        try await pause(0.05)
         model.pressEnded()
         try await waitUntil("listens") { model.status == "Listening… (click to stop)" }
         XCTAssertEqual(model.mode, .recording)
