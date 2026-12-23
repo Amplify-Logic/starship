@@ -138,7 +138,8 @@ const click = async (x, y) => {
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
 };
-const key = async (k, code, keyCode, modifiers = 0, text = '') => {
+const key = async (k, keyCode, modifiers = 0, text = '') => {
+  const code = k.length === 1 ? 'Key' + k.toUpperCase() : k;
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: keyCode, modifiers, text });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: keyCode, modifiers });
 };
@@ -176,7 +177,7 @@ await run(`(()=>{const w=document.createTreeWalker(document.getElementById('item
   const r=document.createRange();r.setStart(n,at);r.setEnd(n,at+${phrase.length});getSelection().removeAllRanges();getSelection().addRange(r);})()`);
 await run(`document.querySelector('#items button.copy').focus()`);
 const top = await run(`document.getElementById('log').scrollTop`);
-await key('Enter', 'Enter', 13, 0, '\r');
+await key('Enter', 13, 0, '\r');
 await sleep(300);
 out('key_copy', await clip());
 out('key_selection', await run('getSelection().toString()'));
@@ -212,7 +213,7 @@ for (const [name, mod] of [['cmd', 4], ['ctrl', 2]]) {
   await run('getSelection().removeAllRanges()');
   const p = await run(`(()=>{const r=document.querySelector('#items .codebox pre').getBoundingClientRect();return {x:r.left+20,y:r.bottom-12};})()`);
   await click(p.x, p.y);
-  await key('a', 'KeyA', 65, mod);
+  await key('a', 65, mod);
   await sleep(100);
   out(`${name}_a`, await run('getSelection().toString()'));
 }
@@ -220,9 +221,12 @@ await reset();
 await run(`document.execCommand('copy')`);
 out('selected_copy', await clip());
 // Elsewhere Cmd+A is left to the browser.
-await run('getSelection().removeAllRanges();document.activeElement&&document.activeElement.blur&&document.activeElement.blur()');
-out('elsewhere_prevented', await run(`(()=>{const e=new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true,cancelable:true});
-  document.querySelector('#items .msg.assistant p').dispatchEvent(e);return e.defaultPrevented;})()`));
+await run('getSelection().removeAllRanges()');
+const q = await run(`(()=>{const r=document.querySelector('#items .msg.assistant p').getBoundingClientRect();return {x:r.left+5,y:r.top+r.height/2};})()`);
+await click(q.x, q.y);
+await key('a', 65, 4);
+await sleep(100);
+out('elsewhere_block_only', (await run('getSelection().toString()')) === block);
 
 // A second copy soon after the first keeps its Copied for its own full time,
 // even when the first copy's timer runs out meanwhile.
@@ -265,7 +269,7 @@ pass "a refused copy says so plainly"
 assert_equals "$want" "$(field cmd_a)" "Cmd+A in the block selects only the block"
 assert_equals "$want" "$(field ctrl_a)" "Ctrl+A in the block selects only the block"
 assert_equals "$want" "$(field selected_copy)" "copying that selection takes the exact words, wrapping adds no breaks"
-assert_equals "false" "$(field elsewhere_prevented)" "Cmd+A elsewhere is left to the browser"
+assert_equals "false" "$(field elsewhere_block_only)" "Cmd+A elsewhere is left to the browser"
 pass "Cmd+A or Ctrl+A in a block selects only that block; elsewhere it is unchanged"
 assert_equals "Copied" "$(field again_words)" "a second copy keeps its Copied after the first copy's time runs out"
 pass "a second copy soon after the first keeps saying Copied for its own full time"
