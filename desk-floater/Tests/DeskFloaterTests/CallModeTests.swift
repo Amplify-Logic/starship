@@ -114,6 +114,7 @@ final class CallModeTests: XCTestCase {
         let model = FloaterModel(repoRoot: home.path, fmHome: home.path, callControls: controls,
                                  capture: capture, askMicrophone: { micAllowed })
         model.screenTrusted = true
+        model.keysTrusted = true
         return model
     }
 
@@ -303,6 +304,25 @@ final class CallModeTests: XCTestCase {
         try await waitUntil("says so") { model.status == "Call still muted" }
     }
 
+    /// The warning can last for the rest of the session, so it gives way to
+    /// what needs the captain now and comes back after.
+    @MainActor
+    func testTheStillMutedWarningGivesWayToShotsAndMissingKeys() async throws {
+        let model = makeModel(try makeHome(), controls(Log(), restore: { _ in false }))
+        model.setCallMode(true)
+        model.hotkeyTalkBegan()
+        try await waitUntil("listens") { model.status == "Speak now" }
+        model.hotkeyTalkChorded()
+        try await waitUntil("warns") { model.idleStatus == "Call still muted" }
+        model.shotCount = 1
+        XCTAssertEqual(model.idleStatus, "1 shot stacked")
+        model.shotCount = 0
+        model.keysTrusted = false
+        XCTAssertEqual(model.idleStatus, "Keys off - click !")
+        model.keysTrusted = true
+        XCTAssertEqual(model.idleStatus, "Call still muted")
+    }
+
     /// A second recording made while the call is out of sight must not hide
     /// that the first one left it muted; one that mutes the call again shows
     /// its microphone was back on.
@@ -315,7 +335,6 @@ final class CallModeTests: XCTestCase {
             return mutes.all.count == 2 ? .noCall : .muted(pid: 7, app: .zoom)
         }
         let model = makeModel(try makeHome(), calls)
-        model.keysTrusted = true
         model.setCallMode(true)
         model.hotkeyTalkBegan()
         try await waitUntil("listens") { model.status == "Speak now" }

@@ -106,7 +106,7 @@ The floater presses the call's own mute control rather than typing its shortcut,
 Only those English labels are recognised.
 When no such control is found (no Zoom or Meet call, a Zoom or Meet in another language, a Meet tab that is not the front tab of its window, or no Accessibility permission), the call's microphone is left as it is and the status line reads `Speak now - call not muted`; when one is found but cannot be pressed it reads `Speak now - call mic on`.
 When the floater muted the call and cannot unmute it afterwards, because the control is no longer found (say you switched to another tab in Meet's window) or cannot be pressed, the status line reads `Call still muted`: unmute yourself in the call.
-The floater cannot see you do that, so the warning stays, even with Call mode off, until a later recording in Call mode mutes and unmutes the call again or the floater quits; a recording that finds no call meanwhile reads `Speak now - call still muted`.
+The floater cannot see you do that, so the warning stays, even with Call mode off and behind any stacked shots, retry or missing hotkey permission, until a later recording in Call mode mutes and unmutes the call again or the floater quits; a recording that finds no call meanwhile reads `Speak now - call still muted`.
 A sound output that macOS does not let an app mute, such as some USB or Bluetooth devices, keeps playing while you record.
 
 ### Reply bubble

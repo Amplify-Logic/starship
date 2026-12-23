@@ -1870,9 +1870,6 @@ final class FloaterModel: ObservableObject {
     var statusShown: Bool { Self.statusShown(status, mode: mode) }
 
     var idleStatus: String {
-        if callStillMuted {
-            return Self.callStillMutedStatus
-        }
         if stack.transcript != nil {
             return "Adding shots…"
         }
@@ -1884,6 +1881,9 @@ final class FloaterModel: ObservableObject {
         }
         if !keysTrusted {
             return "Keys off - click !"
+        }
+        if callStillMuted {
+            return Self.callStillMutedStatus
         }
         return callMode ? Self.callModeStatus : Self.restingStatus
     }
