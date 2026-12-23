@@ -303,6 +303,21 @@ test_numbered_lists_keep_their_numbers() {
   pass "numbered items split by blank lines keep their written numbers"
 }
 
+# A fenced text block keeps its exact words, typed numbers and characters
+# such as > and & included (tests/fm-web-copy-chrome-live-e2e.test.sh checks
+# the Copy button, wrapping and the clipboard itself in a real browser).
+test_a_text_block_keeps_its_exact_words() {
+  local home html
+  home=$(make_home copyblock)
+  jq -nc --arg text $'The note:\n\n```\n1. Open the panel\n\n2. Check a > b & c\n```' \
+    '{type:"assistant",uuid:"a1",message:{id:"msg_1",role:"assistant",content:[{type:"text",text:$text}]}}' \
+    > "$(transcript "$home")"
+  serve_home "$home"
+  html=$(jq -r '.items[0].html' <<<"$(conversation "$home")")
+  assert_contains "$html" $'<pre><code>1. Open the panel\n\n2. Check a &gt; b &amp; c</code></pre>' "the block keeps its exact words"
+  pass "a text block keeps its exact words, typed numbers included"
+}
+
 # While a turn runs the page says when it began, so its live line can show how
 # long the first mate has worked; a finished turn carries no start.
 test_a_working_turn_says_when_it_began() {
@@ -2718,6 +2733,7 @@ test_an_agy_record_counts_only_for_its_live_lock_holder() {
 
 test_transcript_parsing_collapses_tools_and_marks_compaction
 test_numbered_lists_keep_their_numbers
+test_a_text_block_keeps_its_exact_words
 test_idle_offline_and_session_restart
 test_a_working_turn_says_when_it_began
 test_a_turn_begun_before_the_read_part_carries_no_start

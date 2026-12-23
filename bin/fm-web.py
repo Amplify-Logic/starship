@@ -3486,8 +3486,13 @@ kbd,.kh{font:600 .68rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.1
 .bubble li+li{margin-top:.25em}
 .bubble a{color:var(--here)}
 .bubble code{background:var(--code);padding:.06em .3em;border-radius:.3em;font:.84em/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
-.bubble pre{background:var(--code);padding:.5rem .7rem;border-radius:.5rem;overflow-x:auto}
+.bubble pre{background:var(--code);padding:.5rem .7rem;border-radius:.5rem;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .bubble pre code{background:none;padding:0}
+.codebox{position:relative;margin:.45em 0}
+.codebox pre{margin:0;padding-top:2rem}
+.codebox .copy{position:absolute;top:.3rem;right:.3rem;font:inherit;font-size:.75rem;line-height:1.2;padding:.2rem .55rem;border-radius:.375rem;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer;user-select:none;-webkit-user-select:none}
+.codebox .copy:hover,.codebox .copy:focus-visible{color:var(--ink);border-color:var(--edge)}
+.codebox .copy.failed{color:var(--you)}
 .bubble blockquote{margin:.4em 0;padding-left:.75rem;border-left:3px solid var(--line);color:var(--ink-2)}
 .bubble hr{border:none;border-top:1px solid var(--line);margin:.75em 0}
 .table{overflow-x:auto}
@@ -4694,6 +4699,7 @@ function render(items){
       const msg=el('div','msg '+item.kind);msg.dataset.id=item.id;const b=el('div','bubble');
       if(item.kind==='assistant'){const av=el('div','av');av.appendChild(ship());msg.appendChild(av);}
       b.innerHTML=item.html||'';
+      if(item.kind==='assistant')addCopy(b,item.id);
       if(item.pictures&&item.pictures.length)b.appendChild(pictures(item));
       else if(item.images){b.appendChild(el('div','chip',item.images===1?'1 picture':item.images+' pictures'));}
       const at=V.msgTime(item.ts);
@@ -4706,9 +4712,64 @@ function render(items){
       if(open.has(item.id))d.open=true;c.appendChild(d);frag.appendChild(c);
     }
   }
+  const f=document.activeElement,refocus=f&&wrap.contains(f)&&f.dataset.copy?f.tagName+'[data-copy="'+CSS.escape(f.dataset.copy)+'"]':'';
   wrap.replaceChildren(frag);
   if(stick)toEnd();else{log.scrollTop=top;log.scrollTop+=V.keepPlace(before,places());}
+  const back=refocus&&wrap.querySelector(refocus);if(back)back.focus({preventScroll:true});
 }
+/* Each text block in a reply carries a Copy button that puts the block's exact words on the
+   clipboard, typed numbers, blank lines and all, and never the button's own word. A redraw
+   rebuilds the blocks, so a block or button that had the keyboard gets it back and a fresh
+   Copied stays shown; a second copy of the same block keeps its word for its own full time.
+   Over plain http to another device the browser has no clipboard API, so a hidden text box
+   and the browser's own copy command stand in. */
+let copyMark=null;
+function addCopy(b,id){
+  b.querySelectorAll('pre').forEach((pre,i)=>{
+    const key=id+':'+i,box=el('div','codebox'),btn=el('button','copy','Copy');
+    btn.type='button';btn.dataset.copy=key;btn.setAttribute('aria-label','Copy this text');
+    if(copyMark&&copyMark.key===key){btn.textContent=copyMark.words;btn.classList.toggle('failed',!copyMark.ok);}
+    pre.tabIndex=0;pre.dataset.copy=key;pre.replaceWith(box);box.appendChild(btn);box.appendChild(pre);});
+}
+function copyByHand(words){
+  const s=getSelection(),keep=[];for(let i=0;i<s.rangeCount;i++)keep.push(s.getRangeAt(i));
+  const had=document.activeElement,t=document.createElement('textarea');
+  t.value=words;t.setAttribute('readonly','');t.setAttribute('aria-hidden','true');
+  t.style.cssText='position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none';
+  document.body.appendChild(t);t.focus({preventScroll:true});t.select();
+  let ok=false;try{ok=document.execCommand('copy');}catch(e){}
+  t.remove();s.removeAllRanges();keep.forEach(r=>s.addRange(r));
+  if(had&&had.focus)had.focus({preventScroll:true});
+  return ok;
+}
+function showCopied(key,ok){
+  const words=ok?'Copied':'Not copied',mark={key,words,ok};copyMark=mark;
+  const b=wrap.querySelector('button[data-copy="'+CSS.escape(key)+'"]');
+  if(b){b.textContent=words;b.classList.toggle('failed',!ok);}
+  const said=ok?'Copied to the clipboard.':'The browser did not allow copying. Select the text and copy it by hand.';
+  result.className=ok?'':'failed';result.textContent=said;
+  setTimeout(()=>{const latest=copyMark===mark;if(latest)copyMark=null;
+    if(latest&&result.textContent===said){result.className='';result.textContent='';}
+    if(copyMark&&copyMark.key===key)return;
+    const now=wrap.querySelector('button[data-copy="'+CSS.escape(key)+'"]');
+    if(now){now.textContent='Copy';now.classList.remove('failed');}},ok?1500:4000);
+}
+async function copyBlock(btn){
+  const key=btn.dataset.copy,pre=btn.parentNode.querySelector('pre');if(!pre)return;
+  const words=pre.textContent;let ok=false;
+  if(navigator.clipboard&&navigator.clipboard.writeText&&window.isSecureContext){
+    try{await navigator.clipboard.writeText(words);ok=true;}catch(e){}}
+  if(!ok)ok=copyByHand(words);
+  showCopied(key,ok);
+}
+wrap.addEventListener('click',e=>{const b=e.target.closest('button.copy');if(b)copyBlock(b);});
+/* Cmd+A or Ctrl+A in a text block, or on its Copy button, selects only that block's words. */
+wrap.addEventListener('keydown',e=>{
+  if(!(e.metaKey||e.ctrlKey)||e.altKey||e.shiftKey||(e.key||'').toLowerCase()!=='a')return;
+  const box=e.target.closest&&e.target.closest('.codebox'),pre=box&&box.querySelector('pre');if(!pre)return;
+  e.preventDefault();const r=document.createRange();r.selectNodeContents(pre);
+  const s=getSelection();s.removeAllRanges();s.addRange(r);
+});
 function drawLive(){
   const live=$('live');
   const ask=V.promptWords(asking);
