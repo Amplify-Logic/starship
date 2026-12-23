@@ -42,10 +42,14 @@ final class CallModeTests: XCTestCase {
     func testOnlyAWindowNamingMeetIsSearchedForMeetsControl() {
         XCTAssertTrue(CallMic.isMeetTitle("Meet - abc-defg-hij"))
         XCTAssertTrue(CallMic.isMeetTitle("Weekly sync - Google Meet"))
+        XCTAssertTrue(CallMic.isMeetTitle("Meet \u{2013} abc-defg-hij"))
+        XCTAssertTrue(CallMic.isMeetTitle("Meet"))
         XCTAssertFalse(CallMic.isMeetTitle("Inbox - Gmail"))
+        XCTAssertFalse(CallMic.isMeetTitle("Meeting notes - Google Docs"))
+        XCTAssertFalse(CallMic.isMeetTitle("Meetup"))
     }
 
-    // MARK: quitting
+    // MARK: stand-ins
 
     /// What the stand-in controls were asked to do, from any thread.
     private final class Log: @unchecked Sendable {
@@ -55,7 +59,8 @@ final class CallModeTests: XCTestCase {
         var all: [String] { lock.withLock { entries } }
     }
 
-    private func controls(_ log: Log, muteTakes: TimeInterval = 0) -> CallControls {
+    private func controls(_ log: Log, muteTakes: TimeInterval = 0,
+                          result: CallMic.Hold = .muted(pid: 7, app: .zoom)) -> CallControls {
         CallControls(
             silence: {
                 log.add("silence")
@@ -65,33 +70,243 @@ final class CallModeTests: XCTestCase {
             muteCall: {
                 Thread.sleep(forTimeInterval: muteTakes)
                 log.add("mute call")
-                return .muted(pid: 7, app: .zoom)
+                return result
             },
             restoreCall: { log.add("call back \($0 == .muted(pid: 7, app: .zoom))") })
     }
 
-    /// Quitting while Right Option is held must not leave the Mac silent or
-    /// the call muted, even when the call is still being muted.
+    /// A home whose bin/fm-speak.sh notes what it was asked in `asked`.
+    private func makeHome() throws -> URL {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("call-mode-\(UUID().uuidString)")
+        let bin = root.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let script = bin.appendingPathComponent("fm-speak.sh")
+        try "#!/bin/sh\necho \"$1\" >> \"$FM_HOME/asked\"\n"
+            .write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        return root
+    }
+
+    private func asked(_ home: URL) -> String {
+        (try? String(contentsOf: home.appendingPathComponent("asked"), encoding: .utf8)) ?? ""
+    }
+
+    /// A floater on a stand-in microphone whose engine takes `buildTakes` to
+    /// build, as macOS voice processing takes a second or two.
     @MainActor
-    func testQuittingDuringAHoldPutsTheSoundAndTheCallBack() {
-        let log = Log()
-        let model = FloaterModel(repoRoot: "/nonexistent", fmHome: "/nonexistent",
-                                 callControls: controls(log, muteTakes: 0.3))
-        model.holdCall()
-        model.leaveCallForQuit()
-        XCTAssertEqual(log.all, ["silence", "sound back [5]", "mute call", "call back true"])
+    private func makeModel(_ home: URL, _ controls: CallControls, buildTakes: TimeInterval = 0,
+                           buildFails: Bool = false, micAllowed: Bool = true) -> FloaterModel {
+        let system = FakeSystem()
+        let capture = VoiceCapture(makeEngine: {
+            Thread.sleep(forTimeInterval: buildTakes)
+            if buildFails {
+                throw NSError(domain: "FakeEngine", code: 1)
+            }
+            return FakeEngine(system: system)
+        })
+        let model = FloaterModel(repoRoot: home.path, fmHome: home.path, callControls: controls,
+                                 capture: capture, askMicrophone: { micAllowed })
+        model.screenTrusted = true
+        return model
+    }
+
+    /// Every way of recording: how it starts and how it ends.
+    private struct Way {
+        let name: String
+        let begin: @MainActor (FloaterModel) -> Void
+        let end: @MainActor (FloaterModel) -> Void
+    }
+
+    private let ways = [
+        Way(name: "Right Option", begin: { $0.hotkeyTalkBegan() }, end: { $0.hotkeyTalkEnded() }),
+        Way(name: "Talk", begin: { $0.pressBegan() }, end: { $0.pressEnded() }),
+        Way(name: "Show", begin: { $0.showPressBegan() }, end: { $0.showPressEnded() }),
+        Way(name: "dictation", begin: { $0.toggleDictation() }, end: { $0.toggleDictation() })
+    ]
+
+    @MainActor
+    private func waitUntil(_ what: String, _ condition: @MainActor () -> Bool) async throws {
+        for _ in 0..<250 {
+            if condition() {
+                return
+            }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("timed out: \(what)")
+    }
+
+    private func pause(_ seconds: Double) async throws {
+        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    // MARK: recording
+
+    @MainActor
+    func testEveryWayOfRecordingMutesTheCallAndSaysSpeakNowOnlyOnceItIs() async throws {
+        for way in ways {
+            let log = Log()
+            let model = makeModel(try makeHome(), controls(log, muteTakes: 0.6))
+            model.setCallMode(true)
+            way.begin(model)
+            try await waitUntil("\(way.name) records") { model.mode == .recording }
+            XCTAssertEqual(model.status, "Getting ready…", "\(way.name): the call may still hear")
+            try await waitUntil("\(way.name) is ready") { model.status != "Getting ready…" }
+            XCTAssertEqual(model.status, way.name == "dictation" ? "Dictating… tap to end" : "Speak now", way.name)
+            XCTAssertEqual(log.all, ["silence", "mute call"], way.name)
+            way.end(model)
+            XCTAssertEqual(model.mode, .busy, way.name)
+            try await waitUntil("\(way.name) puts the call back") { log.all.count == 4 }
+            XCTAssertEqual(Set(log.all.suffix(2)), ["sound back [5]", "call back true"], way.name)
+            try await waitUntil("\(way.name) finishes") { model.mode == .idle }
+        }
     }
 
     @MainActor
-    func testAnAppThatDoesNotAnswerDoesNotKeepTheFloaterFromQuitting() {
+    func testEveryWayOfRecordingSaysWhenTheCallIsNotMuted() async throws {
+        for way in ways {
+            let model = makeModel(try makeHome(), controls(Log(), result: .noCall))
+            model.setCallMode(true)
+            way.begin(model)
+            try await waitUntil("\(way.name) warns") { model.status == "Speak now - call not muted" }
+            try await pause(0.35)
+            way.end(model)
+            try await waitUntil("\(way.name) finishes") { model.mode == .idle }
+        }
+    }
+
+    @MainActor
+    func testWithCallModeOffNoWayOfRecordingTouchesTheCall() async throws {
+        for way in ways {
+            let log = Log()
+            let model = makeModel(try makeHome(), controls(log))
+            way.begin(model)
+            try await waitUntil("\(way.name) records") { model.mode == .recording }
+            XCTAssertEqual(model.status, way.name == "dictation" ? "Dictating… tap to end" : "Listening…")
+            try await pause(0.35)
+            way.end(model)
+            try await waitUntil("\(way.name) finishes") { model.mode == .idle }
+            XCTAssertEqual(log.all, [], way.name)
+        }
+    }
+
+    @MainActor
+    func testARecordingThatCannotStartPutsTheCallBack() async throws {
+        for (micAllowed, status) in [(false, "Mic denied"), (true, "Record error")] {
+            let log = Log()
+            let model = makeModel(try makeHome(), controls(log), buildFails: true, micAllowed: micAllowed)
+            model.setCallMode(true)
+            model.pressBegan()
+            try await waitUntil(status) { model.status == status }
+            XCTAssertEqual(model.mode, .idle)
+            try await waitUntil("\(status): the call is back") { log.all.count == 4 }
+            XCTAssertTrue(log.all.contains("sound back [5]"))
+            XCTAssertEqual(log.all.last, "call back true")
+        }
+    }
+
+    @MainActor
+    func testTurningCallModeOnDuringARecordingMutesTheCall() async throws {
         let log = Log()
-        let model = FloaterModel(repoRoot: "/nonexistent", fmHome: "/nonexistent",
-                                 callControls: controls(log, muteTakes: 2))
-        model.holdCall()
+        let model = makeModel(try makeHome(), controls(log))
+        model.pressBegan()
+        try await waitUntil("records") { model.mode == .recording }
+        model.setCallMode(true)
+        try await waitUntil("the call is muted") { model.status == "Speak now" }
+        XCTAssertEqual(log.all, ["silence", "mute call"])
+        try await pause(0.35)
+        model.pressEnded()
+        try await waitUntil("the call is back") { log.all.count == 4 }
+    }
+
+    /// The slow engine must not make a brief press look like a long one.
+    @MainActor
+    func testABriefPressWhileTheMicrophoneGetsReadySendsNothing() async throws {
+        for way in ways where way.name != "Talk" {
+            let log = Log()
+            let model = makeModel(try makeHome(), controls(log), buildTakes: 0.6)
+            model.setCallMode(true)
+            way.begin(model)
+            try await pause(0.05)
+            way.end(model)
+            XCTAssertEqual(model.mode, .idle, "\(way.name) is cancelled at once")
+            try await pause(0.8)
+            XCTAssertEqual(model.mode, .idle, "\(way.name): the late engine starts no recording")
+            XCTAssertEqual(log.all.filter { $0.contains("back") }.count, 2, way.name)
+        }
+    }
+
+    @MainActor
+    func testAPressRightAfterACancelledOneRecordsOnce() async throws {
+        let model = makeModel(try makeHome(), controls(Log()), buildTakes: 1)
+        model.setCallMode(true)
+        model.hotkeyTalkBegan()
+        try await pause(0.05)
+        model.hotkeyTalkEnded()
+        try await pause(0.5)
+        model.hotkeyTalkBegan()
+        try await pause(0.55)
+        XCTAssertEqual(model.mode, .starting, "the cancelled press's engine does not start this one")
+        try await waitUntil("records") { model.mode == .recording }
+        model.hotkeyTalkEnded()
+        XCTAssertEqual(model.mode, .busy)
+    }
+
+    @MainActor
+    func testAClickOnTalkKeepsListeningUntilTheNextClick() async throws {
+        let model = makeModel(try makeHome(), controls(Log()), buildTakes: 0.6)
+        model.setCallMode(true)
+        model.pressBegan()
+        try await pause(0.05)
+        model.pressEnded()
+        try await waitUntil("listens") { model.status == "Listening… (click to stop)" }
+        XCTAssertEqual(model.mode, .recording)
+        model.pressBegan()
+        XCTAssertEqual(model.mode, .busy, "the second click sends it")
+        model.pressEnded()
+        try await waitUntil("finishes") { model.mode == .idle }
+    }
+
+    // MARK: putting things back
+
+    /// Quitting during a recording must not leave the Mac silent or the call
+    /// muted, even when the call is still being muted.
+    @MainActor
+    func testQuittingDuringARecordingPutsTheSoundAndTheCallBack() throws {
+        for way in ways {
+            let log = Log()
+            let model = makeModel(try makeHome(), controls(log, muteTakes: 0.3))
+            model.setCallMode(true)
+            way.begin(model)
+            model.leaveCallForQuit()
+            XCTAssertEqual(log.all, ["silence", "sound back [5]", "mute call", "call back true"], way.name)
+        }
+    }
+
+    @MainActor
+    func testAnAppThatDoesNotAnswerKeepsNeitherTheFloaterNorTheVoice() throws {
+        let log = Log()
+        let home = try makeHome()
+        let model = makeModel(home, controls(log, muteTakes: 5))
+        model.setCallMode(true)
+        model.hotkeyTalkBegan()
         let started = Date()
-        model.leaveCallForQuit(limit: 0.2)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
+        model.leaveCallForQuit(limit: 2)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 4)
         XCTAssertEqual(log.all, ["silence", "sound back [5]"], "the sound is back at once")
+        XCTAssertTrue(asked(home).contains("--unmute"), "the voice does not wait for the call")
+    }
+
+    @MainActor
+    func testAMuteTheCaptainChoseDuringCallModeOutlastsIt() throws {
+        let model = makeModel(try makeHome(), controls(Log()))
+        model.setCallMode(true)
+        model.toggleMute()
+        XCTAssertFalse(model.muted)
+        model.toggleMute()
+        model.setCallMode(false)
+        XCTAssertTrue(model.muted)
     }
 
     /// A voice Call mode muted speaks again after a restart; one that was
@@ -99,22 +314,12 @@ final class CallModeTests: XCTestCase {
     @MainActor
     func testQuittingInCallModeUnmutesOnlyAVoiceCallModeMuted() throws {
         for mutedBefore in [false, true] {
-            let root = FileManager.default.temporaryDirectory
-                .appendingPathComponent("call-mode-\(UUID().uuidString)")
-            let bin = root.appendingPathComponent("bin")
-            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-            defer { try? FileManager.default.removeItem(at: root) }
-            let script = bin.appendingPathComponent("fm-speak.sh")
-            try "#!/bin/sh\necho \"$1\" >> \"$FM_HOME/asked\"\n"
-                .write(to: script, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-
-            let model = FloaterModel(repoRoot: root.path, fmHome: root.path, callControls: controls(Log()))
+            let home = try makeHome()
+            let model = makeModel(home, controls(Log()))
             model.muted = mutedBefore
             model.setCallMode(true)
             model.leaveCallForQuit()
-            let asked = (try? String(contentsOf: root.appendingPathComponent("asked"), encoding: .utf8)) ?? ""
-            XCTAssertEqual(asked.contains("--unmute"), !mutedBefore)
+            XCTAssertEqual(asked(home).contains("--unmute"), !mutedBefore)
         }
     }
 

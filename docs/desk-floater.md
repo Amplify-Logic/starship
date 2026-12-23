@@ -94,17 +94,18 @@ Call mode is for those times: turn it on with the small phone beside Show, or wi
 While it is on, the phone is green and the status line reads `Call mode`.
 
 - The microphone is not kept ready, so calls and videos play at their normal volume.
-- Holding Right Option still talks to Firstmate, but it takes a second or two to start: the status line says `Getting ready…`, then `Speak now` once it is listening.
-- While Right Option is held, the Mac's sound is silenced and the microphone of a Zoom or Google Meet call is muted, so the call does not hear your voice note; both come back when the recording ends, and a call already muted is left muted.
-- Spoken replies are muted for as long as Call mode is on, while the reply bubble, Show and the screenshot key work as usual, and turning Call mode off unmutes the voice again unless it was already muted before.
+- Right Option, Talk, a held Show and dictation all still work, but each takes a second or two to start: the status line says `Getting ready…`, then `Speak now` (or, for a clicked Talk or dictation, the usual listening line) once it is listening and the call is muted.
+  Letting go of a held key or button before the microphone is ready sends nothing.
+- While any of them records, the Mac's sound is silenced and the microphone of a Zoom or Google Meet call is muted, so the call does not hear your voice note; both come back when the recording ends, and a call already muted is left muted.
+- Spoken replies are muted for as long as Call mode is on, while the reply bubble, Show and the screenshot key work as usual, and turning Call mode off unmutes the voice again unless it was already muted before or you muted it yourself meanwhile.
 
 Call mode is not saved: it is always off when the floater starts.
 Quitting the floater puts back the sound, the call's microphone and the voice Call mode muted; if it crashes or is force-quit, unmute them yourself.
 Muting the call needs the Accessibility permission the hotkeys already use.
-The floater presses the call's own mute control rather than typing its shortcut, because Right Option is held at that moment and would turn Command-Shift-A or Command-D into a different shortcut: Zoom's **Mute audio** in its Meeting menu, or Meet's **Turn off microphone** button in a browser window whose title names Meet.
+The floater presses the call's own mute control rather than typing its shortcut, because Right Option may be held at that moment and would turn Command-Shift-A or Command-D into a different shortcut: Zoom's **Mute audio** in its Meeting menu, or Meet's **Turn off microphone** button in a browser window whose title names Meet.
 Only those English labels are recognised.
 When no such control is found (no Zoom or Meet call, a Zoom or Meet in another language, a Meet tab that is not the front tab of its window, or no Accessibility permission), the call's microphone is left as it is and the status line reads `Speak now - call not muted`; when one is found but cannot be pressed it reads `Speak now - call mic on`.
-A sound output that macOS does not let an app mute, such as some USB or Bluetooth devices, keeps playing while Right Option is held.
+A sound output that macOS does not let an app mute, such as some USB or Bluetooth devices, keeps playing while you record.
 
 ### Reply bubble
 

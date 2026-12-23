@@ -3,13 +3,13 @@ import XCTest
 @testable import DeskFloater
 
 /// Stands in for the Mac's default audio devices.
-private final class FakeSystem {
+final class FakeSystem {
     var input: AudioDeviceID = 1
     var output: AudioDeviceID = 2
 }
 
 /// Stands in for the microphone: the test feeds audio through the tap by hand.
-private final class FakeEngine: CaptureEngine {
+final class FakeEngine: CaptureEngine {
     let inputFormat = AVAudioFormat(
         commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 1, interleaved: false)!
     private let system: FakeSystem

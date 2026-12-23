@@ -89,7 +89,25 @@ final class VoiceCapture {
             return
         }
         engine = nil
-        let engine = try makeEngine()
+        keep(try makeEngine())
+    }
+
+    /// Builds the engine as `warm` does, but off the main thread, so the
+    /// press that waits for it can be released meanwhile. When the waiting
+    /// task was cancelled, the engine is kept only if one is to stay warm.
+    @MainActor
+    func prepare() async throws {
+        if let engine, engine.setup == builtFor {
+            return
+        }
+        engine = nil
+        let built = try await Task.detached(priority: .userInitiated) { [makeEngine] in try makeEngine() }.value
+        if engine == nil, keepsWarm || !Task.isCancelled {
+            keep(built)
+        }
+    }
+
+    private func keep(_ engine: CaptureEngine) {
         engine.onChange = { [weak self] in
             DispatchQueue.main.async { self?.rebuildIfIdle() }
         }

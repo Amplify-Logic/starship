@@ -8,12 +8,12 @@ import Foundation
 // The warm voice-processing engine (VoiceCapture) makes macOS lower every
 // other sound on the Mac, so a call or a video plays quietly while the
 // floater runs. In Call mode the floater lets that engine go and builds one
-// only while Right Option is held, so a capture takes a second or two to
-// start; the status line says when it is listening. While Right Option is
-// held, the Mac's sound is silenced and the call's microphone is muted
-// (CallMic), so the call hears none of the voice note, and both come back on
-// release. Spoken replies are muted through bin/fm-speak.sh for as long as
-// Call mode is on; the reply bubble still shows every reply.
+// only while a recording runs, so a capture takes a second or two to start;
+// the status line says when it is listening. During every recording, however
+// it was started, the Mac's sound is silenced and the call's microphone is
+// muted (CallMic), so the call hears none of the voice note, and both come
+// back when it ends. Spoken replies are muted through bin/fm-speak.sh for as
+// long as Call mode is on; the reply bubble still shows every reply.
 //
 // Call mode lives only in the running floater (FloaterModel.callMode) and is
 // always off when the floater starts.
@@ -50,7 +50,7 @@ final class QuitSignal {
     }
 }
 
-/// Silences the Mac's sound output while Right Option is held in Call mode,
+/// Silences the Mac's sound output during a recording in Call mode,
 /// and puts each device back as it was.
 enum OutputSilencer {
     struct Saved: Equatable, Sendable {
@@ -138,12 +138,12 @@ enum OutputSilencer {
     }
 }
 
-/// The microphone of a Zoom or Google Meet call, muted while Right Option is
-/// held in Call mode and unmuted again on release.
+/// The microphone of a Zoom or Google Meet call, muted during a
+/// recording in Call mode and unmuted again when it ends.
 ///
 /// It presses the call's own mute control through Accessibility rather than
-/// typing the shortcut (Zoom Command-Shift-A, Meet Command-D): Right Option is
-/// held at that moment, so a typed shortcut would arrive as a different one
+/// typing the shortcut (Zoom Command-Shift-A, Meet Command-D): Right Option may
+/// be held at that moment, so a typed shortcut would arrive as a different one
 /// with Option added, and it would also read as a key pressed during the hold,
 /// which cancels the capture (TalkKey). Command-D in a browser whose front tab
 /// is not the call would bookmark the page instead. The control's label says
@@ -199,7 +199,8 @@ enum CallMic {
 
     /// Whether a browser window with this title shows a Meet call.
     static func isMeetTitle(_ title: String) -> Bool {
-        title.hasPrefix("Meet") || title.contains("Google Meet")
+        title == "Meet" || title.hasPrefix("Meet -") || title.hasPrefix("Meet \u{2013}")
+            || title.contains("Google Meet")
     }
 
     /// Mutes the call's microphone if one is on. Slow (it reads other apps'
