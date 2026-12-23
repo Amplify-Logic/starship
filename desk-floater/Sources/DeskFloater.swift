@@ -1821,8 +1821,9 @@ final class FloaterModel: ObservableObject {
     private var callRestore: Task<Bool, Never>?
     // What muting the call's microphone did for this recording, once known.
     private var callMicResult: CallMic.Hold?
-    // The last recording's mute of the call could not be undone; said until
-    // the next recording or a change of Call mode.
+    // A recording's mute of the call could not be undone; said until a later
+    // recording mutes the call again, so its microphone was back on, and
+    // unmutes it.
     private var callStillMuted = false
     private let callControls: CallControls
 
@@ -2566,7 +2567,6 @@ final class FloaterModel: ObservableObject {
     func setCallMode(_ on: Bool) {
         guard on != callMode else { return }
         callMode = on
-        callStillMuted = false
         capture.keepsWarm = !on
         if on {
             if callHold == nil, mode == .starting || mode == .recording {
@@ -2626,10 +2626,13 @@ final class FloaterModel: ObservableObject {
             }
             callRestore = restore
             Task { [weak self] in
-                guard await !restore.value, let self else { return }
-                self.callStillMuted = true
-                if self.mode == .idle || self.mode == .busy {
+                let restored = await restore.value
+                guard case .muted = await task.value, let self else { return }
+                self.callStillMuted = !restored
+                if !restored, self.mode == .idle || self.mode == .busy {
                     self.status = Self.callStillMutedStatus
+                } else if self.mode == .idle, self.status == Self.callStillMutedStatus {
+                    self.status = self.idleStatus
                 }
             }
         }
@@ -2725,7 +2728,6 @@ final class FloaterModel: ObservableObject {
         latched = false
         fromHotkey = false
         pressStartedAt = nil
-        callStillMuted = false
         if callMode {
             // No warm engine in Call mode: building one takes a second or two.
             status = Self.gettingReady
@@ -2745,7 +2747,7 @@ final class FloaterModel: ObservableObject {
             // The call may still hear the captain.
             case nil: return Self.gettingReady
             case .failed: return "Speak now - call mic on"
-            case .noCall: return "Speak now - call not muted"
+            case .noCall: return callStillMuted ? "Speak now - call still muted" : "Speak now - call not muted"
             case .muted, .alreadyMuted: break
             }
         }

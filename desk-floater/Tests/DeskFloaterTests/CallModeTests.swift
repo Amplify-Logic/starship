@@ -303,6 +303,41 @@ final class CallModeTests: XCTestCase {
         try await waitUntil("says so") { model.status == "Call still muted" }
     }
 
+    /// A second recording made while the call is out of sight must not hide
+    /// that the first one left it muted; one that mutes the call again shows
+    /// its microphone was back on.
+    @MainActor
+    func testTheStillMutedWarningOutlastsARecordingThatFindsNoCall() async throws {
+        let mutes = Log()
+        var calls = controls(Log(), restore: { _ in mutes.all.count > 1 })
+        calls.muteCall = {
+            mutes.add("mute")
+            return mutes.all.count == 2 ? .noCall : .muted(pid: 7, app: .zoom)
+        }
+        let model = makeModel(try makeHome(), calls)
+        model.keysTrusted = true
+        model.setCallMode(true)
+        model.hotkeyTalkBegan()
+        try await waitUntil("listens") { model.status == "Speak now" }
+        model.hotkeyTalkChorded()
+        try await waitUntil("warns") { model.idleStatus == "Call still muted" }
+
+        model.setCallMode(false)
+        model.setCallMode(true)
+        XCTAssertEqual(model.idleStatus, "Call still muted")
+        model.hotkeyTalkBegan()
+        try await waitUntil("listens again") { model.status.hasPrefix("Speak now") }
+        XCTAssertEqual(model.status, "Speak now - call still muted")
+        model.hotkeyTalkChorded()
+        try await pause(0.2)
+        XCTAssertEqual(model.idleStatus, "Call still muted")
+
+        model.hotkeyTalkBegan()
+        try await waitUntil("mutes the call") { model.status == "Speak now" }
+        model.hotkeyTalkChorded()
+        try await waitUntil("the warning goes") { model.idleStatus == "Call mode" }
+    }
+
     /// Quitting during a recording must not leave the Mac silent or the call
     /// muted, even when the call is still being muted.
     @MainActor
