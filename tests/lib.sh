@@ -1020,6 +1020,24 @@ fm_fakebin() {
   printf '%s\n' "$fakebin"
 }
 
+# fm_hide_deepgram_keychain <dir>: prepend to PATH a `security` stub in <dir>
+# that reports no starship-deepgram Keychain item and passes every other call
+# to the host's real `security`, so a developer's real Deepgram key never
+# reaches a fixture that expects no key.
+fm_hide_deepgram_keychain() {
+  local dir=$1 real
+  real=$(command -v security 2>/dev/null) || real=
+  mkdir -p "$dir"
+  cat > "$dir/security" <<EOF
+#!/usr/bin/env bash
+case " \$* " in *' find-generic-password '*'-s starship-deepgram '*) exit 44 ;; esac
+[ -n '$real' ] || exit 1
+exec '$real' "\$@"
+EOF
+  chmod +x "$dir/security"
+  export PATH="$dir:$PATH"
+}
+
 # fm_fake_real_tool <fakebin> <tool>...: link the host's own copy of each named
 # tool into <fakebin>, so a narrowly pinned PATH keeps deciding resolution for
 # the stubs while a genuine dependency of the code under test still resolves

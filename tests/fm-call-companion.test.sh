@@ -47,6 +47,7 @@ command -v jq >/dev/null 2>&1 || { echo 'ok - skipped: jq is not installed'; exi
 
 # A Deepgram key in the captain's shell must never decide a fixture's engine.
 unset DEEPGRAM_API_KEY FM_DEEPGRAM_ENV_FILE || true
+fm_hide_deepgram_keychain "$TMP_ROOT/keychain-bin"
 
 # new_home <name> - an operational home with empty config, data and state.
 new_home() {

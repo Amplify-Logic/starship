@@ -5,7 +5,8 @@
 #   fm-deepgram-tts.sh [--dry-run] [--to <audio-file>] <text>
 #   fm-deepgram-tts.sh --help
 #
-# Reads DEEPGRAM_API_KEY from the environment or the home's gitignored .env
+# Reads the Deepgram key from the environment (DEEPGRAM_API_KEY), the macOS
+# Keychain (starship-deepgram), or the home's gitignored .env, in that order
 # (see bin/fm-deepgram-lib.sh). Never logs the key.
 #
 # Default model: aura-2-thalia-en (override with DEEPGRAM_TTS_MODEL in the
@@ -72,7 +73,7 @@ main() {
   esac
 
   key=$(fm_deepgram_api_key)
-  [ -n "$key" ] || refuse "DEEPGRAM_API_KEY is not set (env or gitignored .env)"
+  [ -n "$key" ] || refuse "DEEPGRAM_API_KEY is not set (env, macOS Keychain, or gitignored .env)"
 
   model=$(fm_deepgram_tts_model)
   if [ "$dry_run" = true ]; then

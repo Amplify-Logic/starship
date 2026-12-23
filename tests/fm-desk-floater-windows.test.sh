@@ -13,6 +13,7 @@ WIN="$ROOT/bin/fm-desk-floater-windows.sh"
 PLAY="$ROOT/bin/fm-desk-play-windows.sh"
 SPEAK="$ROOT/bin/fm-speak.sh"
 TMP_ROOT=$(fm_test_tmproot fm-desk-floater-windows)
+fm_hide_deepgram_keychain "$TMP_ROOT/keychain-bin"
 
 # Ambient captain keys and state overrides must not leak into these fixtures.
 unset DEEPGRAM_API_KEY DEEPGRAM_STT_MODEL FM_STATE_OVERRIDE FM_CONFIG_OVERRIDE FM_DEEPGRAM_AFPLAY || true

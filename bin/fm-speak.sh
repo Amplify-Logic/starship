@@ -56,8 +56,8 @@
 # can honour it. With a non-empty `voice` in config/speak the shaped line goes to
 # macOS `say` in that voice; Deepgram's voice comes from DEEPGRAM_TTS_MODEL and
 # ignores the key entirely, so a home that asked for a particular voice and got
-# Deepgram would simply not be heard in it. With no voice named, DEEPGRAM_API_KEY
-# in the environment or in this home's gitignored .env sends the line to Deepgram
+# Deepgram would simply not be heard in it. With no voice named, a Deepgram key
+# (sources in bin/fm-deepgram-lib.sh) sends the line to Deepgram
 # Aura first (bin/fm-deepgram-tts.sh). Either way the other speaker remains the
 # fallback: Deepgram when there is no usable `say` binary, `say` when the key is
 # absent or Deepgram fails. That choice is made once, before the handoff, and is

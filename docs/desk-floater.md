@@ -31,7 +31,17 @@ Exactly one fleet brain remains: the primary already running in this home.
 ## Enablement
 
 1. Put `DEEPGRAM_API_KEY=...` in this home's gitignored `.env` (or export it).
-   Never commit the key. Scripts never log it.
+   If you open the floater from Applications, it gets no shell environment.
+   In that case, you can store the key in the macOS Keychain instead:
+
+   ```sh
+   security add-generic-password -U -s starship-deepgram -a "$USER" -w
+   ```
+
+   Enter the key at the prompt.
+   The script checks the environment (`DEEPGRAM_API_KEY`), the Keychain, then this home's gitignored `.env`.
+   Never commit the key.
+   Scripts never log it.
 2. Opt the home into desk voice-out with private `config/speak`:
 
    ```

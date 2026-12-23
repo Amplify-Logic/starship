@@ -72,6 +72,7 @@ for a in "\$@"; do
 done
 EOF
 chmod +x "$LAB/shaper" "$LAB/speaker"
+fm_hide_deepgram_keychain "$LAB/keychain-bin"
 
 # The session runs in this already-trusted checkout with project settings
 # excluded, so only the lab registration above is loaded from it.

@@ -17,6 +17,21 @@ TMP_ROOT=$(fm_test_tmproot fm-deepgram-desk)
 unset DEEPGRAM_API_KEY DEEPGRAM_STT_MODEL DEEPGRAM_TTS_MODEL || true
 unset FM_DEEPGRAM_DEFAULT_STT_MODEL FM_DEEPGRAM_DEFAULT_TTS_MODEL || true
 export FM_DEEPGRAM_ENV_FILE=/dev/null
+# Never let these fixtures read the real macOS Keychain.
+mkdir -p "$TMP_ROOT/keychain-bin"
+cat > "$TMP_ROOT/keychain-bin/security" <<'EOF'
+#!/usr/bin/env bash
+[ "$*" = 'find-generic-password -s starship-deepgram -w' ] || exit 1
+if [ "${TEST_DEEPGRAM_KEYCHAIN:-}" = present ]; then
+  printf '%s\n' from-keychain
+else
+  printf '%s\n' 'item not found' >&2
+  exit 1
+fi
+EOF
+chmod +x "$TMP_ROOT/keychain-bin/security"
+export PATH="$TMP_ROOT/keychain-bin:$PATH"
+unset TEST_DEEPGRAM_KEYCHAIN
 # A mailbox delivery rings the primary in the background; cases that test the
 # ring turn it back on with their own short schedule.
 export FM_DESK_VOICE_RING_DELAYS=
@@ -203,6 +218,22 @@ exit $rc
 EOF
   chmod +x "$home/curl"
 }
+
+test_deepgram_key_source_order() (
+  local_home=$(new_home key-source-order)
+  printf '%s\n' DEEPGRAM_API_KEY=from-dotenv > "$local_home/.env"
+  export FM_DEEPGRAM_ENV_FILE="$local_home/.env"
+  OSTYPE=darwin
+  # shellcheck source=bin/fm-deepgram-lib.sh
+  . "$ROOT/bin/fm-deepgram-lib.sh"
+  [ "$(DEEPGRAM_API_KEY=from-env TEST_DEEPGRAM_KEYCHAIN=present fm_deepgram_api_key)" = from-env ] \
+    || fail 'the environment must win over the Keychain and .env'
+  [ "$(TEST_DEEPGRAM_KEYCHAIN=present fm_deepgram_api_key)" = from-keychain ] \
+    || fail 'the Keychain must win over .env when the environment has no key'
+  [ "$(fm_deepgram_api_key 2>&1)" = from-dotenv ] \
+    || fail 'a Keychain error must fall back silently to .env'
+  pass 'Deepgram key source order: environment, Keychain, .env'
+)
 
 test_stt_refuses_without_key_or_file() {
   local home out status=0
@@ -3493,6 +3524,7 @@ test_tts_request_opts_out_of_model_improvement() {
 test_tts_refuses_without_key
 test_tts_dry_run_with_key
 test_tts_request_opts_out_of_model_improvement
+test_deepgram_key_source_order || exit 1
 test_stt_refuses_without_key_or_file
 test_stt_prints_transcript_from_mocked_deepgram
 test_stt_segments_group_timed_words
