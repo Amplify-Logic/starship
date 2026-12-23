@@ -4720,8 +4720,9 @@ function render(items){
 /* Each text block in a reply carries a Copy button that puts the block's exact words on the
    clipboard, typed numbers, blank lines and all, and never the button's own word. A redraw
    rebuilds the blocks, so a block or button that had the keyboard gets it back and a fresh
-   Copied stays shown. Over plain http to another device the browser has no clipboard API,
-   so a hidden text box and the browser's own copy command stand in. */
+   Copied stays shown; a second copy of the same block keeps its word for its own full time.
+   Over plain http to another device the browser has no clipboard API, so a hidden text box
+   and the browser's own copy command stand in. */
 let copyMark=null;
 function addCopy(b,id){
   b.querySelectorAll('pre').forEach((pre,i)=>{
@@ -4742,13 +4743,14 @@ function copyByHand(words){
   return ok;
 }
 function showCopied(key,ok){
-  const words=ok?'Copied':'Not copied';copyMark={key,words,ok};
+  const words=ok?'Copied':'Not copied',mark={key,words,ok};copyMark=mark;
   const b=wrap.querySelector('button[data-copy="'+CSS.escape(key)+'"]');
   if(b){b.textContent=words;b.classList.toggle('failed',!ok);}
   const said=ok?'Copied to the clipboard.':'The browser did not allow copying. Select the text and copy it by hand.';
   result.className=ok?'':'failed';result.textContent=said;
-  setTimeout(()=>{if(result.textContent===said){result.className='';result.textContent='';}
-    if(!copyMark||copyMark.key!==key||copyMark.words!==words)return;copyMark=null;
+  setTimeout(()=>{const latest=copyMark===mark;if(latest)copyMark=null;
+    if(latest&&result.textContent===said){result.className='';result.textContent='';}
+    if(copyMark&&copyMark.key===key)return;
     const now=wrap.querySelector('button[data-copy="'+CSS.escape(key)+'"]');
     if(now){now.textContent='Copy';now.classList.remove('failed');}},ok?1500:4000);
 }

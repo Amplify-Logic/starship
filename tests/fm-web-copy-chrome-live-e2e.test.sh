@@ -223,6 +223,17 @@ out('selected_copy', await clip());
 await run('getSelection().removeAllRanges();document.activeElement&&document.activeElement.blur&&document.activeElement.blur()');
 out('elsewhere_prevented', await run(`(()=>{const e=new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true,cancelable:true});
   document.querySelector('#items .msg.assistant p').dispatchEvent(e);return e.defaultPrevented;})()`));
+
+// A second copy soon after the first keeps its Copied for its own full time,
+// even when the first copy's timer runs out meanwhile.
+await sleep(4500);
+at = await run(btnAt);
+await click(at.x, at.y);
+await sleep(1000);
+at = await run(btnAt);
+await click(at.x, at.y);
+await sleep(700);
+out('again_words', await run(words));
 ws.close(); bws.close();
 JS
 
@@ -256,3 +267,5 @@ assert_equals "$want" "$(field ctrl_a)" "Ctrl+A in the block selects only the bl
 assert_equals "$want" "$(field selected_copy)" "copying that selection takes the exact words, wrapping adds no breaks"
 assert_equals "false" "$(field elsewhere_prevented)" "Cmd+A elsewhere is left to the browser"
 pass "Cmd+A or Ctrl+A in a block selects only that block; elsewhere it is unchanged"
+assert_equals "Copied" "$(field again_words)" "a second copy keeps its Copied after the first copy's time runs out"
+pass "a second copy soon after the first keeps saying Copied for its own full time"
