@@ -18,10 +18,42 @@ import Foundation
 // Call mode lives only in the running floater (FloaterModel.callMode) and is
 // always off when the floater starts.
 
+/// What a Call mode hold does to the Mac and the call, and how it is undone;
+/// tests put stand-ins here.
+struct CallControls: Sendable {
+    var silence: @Sendable () -> [OutputSilencer.Saved] = { OutputSilencer.silence() }
+    var restoreSound: @Sendable ([OutputSilencer.Saved]) -> Void = { OutputSilencer.restore($0) }
+    var muteCall: @Sendable () -> CallMic.Hold = { CallMic.muteCall() }
+    var restoreCall: @Sendable (CallMic.Hold) -> Void = { CallMic.restore($0) }
+}
+
+/// Runs `quit` on the main thread when the floater is asked to stop with
+/// SIGTERM (a plain `kill`), which would otherwise end it at once with the
+/// Mac's sound still silenced. A handler that does nothing stands in for the
+/// default one, rather than SIG_IGN, which every helper started later would
+/// inherit.
+final class QuitSignal {
+    private let source: DispatchSourceSignal
+
+    init(_ quit: @escaping @MainActor () -> Void) {
+        signal(SIGTERM) { _ in }
+        source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler {
+            MainActor.assumeIsolated { quit() }
+        }
+        source.resume()
+    }
+
+    deinit {
+        source.cancel()
+        signal(SIGTERM, SIG_DFL)
+    }
+}
+
 /// Silences the Mac's sound output while Right Option is held in Call mode,
 /// and puts each device back as it was.
 enum OutputSilencer {
-    struct Saved: Equatable {
+    struct Saved: Equatable, Sendable {
         var device: AudioDeviceID
         var wasMuted: UInt32
     }

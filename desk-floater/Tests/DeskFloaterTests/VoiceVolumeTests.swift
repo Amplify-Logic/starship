@@ -23,7 +23,7 @@ final class VoiceVolumeTests: XCTestCase {
                                        windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                                        clickCount: 1, pressure: 1)!
         let menu = hosting.hitTest(point)?.menu(for: event)
-        XCTAssertEqual(menu?.items.map(\.title), ["Voice volume", "Mute voice", "Turn reply bubble off",
+        XCTAssertEqual(menu?.items.map(\.title), ["Voice volume", "Call mode", "Mute voice", "Turn reply bubble off",
                                                   "Quiet while I'm on Starship", "Reply motion", "Reply stays"])
         let quiet = menu?.items.first { $0.title == "Quiet while I'm on Starship" }
         XCTAssertEqual(quiet?.state, .on, "a yes or no switch, yes for a home that never touched it")

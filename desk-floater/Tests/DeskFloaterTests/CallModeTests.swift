@@ -44,4 +44,86 @@ final class CallModeTests: XCTestCase {
         XCTAssertTrue(CallMic.isMeetTitle("Weekly sync - Google Meet"))
         XCTAssertFalse(CallMic.isMeetTitle("Inbox - Gmail"))
     }
+
+    // MARK: quitting
+
+    /// What the stand-in controls were asked to do, from any thread.
+    private final class Log: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [String] = []
+        func add(_ entry: String) { lock.withLock { entries.append(entry) } }
+        var all: [String] { lock.withLock { entries } }
+    }
+
+    private func controls(_ log: Log, muteTakes: TimeInterval = 0) -> CallControls {
+        CallControls(
+            silence: {
+                log.add("silence")
+                return [OutputSilencer.Saved(device: 5, wasMuted: 0)]
+            },
+            restoreSound: { log.add("sound back \($0.map(\.device))") },
+            muteCall: {
+                Thread.sleep(forTimeInterval: muteTakes)
+                log.add("mute call")
+                return .muted(pid: 7, app: .zoom)
+            },
+            restoreCall: { log.add("call back \($0 == .muted(pid: 7, app: .zoom))") })
+    }
+
+    /// Quitting while Right Option is held must not leave the Mac silent or
+    /// the call muted, even when the call is still being muted.
+    @MainActor
+    func testQuittingDuringAHoldPutsTheSoundAndTheCallBack() {
+        let log = Log()
+        let model = FloaterModel(repoRoot: "/nonexistent", fmHome: "/nonexistent",
+                                 callControls: controls(log, muteTakes: 0.3))
+        model.holdCall()
+        model.leaveCallForQuit()
+        XCTAssertEqual(log.all, ["silence", "sound back [5]", "mute call", "call back true"])
+    }
+
+    @MainActor
+    func testAnAppThatDoesNotAnswerDoesNotKeepTheFloaterFromQuitting() {
+        let log = Log()
+        let model = FloaterModel(repoRoot: "/nonexistent", fmHome: "/nonexistent",
+                                 callControls: controls(log, muteTakes: 2))
+        model.holdCall()
+        let started = Date()
+        model.leaveCallForQuit(limit: 0.2)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
+        XCTAssertEqual(log.all, ["silence", "sound back [5]"], "the sound is back at once")
+    }
+
+    /// A voice Call mode muted speaks again after a restart; one that was
+    /// muted before stays muted.
+    @MainActor
+    func testQuittingInCallModeUnmutesOnlyAVoiceCallModeMuted() throws {
+        for mutedBefore in [false, true] {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("call-mode-\(UUID().uuidString)")
+            let bin = root.appendingPathComponent("bin")
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let script = bin.appendingPathComponent("fm-speak.sh")
+            try "#!/bin/sh\necho \"$1\" >> \"$FM_HOME/asked\"\n"
+                .write(to: script, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+            let model = FloaterModel(repoRoot: root.path, fmHome: root.path, callControls: controls(Log()))
+            model.muted = mutedBefore
+            model.setCallMode(true)
+            model.leaveCallForQuit()
+            let asked = (try? String(contentsOf: root.appendingPathComponent("asked"), encoding: .utf8)) ?? ""
+            XCTAssertEqual(asked.contains("--unmute"), !mutedBefore)
+        }
+    }
+
+    @MainActor
+    func testAPlainKillQuitsThroughTheApp() {
+        let quit = expectation(description: "asked to quit")
+        let signal = QuitSignal { quit.fulfill() }
+        kill(getpid(), SIGTERM)
+        wait(for: [quit], timeout: 5)
+        withExtendedLifetime(signal) {}
+    }
 }

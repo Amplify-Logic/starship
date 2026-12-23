@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: FloaterPanel?
     private var hotkeys: HotkeyMonitor?
     private var screen: ScreenAccess?
+    private var model: FloaterModel?
+    private var quitSignal: QuitSignal?
 
     @MainActor
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -42,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let model = FloaterModel(repoRoot: location.root, fmHome: location.home)
+        self.model = model
+        quitSignal = QuitSignal { NSApp.terminate(nil) }
         let panel = FloaterPanel(model: model)
         panel.orderFrontRegardless()
         self.panel = panel
@@ -70,6 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async {
             model.warmMicrophone()
         }
+    }
+
+    @MainActor
+    func applicationWillTerminate(_ notification: Notification) {
+        model?.leaveCallForQuit()
     }
 }
 
@@ -1809,8 +1818,10 @@ final class FloaterModel: ObservableObject {
     private var callRestore: Task<Void, Never>?
     // What muting the call's microphone did for this hold, once known.
     private var callMicResult: CallMic.Hold?
+    private let callControls: CallControls
 
-    init(repoRoot: String, fmHome: String) {
+    init(repoRoot: String, fmHome: String, callControls: CallControls = CallControls()) {
+        self.callControls = callControls
         self.repoRoot = repoRoot
         self.fmHome = fmHome
         recordingDir = (fmHome as NSString).appendingPathComponent("state/desk-voice/recording")
@@ -2566,13 +2577,13 @@ final class FloaterModel: ObservableObject {
 
     /// Silences the Mac and mutes the call's microphone for a Right Option
     /// hold in Call mode, so the call hears none of the voice note.
-    private func holdCall() {
+    func holdCall() {
         releaseCall()
-        callOutput = OutputSilencer.silence()
+        callOutput = callControls.silence()
         let previous = callRestore
-        let task = Task.detached(priority: .userInitiated) { () -> CallMic.Hold in
+        let task = Task.detached(priority: .userInitiated) { [callControls] () -> CallMic.Hold in
             await previous?.value
-            return CallMic.muteCall()
+            return callControls.muteCall()
         }
         callHold = task
         Task { [weak self] in
@@ -2589,16 +2600,37 @@ final class FloaterModel: ObservableObject {
     /// when nothing was held.
     private func releaseCall() {
         if let saved = callOutput {
-            OutputSilencer.restore(saved)
+            callControls.restoreSound(saved)
             callOutput = nil
         }
         callMicResult = nil
         if let task = callHold {
             callHold = nil
-            callRestore = Task.detached(priority: .userInitiated) {
-                CallMic.restore(await task.value)
+            callRestore = Task.detached(priority: .userInitiated) { [callControls] in
+                callControls.restoreCall(await task.value)
             }
         }
+    }
+
+    /// Puts back everything Call mode changed before the floater quits: the
+    /// sound, the call's microphone and the spoken voice. It waits, because
+    /// the app is gone once it returns, but never longer than `limit`, so an
+    /// app that does not answer cannot keep the floater from quitting.
+    func leaveCallForQuit(limit: TimeInterval = 5) {
+        releaseCall()
+        let restore = callRestore
+        let unmute = callMutedVoice
+        callMutedVoice = false
+        guard restore != nil || unmute else { return }
+        let done = DispatchSemaphore(value: 0)
+        Task.detached(priority: .userInitiated) { [repoRoot, fmHome] in
+            await restore?.value
+            if unmute {
+                _ = Self.speak(repoRoot: repoRoot, fmHome: fmHome, args: ["--unmute"])
+            }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + limit)
     }
 
     func toggleMute() {
@@ -3135,7 +3167,8 @@ final class FloaterModel: ObservableObject {
 }
 
 /// Option B, "Quiet": two round buttons, Talk and a smaller Show, and the
-/// small Call mode switch, with the status line under them on a small paper card, and the reply bubble below.
+/// small Call mode switch, with the status line under them on a small paper
+/// card, and the reply bubble below.
 /// The rare controls are on the bubble, only while they mean something: Stop
 /// while a line plays or Firstmate acts on an offer, the speaker mark while a
 /// line plays or the voice is muted, and Hear again under a reply. Voice volume
