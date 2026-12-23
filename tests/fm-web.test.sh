@@ -303,6 +303,27 @@ test_numbered_lists_keep_their_numbers() {
   pass "numbered items split by blank lines keep their written numbers"
 }
 
+# A fenced text block keeps its exact words, typed numbers and characters
+# such as > and & included, and in a reply it carries a Copy button and wraps
+# its long lines (tests/fm-web-copy-chrome-live-e2e.test.sh checks the
+# clipboard itself in a real browser).
+test_a_text_block_keeps_its_words_and_gets_a_copy_button() {
+  local home html page
+  home=$(make_home copyblock)
+  jq -nc --arg text $'The note:\n\n```\n1. Open the panel\n\n2. Check a > b & c\n```' \
+    '{type:"assistant",uuid:"a1",message:{id:"msg_1",role:"assistant",content:[{type:"text",text:$text}]}}' \
+    > "$(transcript "$home")"
+  serve_home "$home"
+  html=$(jq -r '.items[0].html' <<<"$(conversation "$home")")
+  assert_contains "$html" $'<pre><code>1. Open the panel\n\n2. Check a &gt; b &amp; c</code></pre>' "the block keeps its exact words"
+  page=$(curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/")
+  assert_contains "$page" "if(item.kind==='assistant')addCopy(b,item.id);" "only a reply's blocks get the button"
+  assert_contains "$page" "btn.setAttribute('aria-label','Copy this text')" "the button has an accessible label"
+  assert_contains "$page" '.bubble pre{background:var(--code);padding:.5rem .7rem;border-radius:.5rem;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}' "long lines wrap"
+  assert_contains "$page" "user-select:none" "the button's word stays out of a hand-made selection"
+  pass "a text block keeps its exact words and a reply's block gets a labelled Copy button"
+}
+
 # While a turn runs the page says when it began, so its live line can show how
 # long the first mate has worked; a finished turn carries no start.
 test_a_working_turn_says_when_it_began() {
@@ -2718,6 +2739,7 @@ test_an_agy_record_counts_only_for_its_live_lock_holder() {
 
 test_transcript_parsing_collapses_tools_and_marks_compaction
 test_numbered_lists_keep_their_numbers
+test_a_text_block_keeps_its_words_and_gets_a_copy_button
 test_idle_offline_and_session_restart
 test_a_working_turn_says_when_it_began
 test_a_turn_begun_before_the_read_part_carries_no_start
