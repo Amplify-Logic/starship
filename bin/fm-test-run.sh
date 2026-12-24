@@ -1471,6 +1471,30 @@ all_repo_tests() {
   done | LC_ALL=C sort
 }
 
+# REPO_TESTS holds all_repo_tests for the reference scans. select_changed fills
+# it before the first scan, so the subshells every scan runs in inherit the list
+# instead of each reading the directory again.
+REPO_TESTS=()
+load_repo_tests() {
+  local s
+  [ "${#REPO_TESTS[@]}" -eq 0 ] || return 0
+  while IFS= read -r s; do
+    REPO_TESTS+=("$s")
+  done < <(all_repo_tests)
+}
+
+# "<path><TAB><family>" for every repository test, in all_repo_tests order.
+# family_for_basename prints straight into this one stream, so the whole table
+# costs no process per test.
+test_family_table() {
+  local s
+  while IFS= read -r s; do
+    [ -n "$s" ] || continue
+    printf '%s\t' "$s"
+    family_for_basename "${s##*/}"
+  done < <(all_repo_tests)
+}
+
 normalize_script_path() {
   local p=$1
   case "$p" in
@@ -1511,32 +1535,36 @@ select_all() {
 }
 
 select_family() {
-  local want=$1 s base fam found=0
+  local want=$1 s fam found=0
   [ -n "$want" ] || die "--family requires a name"
-  while IFS= read -r s; do
-    [ -n "$s" ] || continue
-    base=$(basename "$s")
-    fam=$(family_for_basename "$base")
+  while IFS=$'\t' read -r s fam; do
     if [ "$fam" = "$want" ]; then
       add_script "$s"
       found=1
     fi
-  done < <(all_repo_tests)
+  done < <(test_family_table)
   [ "$found" -eq 1 ] || die "no tests mapped to family '$want'"
 }
 
-families_for_test_reference() {  # <needle>...
-  local s needle
-  local found=0
+# Tests that name any <needle>, in all_repo_tests order. One grep reads the
+# whole suite: a changed file can need hundreds of these scans, and a process
+# per test in each of them is what once outran the CI limit on this listing.
+tests_naming() {  # <needle>...
+  local needle
   local -a needles=()
   for needle in "$@"; do needles+=(-e "$needle"); done
+  load_repo_tests
+  [ "${#REPO_TESTS[@]}" -gt 0 ] || return 0
+  LC_ALL=C grep -Fl "${needles[@]}" -- "${REPO_TESTS[@]}" || true
+}
+
+families_for_test_reference() {  # <needle>...
+  local s
+  local found=0
   while IFS= read -r s; do
-    [ -n "$s" ] || continue
-    if grep -Fq "${needles[@]}" "$s"; then
-      family_for_basename "$(basename "$s")"
-      found=1
-    fi
-  done < <(all_repo_tests)
+    family_for_basename "${s##*/}"
+    found=1
+  done < <(tests_naming "$@")
   [ "$found" -eq 1 ]
 }
 
@@ -1548,22 +1576,21 @@ scripts_for_test_reference() {
   local needle=$1 s
   local found=0
   while IFS= read -r s; do
-    [ -n "$s" ] || continue
-    if grep -Fq "$needle" "$s"; then
-      printf '__script__:%s\n' "$(basename "$s")"
-      found=1
-    fi
-  done < <(all_repo_tests)
+    printf '__script__:%s\n' "${s##*/}"
+    found=1
+  done < <(tests_naming "$needle")
   [ "$found" -eq 1 ]
 }
 
 # bin/ scripts other than <needle> itself that name <needle>.
 bin_consumers_of() {
   local needle=$1 b
+  local -a scripts=()
   for b in bin/*.sh bin/backends/*.sh; do
-    [ -f "$b" ] || continue
-    [ "$(basename "$b")" = "$needle" ] || ! grep -Fq "$needle" "$b" || printf '%s\n' "$b"
+    [ -f "$b" ] && [ "${b##*/}" != "$needle" ] && scripts+=("$b")
   done
+  [ "${#scripts[@]}" -gt 0 ] || return 0
+  LC_ALL=C grep -Fl -e "$needle" -- "${scripts[@]}" || true
 }
 
 # An unmapped bin/ path has no curated family of its own. Its blast radius is
@@ -2061,7 +2088,10 @@ families_for_changed_path() {
 }
 
 select_changed() {
-  local base=$1 path entry fam script_name s
+  local base=$1 path entry fam script_name s i
+  local -a test_paths=() test_families=()
+
+  load_repo_tests
   local -a wanted_families=()
   local -a wanted_scripts=()
 
@@ -2105,13 +2135,16 @@ select_changed() {
     [ "$seen_f" -eq 0 ] && unique_families+=("$f")
   done
 
+  if [ "${#unique_families[@]}" -gt 0 ]; then
+    while IFS=$'\t' read -r s fam; do
+      test_paths+=("$s")
+      test_families+=("$fam")
+    done < <(test_family_table)
+  fi
   for f in "${unique_families[@]+"${unique_families[@]}"}"; do
-    while IFS= read -r s; do
-      [ -n "$s" ] || continue
-      if [ "$(family_for_basename "$(basename "$s")")" = "$f" ]; then
-        add_script "$s"
-      fi
-    done < <(all_repo_tests)
+    for i in "${!test_paths[@]}"; do
+      [ "${test_families[$i]}" = "$f" ] && add_script "${test_paths[$i]}"
+    done
   done
 
   for script_name in "${wanted_scripts[@]+"${wanted_scripts[@]}"}"; do
