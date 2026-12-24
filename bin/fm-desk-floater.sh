@@ -8,10 +8,10 @@
 # Requires macOS with Swift 5.9+, microphone permission on first use, and
 # a Deepgram key: DEEPGRAM_API_KEY in the environment, the macOS Keychain item
 # starship-deepgram, or this home's gitignored .env. The global
-# hotkeys and typing dictated text into other apps also need the Accessibility
-# permission, and screenshots the Screen Recording permission. Sending dictation
-# typed into the Firstmate chat needs the Automation permission for Terminal,
-# asked on first use.
+# hotkeys, typing dictated text into other apps and muting a call in Call mode
+# also need the Accessibility permission, and screenshots the Screen Recording
+# permission. Sending dictation typed into the Firstmate chat needs the
+# Automation permission for Terminal, asked on first use.
 # See docs/desk-floater.md.
 #
 # Builds desk-floater/ into a minimal .app under desk-floater/.build/DeskFloater.app

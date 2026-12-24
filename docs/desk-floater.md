@@ -13,7 +13,7 @@ Exactly one fleet brain remains: the primary already running in this home.
 
 ## What you get
 
-- Always-on-top, draggable floating control (SwiftUI): two round buttons, Talk and a smaller Show, with a status line beside them only while there is something to say, and nothing else until there is something to show.
+- Always-on-top, draggable floating control (SwiftUI): two round buttons, Talk and a smaller Show, and a small Call mode switch, with a status line beside them only while there is something to say, and nothing else until there is something to show.
 - Push-to-talk (hold or click-to-toggle), or hold Right Option anywhere. Not always-listening. No wake word.
 - Speech-to-text via Deepgram (`bin/fm-deepgram-stt.sh`).
 - Transcripts typed straight into the primary Firstmate chat and submitted, with a durable mailbox under the home (`state/desk-voice/inbox/`) as the fallback.
@@ -27,6 +27,7 @@ Exactly one fleet brain remains: the primary already running in this home.
 - A "Look here" line on every talk message naming the app and window in front, so Firstmate knows what "this" or "here" means (see [The Front line](#the-front-line)).
 - A dictation mode that types what you say into whatever text box has the cursor, and sends it when that text box is the Firstmate chat.
 - Show: the screen sent to Firstmate on its own, or held while you speak to go with your words (see [Screenshots](#screenshots)).
+- A Call mode for calls and videos, so their sound is not turned down while the floater runs (see [Call mode](#call-mode)).
 
 ## Enablement
 
@@ -66,7 +67,7 @@ Exactly one fleet brain remains: the primary already running in this home.
 
 ## Controls
 
-At rest the floater is a small paper card that hugs Talk and Show; the status line appears only while there is something to say, on the side toward the middle of the screen (under the buttons in the top half, above them in the bottom half), so Talk and Show never move as it comes and goes.
+At rest the floater is a small paper card that hugs Talk, Show and the Call mode switch; the status line appears only while there is something to say, on the side toward the middle of the screen (under the buttons in the top half, above them in the bottom half), so Talk and Show never move as it comes and goes.
 Dropped across the middle while the status line shows, the card keeps the status line on its old side until it next goes, so the buttons stay still under the pointer.
 Drag it by the card.
 It stays wherever you put it, even pushed almost wholly off the screen into a corner with only an edge left to grab: neither a reply nor the status line moves it.
@@ -76,13 +77,37 @@ It stays wherever you put it, even pushed almost wholly off the screen into a co
 | Talk (the larger round button) | Talk to Firstmate: hold, speak, release; or click once to start and click again to send. Double-click also toggles. An orange "!" on it means the Accessibility permission is missing, and clicking the "!" asks again. |
 | Show (the smaller round button) | Shows Firstmate the screen: tap it and the display under the pointer goes on its own; hold it and speak, and the picture taken as you pressed goes with your words. See [Screenshots](#screenshots). A number on it counts the pictures waiting to be sent; an orange "!" means the Screen Recording permission is missing, and clicking Show asks again. |
 | Status line | One line beside the buttons, shown only while there is something to say about what is happening: listening, transcribing, `Sent`, `Saved for Firstmate`, a stack of shots, a retry, or a missing permission. Hover it to read a message cut short. |
-| Right-click the card | A menu with the voice volume (25% to 200% of the system volume, 100% being as loud as everything else), Mute or Unmute, Turn reply bubble off or on, Quiet while I'm on Starship (a tick while on), Reply motion (Off, Calm or Full) and Reply stays (8 s, 15 s, 30 s or 1 min); see [Reply bubble](#reply-bubble). The level and the mute are per home and survive restarting the floater; the web page's Settings set the same ones. Runs `bin/fm-speak.sh --volume <percent>`, `--mute` and `--unmute`. |
+| Right-click the card | A menu with Call mode (a tick while on, see [Call mode](#call-mode)), the voice volume (25% to 200% of the system volume, 100% being as loud as everything else), Mute or Unmute, Turn reply bubble off or on, Quiet while I'm on Starship (a tick while on), Reply motion (Off, Calm or Full) and Reply stays (8 s, 15 s, 30 s or 1 min); see [Reply bubble](#reply-bubble). The level and the mute are per home and survive restarting the floater; the web page's Settings set the same ones. Runs `bin/fm-speak.sh --volume <percent>`, `--mute` and `--unmute`. |
+| Call (the small phone beside Show) | Turns [Call mode](#call-mode) on or off; green with a filled phone while it is on. |
 | Bell badge on Talk | Shown only while the reply bubble is off (see [Reply bubble](#reply-bubble)); blue while an offer waits behind it. Click it to turn the bubble back on. |
 
 Everything else appears on the reply bubble while it means something, below.
 The recent replies are on the web page's Settings, each with Hear again ([web.md](web.md#settings)).
 Muting affects voice only: every reply still shows in the bubble, a reply playing at the moment you mute stops, and Firstmate's text replies stay the authoritative ones.
 `bin/fm-speak.sh`'s header owns how stop, replay, the reply history, mute and the voice volume behave.
+
+### Call mode
+
+To capture your voice the floater keeps a voice-processing microphone ready, so holding Right Option starts at once, and macOS turns other sound down for as long as it is ready.
+On a call or watching a video that makes the other people and the video quiet.
+Call mode is for those times: turn it on with the small phone beside Show, or with **Call mode** in the right-click menu.
+While it is on, the phone is green and the status line reads `Call mode`.
+
+- The microphone is not kept ready, so calls and videos play at their normal volume.
+- Right Option, Talk, a held Show and dictation all still work, but each takes a second or two to start: the status line says `Getting ready…`, then `Speak now` (or, for a clicked Talk or dictation, the usual listening line) once it is listening and the call is muted.
+  Letting go of a held key or button before the microphone is ready sends nothing.
+- While any of them records, the Mac's sound is silenced and the microphone of a Zoom or Google Meet call is muted, so the call does not hear your voice note; both come back when the recording ends, and a call already muted is left muted.
+- Spoken replies are muted for as long as Call mode is on, while the reply bubble, Show and the screenshot key work as usual, and turning Call mode off unmutes the voice again unless it was already muted before or you muted it yourself meanwhile.
+
+Call mode is not saved: it is always off when the floater starts.
+Quitting the floater puts back the sound, the call's microphone and the voice Call mode muted; if it crashes or is force-quit, unmute them yourself.
+Muting the call needs the Accessibility permission the hotkeys already use.
+The floater presses the call's own mute control rather than typing its shortcut, because Right Option may be held at that moment and would turn Command-Shift-A or Command-D into a different shortcut: Zoom's **Mute audio** in its Meeting menu, or Meet's **Turn off microphone** button in a browser window whose title names Meet.
+Only those English labels are recognised.
+When no such control is found (no Zoom or Meet call, a Zoom or Meet in another language, a Meet tab that is not the front tab of its window, or no Accessibility permission), the call's microphone is left as it is and the status line reads `Speak now - call not muted`; when one is found but cannot be pressed it reads `Speak now - call mic on`.
+When the floater muted the call and cannot unmute it afterwards, because the control is no longer found (say you switched to another tab in Meet's window) or cannot be pressed, the status line reads `Call still muted`: unmute yourself in the call.
+The floater cannot see you do that, so the warning stays, even with Call mode off and behind any stacked shots, retry or missing hotkey permission, until a later recording in Call mode mutes and unmutes the call again or the floater quits; a recording that finds no call meanwhile reads `Speak now - call still muted`.
+A sound output that macOS does not let an app mute, such as some USB or Bluetooth devices, keeps playing while you record.
 
 ### Reply bubble
 
@@ -170,10 +195,11 @@ The offer is a small record of its own beside the reply, because the spoken line
 
 You can talk while a reply is being spoken.
 The reply keeps playing, and it stays out of your message: the floater records with macOS voice processing, which removes the Mac's own playback from the microphone.
-macOS always lowers other audio a little while voice processing records; the floater sets that to the minimum, applied only while you are actually speaking, so a reply may dip briefly but is never paused or stopped.
+macOS always lowers other audio a little while voice processing is ready or recording; the floater sets that to the minimum, so a reply may dip briefly but is never paused or stopped.
+For calls and videos that should not be lowered at all, see [Call mode](#call-mode).
 When the Mac's sound output is a Multi-Output Device or a virtual device such as BlackHole, voice processing listens against the Mac's built-in speakers instead.
 macOS cannot use a Multi-Output Device for it and picks a device inside it, and against a virtual device it leaves a MacBook's built-in microphone unboosted, so the recording would come out near silent.
-Recording starts the moment you press: once the microphone is allowed, the floater gets it ready when it opens and again after your audio devices change, so your first words are kept.
+Outside Call mode, recording starts the moment you press: once the microphone is allowed, the floater gets it ready when it opens and again after your audio devices change, so your first words are kept.
 After you release, it keeps listening for a moment, so a last word still being spoken is not cut off.
 `desk-floater/Sources/VoiceCapture.swift` owns the capture.
 
@@ -181,7 +207,7 @@ After you release, it keeps listening for a moment, so a last word still being s
 
 | Key | What it does |
 | --- | --- |
-| Right Option, held | Walkie-talkie: talks to Firstmate for as long as it is held, exactly like holding Talk, whatever app is in front. Releasing sends it to the Firstmate chat. A brief brush of the key (under about a third of a second) sends nothing. |
+| Right Option, held | Walkie-talkie: talks to Firstmate for as long as it is held, exactly like holding Talk, whatever app is in front. Releasing sends it to the Firstmate chat. A brief brush of the key (under about a third of a second) sends nothing. In [Call mode](#call-mode) it takes a second or two to start and mutes the call while held. |
 | Right Command, tapped | Starts dictation; tap it again to finish and type the text, or send it when the cursor is in the Firstmate chat. |
 | Right Shift, tapped while you are not typing | Takes a screenshot of the display under the mouse pointer. See [Screenshots](#screenshots). |
 
@@ -260,7 +286,7 @@ Nothing is sent anywhere but to this home's Firstmate.
 | Permission | Needed for | Where |
 | --- | --- | --- |
 | Microphone | Every capture | Asked the first time you talk. |
-| Accessibility | The Right Option, Right Command and Right Shift hotkeys, and pasting dictated text into other apps | Asked on the first launch. Grant it in System Settings, Privacy & Security, Accessibility, by switching on DeskFloater. |
+| Accessibility | The Right Option, Right Command and Right Shift hotkeys, pasting dictated text into other apps, and muting a call in [Call mode](#call-mode) | Asked on the first launch. Grant it in System Settings, Privacy & Security, Accessibility, by switching on DeskFloater. |
 | Screen Recording | Screenshots | Asked on the first launch. Grant it in System Settings, Privacy & Security, Screen & System Audio Recording, by switching on DeskFloater. |
 | Automation (Terminal) | Sending dictation typed into the Firstmate chat | Asked the first time you dictate with Terminal in front. Grant it in System Settings, Privacy & Security, Automation, by switching on Terminal under DeskFloater. |
 

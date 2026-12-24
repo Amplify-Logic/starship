@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: FloaterPanel?
     private var hotkeys: HotkeyMonitor?
     private var screen: ScreenAccess?
+    private var model: FloaterModel?
+    private var quitSignal: QuitSignal?
 
     @MainActor
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -42,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let model = FloaterModel(repoRoot: location.root, fmHome: location.home)
+        self.model = model
+        quitSignal = QuitSignal { NSApp.terminate(nil) }
         let panel = FloaterPanel(model: model)
         panel.orderFrontRegardless()
         self.panel = panel
@@ -70,6 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async {
             model.warmMicrophone()
         }
+    }
+
+    @MainActor
+    func applicationWillTerminate(_ notification: Notification) {
+        model?.leaveCallForQuit()
     }
 }
 
@@ -1733,6 +1742,10 @@ final class FloaterModel: ObservableObject {
     @Published var screenTrusted = false
     /// Screenshots taken and not yet sent, counting any still being captured.
     @Published var shotCount = 0
+    /// Call mode (see CallMode.swift), off at every launch: no warm microphone
+    /// engine, spoken replies muted, and the call silenced during every
+    /// recording.
+    @Published private(set) var callMode = false
 
     let repoRoot: String
     let fmHome: String
@@ -1741,7 +1754,10 @@ final class FloaterModel: ObservableObject {
     let recordingDir: String
     // Echo-cancelled, so a reply playing on the speakers stays out of the
     // message while it keeps playing. See VoiceCapture.
-    private let capture = VoiceCapture()
+    private let capture: VoiceCapture
+    private let askMicrophone: () async -> Bool
+    /// The start of the current recording, cancelled with it.
+    private var startTask: Task<Void, Never>?
     private var recordURL: URL?
     /// The app and window in front when the current talk began, read in the
     /// background so it never delays the recording.
@@ -1794,7 +1810,29 @@ final class FloaterModel: ObservableObject {
     private var showPressAt: Date?
     private var showTalking = false
 
-    init(repoRoot: String, fmHome: String) {
+    // Call mode muted the spoken voice, so leaving it unmutes it.
+    private var callMutedVoice = false
+    // While a recording runs in Call mode: the output devices silenced,
+    // and the muting of the call's microphone (CallMic).
+    private var callOutput: [OutputSilencer.Saved]?
+    private var callHold: Task<CallMic.Hold, Never>?
+    // The last unmuting of the call's microphone; the next muting waits for
+    // it, so the two never run out of order.
+    private var callRestore: Task<Bool, Never>?
+    // What muting the call's microphone did for this recording, once known.
+    private var callMicResult: CallMic.Hold?
+    // A recording's mute of the call could not be undone; said until a later
+    // recording mutes the call again, so its microphone was back on, and
+    // unmutes it.
+    private var callStillMuted = false
+    private let callControls: CallControls
+
+    init(repoRoot: String, fmHome: String, callControls: CallControls = CallControls(),
+         capture: VoiceCapture = VoiceCapture(),
+         askMicrophone: @escaping () async -> Bool = FloaterModel.requestMic) {
+        self.capture = capture
+        self.askMicrophone = askMicrophone
+        self.callControls = callControls
         self.repoRoot = repoRoot
         self.fmHome = fmHome
         recordingDir = (fmHome as NSString).appendingPathComponent("state/desk-voice/recording")
@@ -1817,10 +1855,14 @@ final class FloaterModel: ObservableObject {
     static let savedRetrying = "Saved - retrying"
     /// The status at rest with nothing to say, which the card does not show.
     static let restingStatus = "Hold to talk"
+    static let gettingReady = "Getting ready…"
     static let micSilent = "Mic silent - not sent"
+    /// The status at rest in Call mode, which the card shows as its marker.
+    static let callModeStatus = "Call mode"
+    static let callStillMutedStatus = "Call still muted"
 
     /// Whether the card shows its status line: only while there is something
-    /// to say, so at rest the card hugs its two buttons.
+    /// to say, so at rest the card hugs its buttons.
     static func statusShown(_ status: String, mode: Mode) -> Bool {
         !(mode == .idle && status == restingStatus)
     }
@@ -1837,7 +1879,13 @@ final class FloaterModel: ObservableObject {
         if !retrying.isEmpty {
             return Self.savedRetrying
         }
-        return keysTrusted ? Self.restingStatus : "Keys off - click !"
+        if !keysTrusted {
+            return "Keys off - click !"
+        }
+        if callStillMuted {
+            return Self.callStillMutedStatus
+        }
+        return callMode ? Self.callModeStatus : Self.restingStatus
     }
 
     /// Asks macOS for the Accessibility permission again (the keys-off badge).
@@ -2063,7 +2111,7 @@ final class FloaterModel: ObservableObject {
             }
             if quick {
                 latched = true
-                status = "Listening… (click to stop)"
+                status = listeningStatus
             } else {
                 stopAndDeliver()
             }
@@ -2507,9 +2555,122 @@ final class FloaterModel: ObservableObject {
         }
     }
 
+    // MARK: Call mode
+
+    func toggleCallMode() {
+        setCallMode(!callMode)
+    }
+
+    /// Turns Call mode on or off. On, the warm engine is let go and the voice
+    /// is muted; off, the engine is built again and a voice Call mode muted is
+    /// unmuted. A voice the captain had muted already stays muted.
+    func setCallMode(_ on: Bool) {
+        guard on != callMode else { return }
+        callMode = on
+        capture.keepsWarm = !on
+        if on {
+            if callHold == nil, mode == .starting || mode == .recording {
+                holdCall()
+            }
+            callMutedVoice = !muted
+            if callMutedVoice {
+                muted = true
+                runSpeak(["--mute"]) { ok in ok ? "Call mode on" : "Voice not muted" }
+            } else {
+                flash("Call mode on")
+            }
+        } else {
+            if callMutedVoice {
+                muted = false
+                runSpeak(["--unmute"]) { ok in ok ? "Call mode off" : "Voice still muted" }
+            } else {
+                flash("Call mode off")
+            }
+            callMutedVoice = false
+            warmMicrophone()
+        }
+    }
+
+    /// Silences the Mac and mutes the call's microphone while a
+    /// recording runs in Call mode, so the call hears none of the voice note.
+    private func holdCall() {
+        callOutput = callControls.silence()
+        let previous = callRestore
+        let task = Task.detached(priority: .userInitiated) { [callControls] () -> CallMic.Hold in
+            _ = await previous?.value
+            return callControls.muteCall()
+        }
+        callHold = task
+        Task { [weak self] in
+            let hold = await task.value
+            guard let self, self.callHold == task else { return }
+            self.callMicResult = hold
+            if self.mode == .recording {
+                self.status = self.listeningStatus
+            }
+        }
+    }
+
+    /// Puts the sound and the call's microphone back after a recording; a no-op
+    /// when nothing was held.
+    private func releaseCall() {
+        if let saved = callOutput {
+            callControls.restoreSound(saved)
+            callOutput = nil
+        }
+        callMicResult = nil
+        if let task = callHold {
+            callHold = nil
+            let restore = Task.detached(priority: .userInitiated) { [callControls] in
+                callControls.restoreCall(await task.value)
+            }
+            callRestore = restore
+            Task { [weak self] in
+                let restored = await restore.value
+                guard case .muted = await task.value, let self else { return }
+                self.callStillMuted = !restored
+                if !restored, self.mode == .idle || self.mode == .busy {
+                    self.status = Self.callStillMutedStatus
+                } else if self.mode == .idle, self.status == Self.callStillMutedStatus {
+                    self.status = self.idleStatus
+                }
+            }
+        }
+    }
+
+    /// Puts back everything Call mode changed before the floater quits: the
+    /// sound, the call's microphone and the spoken voice. It waits, because
+    /// the app is gone once it returns, but never longer than `limit`, so an
+    /// app that does not answer cannot keep the floater from quitting.
+    func leaveCallForQuit(limit: TimeInterval = 5) {
+        releaseCall()
+        let restore = callRestore
+        let unmute = callMutedVoice
+        callMutedVoice = false
+        guard restore != nil || unmute else { return }
+        let done = DispatchGroup()
+        if let restore {
+            done.enter()
+            Task.detached(priority: .userInitiated) {
+                _ = await restore.value
+                done.leave()
+            }
+        }
+        if unmute {
+            // Beside the call, not after it: a call app slow to answer must
+            // not leave the voice muted for good.
+            DispatchQueue.global(qos: .userInitiated).async(group: done) { [repoRoot, fmHome] in
+                _ = Self.speak(repoRoot: repoRoot, fmHome: fmHome, args: ["--unmute"])
+            }
+        }
+        _ = done.wait(timeout: .now() + limit)
+    }
+
     func toggleMute() {
         let wasMuted = muted
         muted.toggle()
+        // The captain's own choice now, so leaving Call mode keeps it.
+        callMutedVoice = false
         runSpeak([wasMuted ? "--unmute" : "--mute"]) { ok in
             ok ? (wasMuted ? "Voice on" : "Voice muted") : "Mute failed"
         }
@@ -2567,6 +2728,11 @@ final class FloaterModel: ObservableObject {
         latched = false
         fromHotkey = false
         pressStartedAt = nil
+        if callMode {
+            // No warm engine in Call mode: building one takes a second or two.
+            status = Self.gettingReady
+            holdCall()
+        }
         startRecording()
         // What the captain was looking at as they started talking.
         captureFront = nil
@@ -2576,17 +2742,31 @@ final class FloaterModel: ObservableObject {
     }
 
     private var listeningStatus: String {
+        if callHold != nil {
+            switch callMicResult {
+            // The call may still hear the captain.
+            case nil: return Self.gettingReady
+            case .failed: return "Speak now - call mic on"
+            case .noCall: return callStillMuted ? "Speak now - call still muted" : "Speak now - call not muted"
+            case .muted, .alreadyMuted: break
+            }
+        }
         if purpose == .dictate {
             return "Dictating… tap to end"
         }
-        return latched ? "Listening… (click to stop)" : "Listening…"
+        if latched {
+            return "Listening… (click to stop)"
+        }
+        // In Call mode, the cue that its slower start is done.
+        return callHold != nil ? "Speak now" : "Listening…"
     }
 
     private func startRecording() {
-        Task {
-            let ok = await requestMic()
-            guard mode == .starting else { return }
+        startTask = Task {
+            let ok = await askMicrophone()
+            guard !Task.isCancelled else { return }
             guard ok else {
+                releaseCall()
                 mode = .idle
                 status = "Mic denied"
                 return
@@ -2597,16 +2777,16 @@ final class FloaterModel: ObservableObject {
                 try FileManager.default.createDirectory(
                     atPath: recordingDir, withIntermediateDirectories: true,
                     attributes: [.posixPermissions: 0o700])
+                try await capture.prepare()
+                guard !Task.isCancelled else { return }
                 try capture.start(writingTo: url)
             } catch {
-                try? FileManager.default.removeItem(at: url)
-                mode = .idle
-                status = "Record error"
-                return
-            }
-            guard mode == .starting else {
+                guard !Task.isCancelled else { return }
                 capture.stop()
                 try? FileManager.default.removeItem(at: url)
+                releaseCall()
+                mode = .idle
+                status = "Record error"
                 return
             }
             recordURL = url
@@ -2616,11 +2796,13 @@ final class FloaterModel: ObservableObject {
     }
 
     private func cancelCapture() {
+        startTask?.cancel()
         captureFront = nil
         latched = false
         fromHotkey = false
         pressStartedAt = nil
         capture.stop()
+        releaseCall()
         if let url = recordURL {
             try? FileManager.default.removeItem(at: url)
         }
@@ -2640,6 +2822,7 @@ final class FloaterModel: ObservableObject {
         pressStartedAt = nil
         guard let url = recordURL else {
             capture.stop()
+            releaseCall()
             mode = .idle
             self.purpose = .firstmate
             status = idleStatus
@@ -2653,6 +2836,8 @@ final class FloaterModel: ObservableObject {
         // The last words are still arriving as the key comes up; the capture
         // keeps recording for a moment before the file is closed.
         capture.finish { [self] in
+            // The call hears the room again only once the recording is closed.
+            releaseCall()
             transcribeAndDeliver(url, purpose: purpose, front: front)
         }
     }
@@ -2869,13 +3054,13 @@ final class FloaterModel: ObservableObject {
 
     /// Builds the capture engine ahead of the first press when the microphone
     /// is already allowed, so the first words of the first message are
-    /// recorded too. See VoiceCapture.
+    /// recorded too; not in Call mode. See VoiceCapture.
     func warmMicrophone() {
-        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
+        guard !callMode, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
         try? capture.warm()
     }
 
-    private func requestMic() async -> Bool {
+    nonisolated private static func requestMic() async -> Bool {
         await withCheckedContinuation { cont in
             AVCaptureDevice.requestAccess(for: .audio) { granted in
                 cont.resume(returning: granted)
@@ -3019,8 +3204,9 @@ final class FloaterModel: ObservableObject {
     }
 }
 
-/// Option B, "Quiet": two round buttons, Talk and a smaller Show, with the
-/// status line under them on a small paper card, and the reply bubble below.
+/// Option B, "Quiet": two round buttons, Talk and a smaller Show, and the
+/// small Call mode switch, with the status line under them on a small paper
+/// card, and the reply bubble below.
 /// The rare controls are on the bubble, only while they mean something: Stop
 /// while a line plays or Firstmate acts on an offer, the speaker mark while a
 /// line plays or the voice is muted, and Hear again under a reply. Voice volume
@@ -3050,6 +3236,7 @@ struct FloaterView: View {
 
     private let talkSize: CGFloat = 36
     private let showSize: CGFloat = 27
+    private let callSize: CGFloat = 20
     private let statusWidth: CGFloat = 112
 
     var body: some View {
@@ -3145,6 +3332,10 @@ struct FloaterView: View {
     }
     private static var blue: Color { look("accent", light: NSColor(srgbRed: 0.16, green: 0.43, blue: 0.70, alpha: 1)) }
     private static var stopRed: Color { look("stop", light: NSColor(srgbRed: 0.72, green: 0.25, blue: 0.20, alpha: 1)) }
+    private static var callGreen: Color {
+        adaptive(light: NSColor(srgbRed: 0.20, green: 0.58, blue: 0.33, alpha: 1),
+                 dark: NSColor(srgbRed: 0.25, green: 0.65, blue: 0.40, alpha: 1))
+    }
     private static var orange: Color { look("alert", light: NSColor(srgbRed: 0.90, green: 0.50, blue: 0.10, alpha: 1)) }
     private static var warnInk: Color {
         look("warn", light: NSColor(srgbRed: 0.70, green: 0.36, blue: 0.05, alpha: 1),
@@ -3166,6 +3357,7 @@ struct FloaterView: View {
             HStack(alignment: .center, spacing: 10) {
                 talkButton
                 showButton
+                callButton
             }
             if model.statusShown && growsDown {
                 statusLine
@@ -3229,6 +3421,10 @@ struct FloaterView: View {
                     Text(level == VoiceVolume.standard ? "\(level)% (system volume)" : "\(level)%").tag(level)
                 }
             }
+            Toggle("Call mode", isOn: Binding(
+                get: { model.callMode },
+                set: { model.setCallMode($0) }
+            ))
             Button(model.muted ? "Unmute voice" : "Mute voice", action: model.toggleMute)
             Button(model.bubbleOn ? "Turn reply bubble off" : "Turn reply bubble on", action: model.toggleBubble)
             Toggle("Quiet while I'm on Starship", isOn: Binding(
@@ -3377,6 +3573,26 @@ struct FloaterView: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    /// Call mode's switch: a small phone, filled green while Call mode is on.
+    private var callButton: some View {
+        let on = model.callMode
+        return Button(action: model.toggleCallMode) {
+            ZStack {
+                Circle().fill(on ? Self.callGreen : Self.wash)
+                Circle().strokeBorder(on ? Self.callGreen : Self.line)
+                Image(systemName: on ? "phone.fill" : "phone")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(on ? Color.white : Self.soft)
+            }
+            .frame(width: callSize, height: callSize)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(on ? "Call mode is on: calls and videos play at full volume, talking takes a second or two to start and mutes the call until you finish, and replies are not spoken. Click to turn it off."
+                 : "Call mode: click before a call or video, so its sound is not lowered while the floater runs")
+        .accessibilityLabel(on ? "Call mode on - turn it off" : "Turn Call mode on")
     }
 
     private func badge(_ label: Text, fill: Color) -> some View {

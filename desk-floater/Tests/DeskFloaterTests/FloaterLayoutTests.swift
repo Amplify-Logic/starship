@@ -154,7 +154,7 @@ final class FloaterLayoutTests: XCTestCase {
             let mover = WindowMover()
             let hosting = NSHostingView(rootView: FloaterView(model: model, mover: mover, part: .card))
             hosting.sizingOptions = []
-            let window = NSWindow(contentRect: NSRect(origin: origin, size: CGSize(width: 89, height: 52)),
+            let window = NSWindow(contentRect: NSRect(origin: origin, size: CGSize(width: 119, height: 52)),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentView = hosting
             mover.window = window
@@ -192,7 +192,7 @@ final class FloaterLayoutTests: XCTestCase {
             }
 
             let resting = try XCTUnwrap(talkCentre(), "\(place): Talk is on the card")
-            XCTAssertEqual(window.frame.size, CGSize(width: 89, height: 52), "\(place): the card hugs the buttons")
+            XCTAssertEqual(window.frame.size, CGSize(width: 119, height: 52), "\(place): the card hugs the buttons")
             for (mode, status) in [(FloaterModel.Mode.recording, "Listening"), (.idle, "Sent"),
                                    (.idle, FloaterModel.restingStatus)] {
                 model.mode = mode
