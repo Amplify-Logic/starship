@@ -48,7 +48,7 @@ Prerequisites:
 - Herdr protocol 14 or newer, installed by `bin/fm-herdr-setup.sh` or from [herdr.dev](https://herdr.dev).
 - `jq` for JSON responses.
 - The universal harness and toolchain requirements in [`configuration.md`](configuration.md#toolchain).
-- `python3` only for optional protocol-16 presentation-space ordering, native event subscription, and opt-in [project groups](#project-groups) agent-view transport.
+- `python3` only for optional protocol-16 presentation-space ordering, native event subscription, opt-in [project groups](#project-groups) agent-view transport, and accepting non-ASCII Claude sends whose read-back differs only in Unicode normalization (see [Claude composer proof](#claude-composer-proof)).
 - `perl`, present on stock macOS and Linux, to start a detached server (see [Server ownership](#server-ownership)).
 
 Herdr is Apache-2.0 licensed.
@@ -1208,6 +1208,8 @@ Dated measurement: docs/verification/runtime-backends.md "Claude exit behind the
 
 That comparison ignores whitespace and U+2063, the invisible mark that starts operational inputs and ends the from-firstmate label.
 It ignores U+2063 because Claude's Herdr read-back never shows it.
+When either side holds non-ASCII text, it also compares both sides in Unicode NFC, because Herdr reads a letter plus its combining mark back as one precomposed character, while Deepgram voice transcripts write German umlauts decomposed (rationale and live evidence: `fm_composer_payload_shown` in [`bin/fm-composer-lib.sh`](../bin/fm-composer-lib.sh)).
+Without `python3` the text is compared as it is.
 
 A composer that holds a shorter suffix, or a placeholder plus a literal remainder, does not receive Enter.
 Instead:
