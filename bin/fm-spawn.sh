@@ -1457,7 +1457,7 @@ fi
 [ "$ACCOUNT_SET" -eq 0 ] || [ "$KIND" != secondmate ] \
   || { [ ! -e "$CONFIG/claude-accounts" ] && [ ! -L "$CONFIG/claude-accounts" ] \
     && [ ! -e "$CONFIG/codex-accounts" ] && [ ! -L "$CONFIG/codex-accounts" ]; } || {
-  echo "error: --account applies to ships and scouts; secondmate ${POS[0]:-} never launches on a declared account list (a Claude secondmate uses its own config/secondmate-accounts/<id>/claude-account pin or config/secondmate-account-default/claude-account)" >&2
+  echo "error: --account applies to ships and scouts; secondmate ${POS[0]:-} never launches on a declared account list (a secondmate uses its own config/secondmate-accounts/<id>/<runner>-account pin or config/secondmate-account-default/<runner>-account)" >&2
   exit 1
 }
 # A parent-delivered carrier replaces this home's own resolution, so it is
