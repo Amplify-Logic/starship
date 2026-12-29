@@ -69,6 +69,10 @@ import json, os, sys, time
 home = sys.argv[1]
 now = int(time.time())
 state = os.path.join(home, "state")
+# Held a day ago and read an hour ago, so the calls are still live calls
+# whatever day the suite runs on.
+HELD = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 86400))
+GENERATED = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 3600))
 
 def task(tid, project, title_words="harness busy (claude-hook)"):
     meta = os.path.join(state, tid + ".meta")
@@ -93,27 +97,27 @@ def row(rid, title, repo, st="in_flight", **extra):
 
 def held(rid, title, repo):
     return row(rid, title, repo, "queued", kind="captain", captain_actionable=True, hold_kind="captain",
-               hold_bucket="live", hold_set="2026-12-14T06:00:00Z",
+               hold_bucket="live", hold_set=HELD,
                hold_reason="PRIVATE reason: the salary is EUR 70,000")
 
 tasks = [task("shop-search", "sample-shop"), task("garden-chart", "garden-journal")]
 rows = [row("shop-search", "Search that forgives typos", "sample-shop"),
         row("garden-chart", "Harvest chart", "garden-journal"),
         held("garden-water", "Water the beans when", "garden-journal")]
-decisions = [{"id": "garden-water", "identity": "2026-12-14T06:00:00Z#0", "title": "Water the beans when",
+decisions = [{"id": "garden-water", "identity": HELD + "#0", "title": "Water the beans when",
               "question": "PRIVATE question", "options": ["PRIVATE option"], "recommended_option": "",
-              "recommendation": "PRIVATE recommendation", "held_since": "2026-12-14T06:00:00Z"}]
+              "recommendation": "PRIVATE recommendation", "held_since": HELD}]
 # Seven calls on the shop, so the glance shows five of them.
 for n in range(1, 8):
     rid = "shop-call-%d" % n
     rows.append(held(rid, "Shop question number %d" % n, "sample-shop"))
-    decisions.append({"id": rid, "identity": "2026-12-14T06:00:00Z#0", "title": "Shop question number %d" % n,
+    decisions.append({"id": rid, "identity": HELD + "#0", "title": "Shop question number %d" % n,
                       "question": "PRIVATE question %d" % n, "options": ["PRIVATE option A", "PRIVATE option B"],
                       "recommended_option": "PRIVATE option A", "recommendation": "PRIVATE recommendation",
-                      "held_since": "2026-12-14T06:00:00Z"})
+                      "held_since": HELD})
 json.dump({"schema": "fm-tap-shapes.v1", "not_shown": [], "decisions": decisions},
           open(os.path.join(home, "shapes.json"), "w"))
-json.dump({"schema": "fm-fleet-snapshot.v1", "generated": "2026-12-15T08:00:00Z", "tasks": tasks,
+json.dump({"schema": "fm-fleet-snapshot.v1", "generated": GENERATED, "tasks": tasks,
            "backlog": {"records": rows}}, open(os.path.join(home, "snapshot.json"), "w"))
 PY
 }
