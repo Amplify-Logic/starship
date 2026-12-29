@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Transcribe one audio file with Deepgram (push-to-talk desk floater path, and
-# the call recorder's Deepgram engine through --segments).
+# the call recorder's Deepgram engine through --segments), or with ElevenLabs
+# when the home selects it.
 #
 # Usage:
 #   fm-deepgram-stt.sh [--json | --segments] <audio-file>
+#   fm-deepgram-stt.sh --ready
 #   fm-deepgram-stt.sh --check-key
 #   fm-deepgram-stt.sh --help
 #
@@ -21,6 +23,20 @@
 # 0.8 seconds follows, or the segment reaches 12 seconds; the vocabulary's
 # rewrites below apply to each segment's text. A response with no words gives
 # an empty list.
+# --segments and --check-key always use Deepgram, whatever config/stt selects.
+#
+# Provider: `primary = deepgram` (the default) or `primary = elevenlabs` in the
+# home's private config/stt (docs/fork-configuration.md owns the file).
+# ElevenLabs hands the file to bin/fm-elevenlabs-stt.sh with the vocabulary's
+# key terms and needs ELEVENLABS_API_KEY (environment or the home's gitignored
+# .env), refused with exit 2 when absent exactly as a missing Deepgram key is.
+# The same vocabulary rewrites below apply, and --json prints the engine's raw
+# answer, whose `text` field holds the transcript.
+#
+# --ready answers, without sending any audio, whether the selected engine can
+# run: it prints `<engine> ready` and exits 0, or `<engine> no-key` and exits 2
+# when that engine's key is absent. An invalid `primary` exits 2 with the usual
+# diagnostic.
 #
 # Vocabulary: an optional private $FM_HOME/config/stt-vocabulary (gitignored;
 # absent changes nothing).
@@ -30,6 +46,8 @@
 #     other model. Terms are URL-encoded and capped at Deepgram's documented
 #     limits (100 keywords; keyterms stop at a conservative estimate of the
 #     500-token budget), so an oversized list is trimmed rather than refused.
+#     With ElevenLabs the terms go to its `keyterms` field instead, under that
+#     helper's own limits.
 #   - A `heard => written` line rewrites the printed transcript after
 #     smart formatting: use the returned text as `heard`, including formatted
 #     numbers (e.g. `pat dot example 1 => pat.example1`). Matching ignores case
@@ -63,14 +81,14 @@
 # read-only request (GET /v1/auth/token) that transcribes nothing.
 #
 # A TERM or INT stops the request at once and removes the temporary key file
-# and Deepgram's answer.
+# and the engine's answer.
 #
 # Exit:
 #   0  transcript printed (may be empty if Deepgram heard silence), or the key
 #      was accepted
-#   1  request failure: Deepgram could not be reached or did not answer well
+#   1  request failure: the engine could not be reached or did not answer well
 #   2  missing key, missing file, or bad usage
-#   3  Deepgram rejected the key (HTTP 401 or 403) or its account is out of
+#   3  the engine rejected the key (HTTP 401 or 403) or its account is out of
 #      credit (HTTP 402)
 set -eu
 
@@ -104,8 +122,9 @@ die() {
 
 # The vocabulary parser and transcript reader, run by python3 with argv: <mode> <vocab> ...
 # Modes: `query <model>` prints the extra query string (leading `&`, or
-# nothing); `transcript <json-file>` prints the rewritten transcript;
-# `segments <json-file>` prints the rewritten transcript as timed segments.
+# nothing); `terms` prints the key terms one per line; `transcript
+# <json-file>` prints the rewritten transcript; `segments <json-file>` prints
+# the rewritten transcript as timed segments.
 vocab_py() {
   cat <<'PY'
 import json, re, sys
@@ -232,19 +251,26 @@ def segments(words):
     return found
 
 mode, vocab = sys.argv[1], sys.argv[2]
-if mode == "query":
+if mode in ("query", "terms"):
     try:
         terms, _ = load_vocab(vocab)
-        sys.stdout.write(query(terms, sys.argv[3]))
+        if mode == "query":
+            sys.stdout.write(query(terms, sys.argv[3]))
+        else:
+            sys.stdout.write("".join(t + "\n" for t in terms))
     except Exception as exc:  # a bad vocabulary never breaks the request
         note(f"vocabulary skipped: {exc}")
     raise SystemExit(0)
 
 data = json.load(open(sys.argv[3], encoding="utf-8"))
 try:
-    alternative = data["results"]["channels"][0]["alternatives"][0]
-    text = alternative.get("transcript", "")
-    words = alternative.get("words") or []
+    if isinstance(data, dict) and isinstance(data.get("text"), str):
+        text = data["text"]  # ElevenLabs' answer
+        words = []
+    else:
+        alternative = data["results"]["channels"][0]["alternatives"][0]
+        text = alternative.get("transcript", "")
+        words = alternative.get("words") or []
 except (KeyError, IndexError, TypeError, AttributeError) as exc:
     note(f"unexpected JSON shape: {exc}")
     raise SystemExit(1)
@@ -285,6 +311,10 @@ vocab_query() {  # <vocab> <model>
   python3 -c "$(vocab_py)" query "$1" "$2" || true
 }
 
+vocab_terms() {  # <vocab>
+  python3 -c "$(vocab_py)" terms "$1" || true
+}
+
 extract_transcript() {  # <vocab> <json-file>
   python3 -c "$(vocab_py)" transcript "$1" "$2"
 }
@@ -294,18 +324,25 @@ extract_segments() {  # <vocab> <json-file>
 }
 
 tmp=
+terms=
 auth_cfg=
 curl_pid=
+helper_pid=
 
 # shellcheck disable=SC2329 # Invoked by the EXIT trap prepare_request sets.
 remove_temp_files() {
-  rm -f "${auth_cfg:-}"
+  rm -f "${auth_cfg:-}" "${terms:-}"
   [ -z "$tmp" ] || rm -f "$tmp" "$tmp.code"
 }
 
 # shellcheck disable=SC2329 # Invoked by the signal traps prepare_request sets.
 on_signal() {
   [ -z "$curl_pid" ] || kill "$curl_pid" 2>/dev/null || true
+  if [ -n "$helper_pid" ]; then
+    # The ElevenLabs helper removes its own key file before it exits.
+    kill "$helper_pid" 2>/dev/null || true
+    wait "$helper_pid" 2>/dev/null || true
+  fi
   exit 143
 }
 
@@ -350,11 +387,68 @@ check_key() {  # <key>
   exit 0
 }
 
+# The selected engine, validated. Refuses (exit 2) on an unknown one.
+selected_provider() {
+  local provider
+  provider=$(fm_stt_setting primary deepgram)
+  case "$provider" in
+    deepgram|elevenlabs) printf '%s' "$provider" ;;
+    *) refuse "config/stt primary must be deepgram or elevenlabs: $provider" ;;
+  esac
+}
+
+report_ready() {
+  local provider key=
+  provider=$(selected_provider) || exit 2
+  case "$provider" in
+    deepgram) key=$(fm_deepgram_api_key) ;;
+    elevenlabs) key=$(fm_elevenlabs_api_key) ;;
+  esac
+  if [ -n "$key" ]; then
+    printf '%s ready\n' "$provider"
+    exit 0
+  fi
+  printf '%s no-key\n' "$provider"
+  exit 2
+}
+
+# Transcribe with ElevenLabs and exit. The helper runs in the background so a
+# TERM or INT reaches it at once, as request does for curl.
+transcribe_elevenlabs() {  # <vocab> <output> <audio-file>
+  local vocab=$1 output=$2 audio=$3 rc=0
+  [ -n "$(fm_elevenlabs_api_key)" ] || refuse "ELEVENLABS_API_KEY is not set (env or gitignored .env)"
+  trap remove_temp_files EXIT
+  trap on_signal INT TERM
+  tmp=$(mktemp "${TMPDIR:-/tmp}/fm-deepgram-stt.XXXXXX") || die "cannot create a temporary file"
+  terms=$(mktemp "${TMPDIR:-/tmp}/fm-deepgram-stt-terms.XXXXXX") || die "cannot create a temporary file"
+  vocab_terms "$vocab" > "$terms"
+  "$SCRIPT_DIR/fm-elevenlabs-stt.sh" --json --keyterms "$terms" "$audio" > "$tmp" &
+  helper_pid=$!
+  wait "$helper_pid" || rc=$?
+  helper_pid=
+  case "$rc" in
+    0) ;;
+    3)
+      note "ElevenLabs rejected the key or its account is out of credit"
+      exit 3
+      ;;
+    *) die "ElevenLabs transcription failed (fm-elevenlabs-stt exit $rc)" ;;
+  esac
+  if [ "$output" = json ]; then
+    cat "$tmp"
+  else
+    extract_transcript "$vocab" "$tmp" || die "could not parse ElevenLabs transcript JSON"
+  fi
+  exit 0
+}
+
 main() {
   local output=text audio='' key model http ctype vocab extra bytes max_time stall_time
+  local provider
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --help|-h) usage; exit 0 ;;
+      --ready) [ "$#" -eq 1 ] || refuse "--ready takes no other arguments"; report_ready ;;
       --json) output=json; shift ;;
       --segments) output=segments; shift ;;
       --check-key) output=check; shift ;;
@@ -372,11 +466,22 @@ main() {
   [ "$#" -eq 1 ] || refuse "usage: fm-deepgram-stt.sh [--json | --segments] <audio-file>"
   audio=$1
   [ -f "$audio" ] || refuse "audio file not found: $audio"
+  vocab=$FM_HOME/config/stt-vocabulary
+  if [ "$output" = segments ]; then
+    # The call recorder asked for Deepgram itself; the desk engine choice does
+    # not apply.
+    provider=deepgram
+  else
+    provider=$(selected_provider) || exit 2
+  fi
+
+  if [ "$provider" = elevenlabs ]; then
+    transcribe_elevenlabs "$vocab" "$output" "$audio"
+  fi
 
   key=$(fm_deepgram_api_key)
   [ -n "$key" ] || refuse "DEEPGRAM_API_KEY is not set (env, macOS Keychain, or gitignored .env)"
   model=$(fm_deepgram_stt_model)
-  vocab=$FM_HOME/config/stt-vocabulary
   extra=$(vocab_query "$vocab" "$model")
 
   case "$audio" in
