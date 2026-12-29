@@ -157,7 +157,7 @@ A secondmate's own `config/secondmate-accounts/<id>/` pin wins, then this defaul
 The default sits in its own directory because any name inside `config/secondmate-accounts/` is a legal secondmate identifier.
 An empty, malformed, unreadable, or unusable default refuses with its path rather than falling back to the home-wide pin.
 Ships and scouts never read it, and it also satisfies a Claude secondmate's own pin under [several Claude accounts](configuration.md#several-claude-accounts-configclaude-accounts).
-A remote route refuses it before launch, exactly as it refuses a per-secondmate pin.
+A remote secondmate ignores the default and uses the settings in its own home; only its own per-secondmate pin still refuses before launch.
 For example, when the first mate runs on the ordinary `~/.claude` login, `config/secondmate-account-default/claude-account` containing `ordinary` starts every local Claude secondmate without a pin of its own on that login, even while `config/claude-account` pins workers elsewhere.
 
 ### Home brief include

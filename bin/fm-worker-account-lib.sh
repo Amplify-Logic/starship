@@ -162,22 +162,25 @@ fm_worker_account_read() {
   ' -- "$1" "$2"
 }
 
-# fm_worker_account_config <harness> <config-dir> [<secondmate-id>]
+# fm_worker_account_config <harness> <config-dir> [<secondmate-id> [own]]
 # Prints the directory containing the applicable pin. For a secondmate that is
 # config/secondmate-accounts/<id>/, then the every-secondmate default
-# config/secondmate-account-default/, then the home pin. The default lives
+# config/secondmate-account-default/ (skipped when the fourth argument is own,
+# as for a remote secondmate), then the home pin. The default lives
 # outside config/secondmate-accounts/ because any name there, dotted or not,
 # is a legal secondmate id. Only a missing file falls back to the next level;
 # unreadable or malformed files still select their level so the ordinary
 # parser refuses them. Non-pinnable runners and ordinary workers keep the
 # supplied directory unchanged.
 fm_worker_account_config() {
-  local harness=$1 config=$2 mate=${3:-} file candidate rc
+  local harness=$1 config=$2 mate=${3:-} file candidate rc default
   if [ -z "$mate" ] || ! file=$(fm_worker_account_file "$harness"); then
     printf '%s\n' "$config"
     return 0
   fi
-  for candidate in "$config/secondmate-accounts/$mate" "$config/secondmate-account-default"; do
+  default="$config/secondmate-account-default"
+  [ "${4:-}" != own ] || default=
+  for candidate in "$config/secondmate-accounts/$mate" ${default:+"$default"}; do
     fm_worker_account_read "$harness" "$candidate/$file" >/dev/null
     rc=$?
     case "$rc" in
@@ -423,7 +426,7 @@ fm_worker_account_select() {
   fi
   if [ -n "$account" ] && [ -n "$mate" ]; then
     if [ -n "$pin_file" ]; then
-      echo "error: --account applies to ships and scouts; secondmate $mate launches on its own config/secondmate-accounts/$mate/$pin_file pin" >&2
+      echo "error: --account applies to ships and scouts; secondmate $mate launches on its own config/secondmate-accounts/$mate/$pin_file pin or config/secondmate-account-default/$pin_file" >&2
     else
       echo "error: --account applies to ships and scouts; secondmate $mate launches as it would without config/$list_file" >&2
     fi

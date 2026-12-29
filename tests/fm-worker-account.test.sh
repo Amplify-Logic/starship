@@ -543,18 +543,24 @@ test_secondmate_account_default() {
   pass "the every-secondmate default pins local Claude, Pi, and pi-signed secondmates without their own pin, refuses when malformed, and leaves ships alone"
 }
 
-test_remote_secondmate_account_default_refuses_locally() {
+test_remote_secondmate_ignores_account_default() {
   local out rc id=acct-remote-default
   new_case remote-account-default claude
   mkdir -p "$HOME_DIR/config/secondmate-account-default"
   printf 'ordinary\n' > "$HOME_DIR/config/secondmate-account-default/claude-account"
   printf -- '- %s - Remote fixture (host: account-test.invalid; root: /srv/firstmate; home: /srv/mate; scope: tests; projects: none; added 2026-10-17)\n' \
     "$id" > "$HOME_DIR/data/secondmates.md"
-  out=$(fm_test_run_spawn "$HOME_DIR" "$WT" "$FAKEBIN" "$id" --secondmate); rc=$?
-  expect_code 1 "$rc" "a primary-side every-secondmate default must refuse a remote route"
-  assert_refused_before_launch "$id" "$out" "$HOME_DIR/config/secondmate-account-default/claude-account cannot pin remote secondmate"
-  assert_absent "$CASE/claude-checks" "a remote refusal must not inspect a local login"
-  pass "a remote route refuses the every-secondmate default instead of silently ignoring it"
+  out=$(fm_test_run_spawn "$HOME_DIR" "$WT" "$FAKEBIN" "$id" --secondmate --backend tmux); rc=$?
+  expect_code 1 "$rc" "the fixture's unsupported remote backend must stop the launch: $out"
+  assert_not_contains "$out" "cannot pin remote secondmate" "the every-secondmate default must not refuse a remote route"
+  assert_contains "$out" "a remote secondmate runs only on the herdr or rex backend" "a remote route with only the default must get past the account check: $out"
+  assert_absent "$CASE/claude-checks" "a remote route must not inspect a local login for the default"
+  mkdir -p "$HOME_DIR/config/secondmate-accounts/$id"
+  printf 'ordinary\n' > "$HOME_DIR/config/secondmate-accounts/$id/claude-account"
+  out=$(fm_test_run_spawn "$HOME_DIR" "$WT" "$FAKEBIN" "$id" --secondmate --backend tmux); rc=$?
+  expect_code 1 "$rc" "a remote secondmate's own pin must still refuse beside the default"
+  assert_refused_before_launch "$id" "$out" "$HOME_DIR/config/secondmate-accounts/$id/claude-account cannot pin remote secondmate"
+  pass "a remote secondmate ignores the every-secondmate default, and its own pin still refuses"
 }
 
 test_remote_secondmate_account_override_refuses_locally() {
@@ -830,7 +836,7 @@ test_secondmate_account_override
 test_secondmate_account_refusals
 test_secondmate_account_default
 test_remote_secondmate_account_override_refuses_locally
-test_remote_secondmate_account_default_refuses_locally
+test_remote_secondmate_ignores_account_default
 test_remote_secondmate_refuses_account
 test_absent_pin_keeps_the_launch_unchanged
 test_claude_pin_selects_the_root_and_sheds_ambient_credentials

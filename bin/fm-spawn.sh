@@ -599,7 +599,8 @@
 #   secondmate first checks config/secondmate-accounts/<id>/<runner>-account
 #   in this launching home, then config/secondmate-account-default/
 #   <runner>-account, then falls back to its home-wide pin when both are absent.
-#   Pins are never inherited; remote per-mate or default pins refuse locally.
+#   Pins are never inherited; remote per-mate pins refuse locally, and a remote
+#   secondmate ignores the default and uses the settings in its own home.
 #   T3 Code refuses a pin because its provider instance owns the account.
 #   bin/fm-worker-account-lib.sh owns parsing, the check, and the shed list.
 # Declared account lists (config/claude-accounts, config/codex-accounts,
@@ -1455,7 +1456,7 @@ fi
 [ "$ACCOUNT_SET" -eq 0 ] || [ "$KIND" != secondmate ] \
   || { [ ! -e "$CONFIG/claude-accounts" ] && [ ! -L "$CONFIG/claude-accounts" ] \
     && [ ! -e "$CONFIG/codex-accounts" ] && [ ! -L "$CONFIG/codex-accounts" ]; } || {
-  echo "error: --account applies to ships and scouts; secondmate ${POS[0]:-} never launches on a declared account list (a Claude secondmate uses its own config/secondmate-accounts/<id>/claude-account pin)" >&2
+  echo "error: --account applies to ships and scouts; secondmate ${POS[0]:-} never launches on a declared account list (a Claude secondmate uses its own config/secondmate-accounts/<id>/claude-account pin or config/secondmate-account-default/claude-account)" >&2
   exit 1
 }
 # A parent-delivered carrier replaces this home's own resolution, so it is
@@ -1685,7 +1686,7 @@ spawn_remote_secondmate() {
     return 1
     ;;
   esac
-  account_config=$(fm_worker_account_config "$harness" "$CONFIG" "$id") || {
+  account_config=$(fm_worker_account_config "$harness" "$CONFIG" "$id" own) || {
     fm_lock_release "$registry_lock" || true
     fm_lock_release "$SPAWN_TASK_LOCK" || true
     return 1
