@@ -151,12 +151,12 @@ Other runners ignore the list, and their `--account` keeps naming a vendor accou
 
 In [per-secondmate account pins](configuration.md#per-secondmate-account-pins), one home-wide switch can also set the account for every local secondmate at once:
 
-To start every local secondmate's own agent on one account, create `config/secondmate-account-default/claude-account` or `config/secondmate-account-default/pi-account` in the primary home, in the same [file format](configuration.md#file-format-and-provider-selection), with the same sign-in checks and refusal rules as the other pins.
-It covers the runners a per-secondmate pin covers: Claude and Pi, with `pi` and `pi-signed` sharing `pi-account`.
+To start every local secondmate's own agent on one account, create `config/secondmate-account-default/claude-account`, `config/secondmate-account-default/codex-account`, or `config/secondmate-account-default/pi-account` in the primary home, in the same [file format](configuration.md#file-format-and-provider-selection), with the same sign-in checks and refusal rules as the other pins.
+It covers the runners a per-secondmate pin covers: Claude, Codex, and Pi, with `pi` and `pi-signed` sharing `pi-account`.
 A secondmate's own `config/secondmate-accounts/<id>/` pin wins, then this default, then the home-wide worker pin or the unpinned launch.
 The default sits in its own directory because any name inside `config/secondmate-accounts/` is a legal secondmate identifier.
 An empty, malformed, unreadable, or unusable default refuses with its path rather than falling back to the home-wide pin.
-Ships and scouts never read it, and it also satisfies a Claude secondmate's own pin under [several Claude accounts](configuration.md#several-claude-accounts-configclaude-accounts).
+Ships and scouts never read it, and it also satisfies a Claude secondmate's own pin under [several Claude accounts](configuration.md#several-claude-accounts-configclaude-accounts) and applies to a Codex secondmate under [several Codex accounts](configuration.md#several-codex-accounts-configcodex-accounts).
 A remote secondmate ignores the default and uses the settings in its own home; only its own per-secondmate pin still refuses before launch.
 For example, when the first mate runs on the ordinary `~/.claude` login, `config/secondmate-account-default/claude-account` containing `ordinary` starts every local Claude secondmate without a pin of its own on that login, even while `config/claude-account` pins workers elsewhere.
 

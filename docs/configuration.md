@@ -2225,7 +2225,7 @@ The list follows the [Claude account list](#several-claude-accounts-configclaude
 - The sign-in check is `codex login status`, run with the same stripped environment, and a signed-out entry refuses.
 - The launch sets `CODEX_HOME` to the chosen entry, or unsets it for `ordinary`, and unsets `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`, which Codex would otherwise spend instead of the stored login; `OPENAI_API_KEY` is not a Codex login and stays.
 - The list replaces the single `config/codex-account` pin, which must then be absent; with both present, every Codex ship and scout launch refuses.
-- A local Codex secondmate's own agent never draws from the list: it launches on its own [per-secondmate account pin](#per-secondmate-account-pins) when one exists and otherwise as it would without the list, while `--account` still refuses for every secondmate.
+- A local Codex secondmate's own agent never draws from the list: it launches on its own [per-secondmate account pin](#per-secondmate-account-pins) or the [every-secondmate default](fork-configuration.md#per-secondmate-account-pins) when one exists and otherwise as it would without the list, while `--account` still refuses for every secondmate.
 
 ### Per-secondmate account pins
 

@@ -79,8 +79,8 @@
 # explicit --account moves it. A list replaces the runner's home-wide pin,
 # which must then be absent, and a local secondmate's agent never draws from
 # it: a Claude secondmate needs its own per-secondmate or every-secondmate
-# pin, while a Codex secondmate without one launches on the ambient account,
-# as it did before Codex had a pin.
+# pin, while a Codex secondmate uses its per-secondmate or every-secondmate
+# pin when present and otherwise launches as it would without the list.
 # Codex's sign-in check is `codex login status`, which exits 0 only when the
 # selected CODEX_HOME holds a login and ignores environment credentials.
 
@@ -442,7 +442,7 @@ fm_worker_account_select() {
     return 1
   fi
   # A Codex secondmate never reads the ship list, so a malformed list cannot
-  # block it: it launches on its pin, or as before Codex had one.
+  # block it: it launches on its pin, or as it would without the list.
   listed=
   if [ -z "$mate" ] || [ "$harness" != codex ]; then
     listed=$(fm_worker_account_list "$harness" "$config") || return 1
