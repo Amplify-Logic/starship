@@ -2228,17 +2228,68 @@ const page = bar => { const root = el('html', { 'data-bar': bar }); const body =
   const brand = el('div', { class: 'brand' }, top); el('svg', {}, brand); const name = el('span', {}, brand);
   const tabs = el('nav', { class: 'tabs', id: 'tabs', role: 'tablist' }, top);
   el('button', { class: 'tab', 'data-id': 'home' }, tabs); const project = el('button', { class: 'tab', 'data-id': 'proj' }, tabs);
-  return { brand, name, project }; };
+  const band = el('div', { class: 'band', id: 'band' }, top);
+  const lamps = el('div', { class: 'lamps' }, band); const alert = el('span', { class: 'alert' }, band);
+  const night = el('span', { class: 'aside night' }, band);
+  const battery = el('span', { class: 'aside battery critical' }, band); el('svg', {}, battery); const pct = el('span', {}, battery);
+  const tools = el('div', { class: 'tools' }, top); const show = el('button', { class: 'qbtn', id: 'barBtn' }, tools);
+  const keys = el('button', { class: 'qbtn', id: 'keysBtn' }, tools);
+  return { brand, name, project, band, lamps, alert, night, battery, pct, show, keys }; };
 const hidden = e => rules.filter(r => /display\s*:\s*none/.test(r.body)).flatMap(r => split(r.head)).filter(s => matches(e, s));
 const full = page('full'), min = page('min');
 console.log('a project tab, folded: ' + (hidden(min.project).length ? 'hidden' : 'shown'));
 console.log('a project tab, whole: ' + (hidden(full.project).length ? 'hidden' : 'shown'));
 console.log('the Starship mark, folded: ' + (hidden(min.brand).concat(hidden(min.name)).join(' | ') || 'shown'));
+const seen = (p, k) => (hidden(p[k]).length ? 'hidden' : 'shown');
+console.log('the battery, folded: ' + ([min.band, min.battery, min.pct].some(e => hidden(e).length) ? 'hidden' : 'shown'));
+console.log('the battery, whole: ' + ([full.band, full.battery, full.pct].some(e => hidden(e).length) ? 'hidden' : 'shown'));
+console.log('folded, lamps ' + seen(min, 'lamps') + ', alert ' + seen(min, 'alert') + ', night shift ' + seen(min, 'night')
+  + ', Show ' + seen(min, 'show') + ', ? ' + seen(min, 'keys'));
 JS
   out=$(node "$home/fold.js" "$home/page.html") || fail "the stylesheet check did not run: $out"
   assert_equals "$out" 'a project tab, folded: hidden
 a project tab, whole: shown
-the Starship mark, folded: shown' "the folded bar hides the project tabs but keeps the Starship mark"
+the Starship mark, folded: shown
+the battery, folded: shown
+the battery, whole: shown
+folded, lamps hidden, alert hidden, night shift hidden, Show shown, ? hidden' "the folded bar hides the project tabs, lamps, alert and night shift but keeps the Starship mark and the battery"
+  # In a narrow window the folded bar keeps the battery on Control Centre's row,
+  # just before the switches, rather than on a row of its own.
+  out=$(node - "$home/page.html" <<'JS'
+const html = require('fs').readFileSync(process.argv[2], 'utf8');
+const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+const narrow = css.slice(css.indexOf('@media (max-width:61rem)'));
+const rule = sel => { const m = narrow.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}')); return m ? m[1] : 'none'; };
+console.log('tools: ' + rule('.tools') + '\nfolded band: ' + rule('[data-bar="min"] .band') + '\nfolded tools: ' + rule('[data-bar="min"] .tools'));
+JS
+) || fail "the narrow fold check did not run: $out"
+  assert_equals "$out" 'tools: order:2;margin-left:auto
+folded band: order:2;flex-basis:auto;margin-left:auto
+folded tools: margin-left:0' "folded in a narrow window, the battery shares Control Centre's row and sits right before Show"
+  # One battery, drawn once by the band as its last part, carrying the class the fold keeps.
+  out=$(node - "$home/page.html" <<'JS'
+const html = require('fs').readFileSync(process.argv[2], 'utf8');
+const start = html.indexOf('function drawBand(');
+if (start < 0) throw new Error('the page has no drawBand');
+let depth = 0, end = html.indexOf('{', start);
+for (; end < html.length; end++) { if (html[end] === '{') depth++; else if (html[end] === '}' && !--depth) break; }
+const node = (tag, cls, text) => ({ tag, cls: cls || '', text: text || '', kids: [] });
+const el = (tag, cls, text) => node(tag, cls, text);
+const add = (p, ...k) => { p.kids.push(...k); return p; };
+const btn = cls => node('button', cls);
+const icon = name => node('svg', 'icon-' + name);
+const words = e => e.text + e.kids.map(words).join('');
+const draw = band => { const box = { replaceChildren(...k) { this.kids = k; } };
+  new Function('M', '$', 'el', 'add', 'btn', 'icon', html.slice(start, end + 1) + '\nreturn drawBand;')({ band }, () => box, el, add, btn, icon)();
+  const b = box.kids.filter(k => /\bbattery\b/.test(k.cls));
+  return b.length + ' ' + (b.length ? b[0].cls + ' "' + words(b[0]) + '" last=' + (box.kids[box.kids.length - 1] === b[0]) : '-'); };
+const base = { lamps: [], alert: '1 stopped', night: 'night shift from 23:30' };
+console.log('low: ' + draw(Object.assign({ battery: 'battery 9%, plug in now', battery_mark: 'critical' }, base)));
+console.log('none: ' + draw(Object.assign({ battery: '', battery_mark: '' }, base)));
+JS
+) || fail "the band's battery check did not run: $out"
+  assert_equals "$out" 'low: 1 aside battery critical "battery 9%, plug in now" last=true
+none: 0 -' "the band draws one battery, last, in its warning color and with words a screen reader reads, and none on a computer without one"
   # The switch's own words, from the page's drawBar run with the bar folded and open.
   out=$(node - "$home/page.html" <<'JS'
 const html = require('fs').readFileSync(process.argv[2], 'utf8');
@@ -2277,7 +2328,7 @@ JS
 folded down: min min
 opened again: full full
 a bad value: full' "the top bar's fold is kept for the browser and put on the page"
-  pass "the top bar folds down to Control Centre and back from one switch in the bar, kept for that browser, and starts as today's bar"
+  pass "the top bar folds down to Control Centre and back from one switch in the bar, keeps the battery beside Show, is kept for that browser, and starts as today's bar"
 }
 
 # The colour schemes: the settings script, fetched as the browser fetches it,

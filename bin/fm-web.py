@@ -3392,8 +3392,8 @@ kbd,.kh{font:600 .68rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.1
 .kh{margin-left:.125rem;font-weight:500}
 .btn.primary .kh{background:transparent;border-color:currentColor;color:inherit;opacity:.8}
 [data-keys="hide"] .kh,[data-keys="hide"] .keystrip{display:none!important}
-/* The top bar folded down: the Starship mark, Control Centre, and only the switches that bring the rest back. */
-[data-bar="min"] .band,[data-bar="min"] .tab:not([data-id="home"]),
+/* The top bar folded down: the Starship mark, Control Centre, the battery beside Show, and only the switches that bring the rest back. */
+[data-bar="min"] .band>:not(.battery),[data-bar="min"] .tab:not([data-id="home"]),
 [data-bar="min"] .tools .qbtn:not(#barBtn){display:none!important}
 
 /* One slim header: the mark, the tabs, the lamps, the alert, the battery. */
@@ -3868,8 +3868,10 @@ details.news.settled .more b{font-weight:600}
 .tools{order:2;margin-left:auto}
 .band{order:4;flex-basis:100%;flex-wrap:wrap;justify-content:flex-start;gap:.25rem .75rem}
 .tabs{order:5;flex-basis:100%}
-/* Folded down, Control Centre shares one row with the switches. */
+/* Folded down, Control Centre shares one row with the battery and the switches. */
 [data-bar="min"] .tabs{order:1;flex-basis:auto}
+[data-bar="min"] .band{order:2;flex-basis:auto;margin-left:auto}
+[data-bar="min"] .tools{margin-left:0}
 .main{display:block;padding:.5rem}
 #home .divider{display:none}
 .pane{overflow:visible}
@@ -5231,7 +5233,8 @@ function drawBand(){
     if(band.stopped)a.title='Open the job that stopped';
     add(a,el('i'),el('span','',band.alert));parts.push(a);}
   if(band.night){const n=el('span','aside night'+(band.night_done?' good':''));n.title=band.night;add(n,icon('moon'),el('span','',band.night));parts.push(n);}
-  if(band.battery){const b=el('span','aside'+(band.battery_mark?' '+band.battery_mark:''));
+  /* The battery is the band's last part, so folded down it stands alone beside Show. */
+  if(band.battery){const b=el('span','aside battery'+(band.battery_mark?' '+band.battery_mark:''));
     add(b,icon('battery'),el('span','',band.battery));parts.push(b);}
   box.replaceChildren.apply(box,parts);
 }
