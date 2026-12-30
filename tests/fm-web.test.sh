@@ -2163,11 +2163,11 @@ test_the_top_bar_folds_down_to_control_centre() {
   # display:none rule in the served stylesheet is matched, selector by
   # selector, against the page's own top bar with the bar folded.
   printf '%s' "$page" > "$home/page.html"
-  cat > "$home/fold.js" <<'JS'
+  cat > "$home/css.js" <<'JS'
 const html = require('fs').readFileSync(process.argv[2], 'utf8');
 const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
 const rules = [];
-(function walk(text) {
+(function walk(text, media) {
   let i = 0;
   while (i < text.length) {
     const open = text.indexOf('{', i);
@@ -2176,11 +2176,12 @@ const rules = [];
     let depth = 1, j = open + 1;
     for (; j < text.length && depth; j++) depth += text[j] === '{' ? 1 : text[j] === '}' ? -1 : 0;
     const body = text.slice(open + 1, j - 1);
-    if (head.startsWith('@media') || head.startsWith('@supports')) walk(body);
-    else if (!head.startsWith('@')) rules.push({ head, body });
+    if (head.startsWith('@media')) walk(body, media.concat(head.slice(6).trim()));
+    else if (head.startsWith('@supports')) walk(body, media);
+    else if (!head.startsWith('@')) rules.push({ head, body, media });
     i = j;
   }
-})(css);
+})(css, []);
 const split = s => { const out = []; let d = 0, q = '', cur = '';
   for (const c of s) { if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") q = c;
     else if (c === '(' || c === '[') d++; else if (c === ')' || c === ']') d--;
@@ -2233,8 +2234,10 @@ const page = bar => { const root = el('html', { 'data-bar': bar }); const body =
   const night = el('span', { class: 'aside night' }, band);
   const battery = el('span', { class: 'aside battery critical' }, band); el('svg', {}, battery); const pct = el('span', {}, battery);
   const tools = el('div', { class: 'tools' }, top); const show = el('button', { class: 'qbtn', id: 'barBtn' }, tools);
-  const keys = el('button', { class: 'qbtn', id: 'keysBtn' }, tools);
-  return { brand, name, project, band, lamps, alert, night, battery, pct, show, keys }; };
+  const keys = el('button', { class: 'qbtn', id: 'keysBtn' }, tools); el('button', { class: 'gear', id: 'gear' }, tools);
+  return { top, brand, name, tabs, project, band, lamps, alert, night, battery, pct, tools, show, keys }; };
+JS
+  cat "$home/css.js" - > "$home/fold.js" <<'JS'
 const hidden = e => rules.filter(r => /display\s*:\s*none/.test(r.body)).flatMap(r => split(r.head)).filter(s => matches(e, s));
 const full = page('full'), min = page('min');
 console.log('a project tab, folded: ' + (hidden(min.project).length ? 'hidden' : 'shown'));
@@ -2253,19 +2256,56 @@ the Starship mark, folded: shown
 the battery, folded: shown
 the battery, whole: shown
 folded, lamps hidden, alert hidden, night shift hidden, Show shown, ? hidden' "the folded bar hides the project tabs, lamps, alert and night shift but keeps the Starship mark and the battery"
-  # In a narrow window the folded bar keeps the battery on Control Centre's row,
-  # just before the switches, rather than on a row of its own.
-  out=$(node - "$home/page.html" <<'JS'
-const html = require('fs').readFileSync(process.argv[2], 'utf8');
-const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
-const narrow = css.slice(css.indexOf('@media (max-width:61rem)'));
-const rule = sel => { const m = narrow.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}')); return m ? m[1] : 'none'; };
-console.log('tools: ' + rule('.tools') + '\nfolded band: ' + rule('[data-bar="min"] .band') + '\nfolded tools: ' + rule('[data-bar="min"] .tools'));
+  # Folded, the battery sits right beside Show on Control Centre's row, in a
+  # wide window and in a narrow one. The served stylesheet is cascaded onto the
+  # page's own top bar at each width: media queries, specificity, !important and
+  # source order decide each item's display, order, flex-basis and left margin.
+  cat "$home/css.js" - > "$home/narrow.js" <<'JS'
+const spec = sel => { const s = [0, 0, 0];
+  const re = /#[\w-]+|\.[\w-]+|\[[^\]]*\]|::?([\w-]+)(\((?:[^()]|\([^()]*\))*\))?|[a-zA-Z][\w-]*|\*/g; let m;
+  while ((m = re.exec(sel))) { const t = m[0];
+    if (t[0] === '#') s[0]++; else if (t[0] === '.' || t[0] === '[') s[1]++;
+    else if (m[1] === 'not' || m[1] === 'is') { const best = split(m[2].slice(1, -1)).map(spec).sort(cmp).pop(); best.forEach((v, k) => { s[k] += v; }); }
+    else if (m[1] === 'where' || t === '*') {}
+    else if (t.startsWith('::') || (m[1] && ['before', 'after'].includes(m[1]))) s[2]++;
+    else if (m[1]) s[1]++; else s[2]++; }
+  return s; };
+const cmp = (a, b) => { for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return a[k] - b[k]; return 0; };
+const applies = (media, rem) => media.every(q => q.split(/\s+and\s+/).every(c => {
+  const m = c.match(/^\(\s*(max|min)-width\s*:\s*([\d.]+)rem\s*\)$/);
+  if (!m) return /^(screen|all)$/.test(c.trim());
+  return m[1] === 'max' ? rem <= +m[2] : rem >= +m[2]; }));
+const longhand = { 'margin-left': ['margin', v => { const t = v.split(/\s+/); return t[3] || t[1] || t[0]; }],
+  'flex-basis': ['flex', v => { const t = v.split(/\s+/); return v === 'none' || v === 'auto' ? 'auto' : t.length === 3 ? t[2] : /^[\d.]+$/.test(t[0]) && t.length < 3 ? '0%' : t[t.length - 1]; }] };
+const initial = { display: 'block', order: '0', 'flex-basis': 'auto', 'margin-left': '0' };
+const value = (e, prop, rem) => { let win = null;
+  const names = [prop].concat(longhand[prop] ? [longhand[prop][0]] : []);
+  rules.forEach((r, i) => { if (!applies(r.media, rem)) return;
+    if (!r.body.split(';').some(d => names.includes(d.slice(0, d.indexOf(':')).trim()))) return;
+    const sels = split(r.head).filter(s => matches(e, s)); if (!sels.length) return;
+    const sp = sels.map(spec).sort(cmp).pop();
+    r.body.split(';').forEach(d => { const c = d.indexOf(':'); if (c < 0) return;
+      const name = d.slice(0, c).trim(); let v = d.slice(c + 1).trim(); const imp = /!important$/.test(v); v = v.replace(/\s*!important$/, '');
+      if (!names.includes(name)) return;
+      if (name !== prop) v = longhand[prop][1](v);
+      const key = [imp ? 1 : 0, ...sp, i]; if (!win || cmp(key, win.key) >= 0) win = { key, v }; }); });
+  return win ? win.v : initial[prop]; };
+const label = { brand: 'Starship mark', tabs: 'Control Centre', band: 'battery', tools: 'Show' };
+const row = (bar, rem) => { const p = page(bar);
+  const items = p.top.kids.filter(e => value(e, 'display', rem) !== 'none')
+    .map((e, i) => ({ e, i, order: +value(e, 'order', rem), name: label[Object.keys(label).find(k => p[k] === e)] }))
+    .sort((a, b) => a.order - b.order || a.i - b.i);
+  const full = items.filter(x => value(x.e, 'flex-basis', rem) === '100%').map(x => x.name);
+  const firstTool = p.tools.kids.find(e => value(e, 'display', rem) !== 'none');
+  return items.map(x => x.name).join(', ') + (full.length ? '; on a row of its own: ' + full.join(', ') : '; on one row')
+    + '; Show pushed off the battery: ' + (value(p.tools, 'margin-left', rem) === 'auto' ? 'yes' : 'no')
+    + '; first switch: ' + (firstTool === p.show ? 'Show' : firstTool ? firstTool.attrs.id : 'none'); };
+console.log('wide, folded: ' + row('min', 80));
+console.log('narrow, folded: ' + row('min', 50));
 JS
-) || fail "the narrow fold check did not run: $out"
-  assert_equals "$out" 'tools: order:2;margin-left:auto
-folded band: order:2;flex-basis:auto;margin-left:auto
-folded tools: margin-left:0' "folded in a narrow window, the battery shares Control Centre's row and sits right before Show"
+  out=$(node "$home/narrow.js" "$home/page.html") || fail "the folded row check did not run: $out"
+  assert_equals "$out" 'wide, folded: Starship mark, Control Centre, battery, Show; on one row; Show pushed off the battery: no; first switch: Show
+narrow, folded: Starship mark, Control Centre, battery, Show; on one row; Show pushed off the battery: no; first switch: Show' "folded, in a wide window and a narrow one, the battery shares Control Centre's row and sits right before Show"
   # One battery, drawn once by the band as its last part, carrying the class the fold keeps.
   out=$(node - "$home/page.html" <<'JS'
 const html = require('fs').readFileSync(process.argv[2], 'utf8');
