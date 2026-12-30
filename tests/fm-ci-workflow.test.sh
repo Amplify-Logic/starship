@@ -758,7 +758,7 @@ doc = YAML.load_file(ARGV[0])
 jobs = doc.fetch("jobs")
 lint = jobs.fetch("lint")
 raise "lint timeout-minutes must stay 30" unless lint.fetch("timeout-minutes") == 30
-raise "lint matrix must be four partitions" unless lint.fetch("strategy").fetch("matrix").fetch("partition") == [1, 2, 3, 4]
+raise "lint matrix must be six partitions" unless lint.fetch("strategy").fetch("matrix").fetch("partition") == [1, 2, 3, 4, 5, 6]
 steps = lint.fetch("steps")
 raise "lint must cache pinned tools" unless steps.any? { |s| s["uses"].to_s.start_with?("actions/cache@") }
 cache = steps.find { |s| s["uses"].to_s.start_with?("actions/cache@") } or raise "lint cache step missing"

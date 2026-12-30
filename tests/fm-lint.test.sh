@@ -208,7 +208,7 @@ test_canonical_partitions_preserve_full_lint() {
   fakebin="$tmp/bin"
   mkdir -p "$fakebin"
   all=$(CI=true "$LINT" --list-files | LC_ALL=C sort)
-  for total in 2 4; do
+  for total in 2 6; do
     : > "$tmp/union"
     index=1
     while [ "$index" -le "$total" ]; do
@@ -257,7 +257,7 @@ test_canonical_partitions_preserve_full_lint() {
   rc=0
   "$LINT" --partition 1of2 bin/fm-lint.sh > "$tmp/refused" 2>&1 || rc=$?
   [ "$rc" = 2 ] || fail "partition accepted an explicit subset"
-  pass "two- and four-way canonical lint partitions preserve complete source-aware coverage and reject weakened modes"
+  pass "two- and six-way canonical lint partitions preserve complete source-aware coverage and reject weakened modes"
 }
 
 test_partitions_spread_the_largest_source_graphs() {
@@ -270,12 +270,12 @@ test_partitions_spread_the_largest_source_graphs() {
   # root grows past one of these, as the upstream progress-sweep test did, the
   # list follows the measured graphs.
   tmp=$(fm_test_tmproot fm-lint-spread)
-  for part in 1 2 3 4; do
-    CI=true "$LINT" --partition "${part}of4" --list-files > "$tmp/$part"
+  for part in 1 2 3 4 5 6; do
+    CI=true "$LINT" --partition "${part}of6" --list-files > "$tmp/$part"
   done
   for root in bin/fm-spawn.sh tests/fm-progress-sweep.test.sh tests/fm-watch-open-decisions.test.sh bin/fm-teardown.sh; do
     shard=
-    for part in 1 2 3 4; do
+    for part in 1 2 3 4 5 6; do
       if grep -qx "$root" "$tmp/$part"; then
         shard=$part
         break
