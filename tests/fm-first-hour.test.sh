@@ -246,6 +246,10 @@ SH
   printf 'primary = elevenlabs\n' > "$w/fmhome/config/stt"
   out=$(run_checklist "$w")
   assert_contains "$out" "  [x] Deepgram key - " "a home whose ElevenLabs engine is ready is not asked for a Deepgram key"
+  printf 'DEEPGRAM_API_KEY=dg-test-key\n' > "$w/fmhome/.env"
+  out=$(run_checklist "$w")
+  assert_contains "$out" "  [ ] Deepgram key - config/stt selects ElevenLabs for speech-to-text: put ELEVENLABS_API_KEY=<your key>" \
+    "a Deepgram key does not tick the step when ElevenLabs is selected without its key"
   rm -f "$w/fmhome/config/stt"
   printf 'DEEPGRAM_API_KEY=dg-test-key\n' > "$w/fmhome/.env"
   out=$(run_checklist "$w")
