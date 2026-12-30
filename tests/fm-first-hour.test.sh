@@ -60,7 +60,7 @@ SH
 run_checklist() {  # <world> [args...]
   local dir=$1
   shift
-  env -u DEEPGRAM_API_KEY -u FM_SPEAK_SHAPER -u GLASSES_ANNOUNCE_CONFIG \
+  env -u DEEPGRAM_API_KEY -u ELEVENLABS_API_KEY -u FM_SPEAK_SHAPER -u GLASSES_ANNOUNCE_CONFIG \
     PATH="$dir/fakebin:$dir/tools" FAKE_WORLD="$dir" FM_HOME="$dir/fmhome" \
     FM_FIRST_HOUR_BOOTSTRAP="$dir/bootstrap" \
     FM_FIRST_HOUR_TAILSCALE="${FAKE_TAILSCALE:-$dir/no-tailscale}" \
@@ -242,6 +242,13 @@ SH
   out=$(run_checklist "$w")
   assert_contains "$out" "  [x] Deepgram key - " "a key in the home's .env ticks the Deepgram step"
   assert_not_contains "$out" "dg-test-key" "the key itself is never printed"
+  printf 'ELEVENLABS_API_KEY=el-test-key\n' > "$w/fmhome/.env"
+  printf 'primary = elevenlabs\n' > "$w/fmhome/config/stt"
+  out=$(run_checklist "$w")
+  assert_contains "$out" "  [x] Deepgram key - " "a home whose ElevenLabs engine is ready is not asked for a Deepgram key"
+  rm -f "$w/fmhome/config/stt"
+  printf 'DEEPGRAM_API_KEY=dg-test-key\n' > "$w/fmhome/.env"
+  out=$(run_checklist "$w")
   assert_contains "$out" "  [ ] Spoken voice - the shaper's dry run failed (exit 1): needs Python 3.11 or newer" \
     "a failing shaper is named instead of speech silently doing nothing"
   printf '#!/usr/bin/env bash\nshift\nprintf "%%s\\n" "$*"\n' > "$w/fmhome/shaper"

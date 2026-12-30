@@ -4597,14 +4597,13 @@ def stt_command() -> List[str]:
 
 
 def voice_ready(home: str) -> bool:
-    """Whether the talk box can listen here: a recorder on this machine and the desk voice's speech key."""
+    """Whether the talk box can listen here: a recorder on this machine and the key of the desk voice's speech engine."""
     if not mic_command():
         return False
     if os.environ.get("FM_FACTORY_STT"):
         return True
-    script = '. "$1/fm-deepgram-lib.sh" && [ -n "$(fm_deepgram_api_key)" ]'
     try:
-        return subprocess.run(["bash", "-c", script, "fm-factory", BIN], capture_output=True, timeout=10,
+        return subprocess.run(stt_command() + ["--ready"], capture_output=True, timeout=10,
                               stdin=subprocess.DEVNULL, env=dict(os.environ, FM_HOME=home)).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False

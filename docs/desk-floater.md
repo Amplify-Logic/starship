@@ -34,7 +34,7 @@ Exactly one fleet brain remains: the primary already running in this home.
 
 1. Put `DEEPGRAM_API_KEY=...` in this home's gitignored `.env` (or export it).
    To use ElevenLabs instead, put `ELEVENLABS_API_KEY=...` there and select it with `primary = elevenlabs` in private `config/stt` for transcription and `speaker = elevenlabs` in `config/speak` for spoken replies; either choice works without the other ([speech-to-text provider](fork-configuration.md#speech-to-text-provider-configstt), [desk voice-out](fork-configuration.md#desk-voice-out-configspeak)).
-   `bin/fm-deepgram-stt.sh --ready` and `bin/fm-speak.sh --speaker` report which engine and speaker are in use and whether their keys are present.
+   `bin/fm-deepgram-stt.sh --ready` reports which transcription engine is in use and whether its key is present.
    If you open the floater from Applications, it gets no shell environment.
    In that case, you can store the Deepgram key in the macOS Keychain instead:
 

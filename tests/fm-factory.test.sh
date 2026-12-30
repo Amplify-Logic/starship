@@ -3384,6 +3384,36 @@ test_t_listens_first_and_sends_when_speech_stops() {
   pass "factory pane: t listens first where the desk voice is set up, and sends when speech stops or on enter"
 }
 
+# t listens where the engine config/stt selects has its key, whichever it is.
+test_t_listens_with_the_selected_speech_engine() {
+  reset_case
+  write_registry
+  write_world
+  local out
+  mkdir -p "$HOME_FIX/config"
+  # A Keychain that holds no key, so this Mac's own never reaches the case.
+  printf '#!/bin/sh\nexit 1\n' > "$TMP_ROOT/axibin/security"
+  chmod +x "$TMP_ROOT/axibin/security"
+  export FM_FACTORY_MIC="$BINDIR/mic"
+  pane_talk_line() {
+    env -u DEEPGRAM_API_KEY -u ELEVENLABS_API_KEY -u FM_DEEPGRAM_ENV_FILE \
+      python3 "$FACTORY" --plain --width 92
+  }
+  out=$(pane_talk_line) || fail "--plain failed with no key"
+  assert_contains "$out" " · t talk (typed) · " "t offers voice with no speech key"
+  printf 'DEEPGRAM_API_KEY=test-key-not-real\n' > "$HOME_FIX/.env"
+  out=$(pane_talk_line) || fail "--plain failed with a Deepgram key"
+  assert_contains "$out" " · t talk (voice) · " "a Deepgram key alone does not turn voice on"
+  printf 'primary = elevenlabs\n' > "$HOME_FIX/config/stt"
+  out=$(pane_talk_line) || fail "--plain failed with ElevenLabs selected and no key"
+  assert_contains "$out" " · t talk (typed) · " "t offers voice though the selected engine has no key"
+  printf 'ELEVENLABS_API_KEY=test-key-not-real\n' > "$HOME_FIX/.env"
+  out=$(pane_talk_line) || fail "--plain failed with an ElevenLabs key"
+  assert_contains "$out" " · t talk (voice) · " "an ElevenLabs-only home cannot talk by voice"
+  rm -f "$HOME_FIX/.env" "$HOME_FIX/config/stt"
+  pass "factory pane: t takes voice when the speech engine the home selected has its key"
+}
+
 # Showing the words while speaking must not cost more the longer the note
 # runs: only the newest few seconds are written down, a couple of seconds
 # apart, and the whole note once at the end.
@@ -4686,6 +4716,7 @@ fm_test_run \
   test_writing_keys_go_through_the_inbox_and_act_on_the_highlighted_row \
   test_an_answer_is_never_dropped_silently \
   test_t_listens_first_and_sends_when_speech_stops \
+  test_t_listens_with_the_selected_speech_engine \
   test_live_words_send_a_short_window_and_back_off_when_they_fail \
   test_a_spoken_note_cancelled_while_written_down_goes_nowhere \
   test_a_spoken_note_that_cannot_be_sent_says_so_and_falls_back_to_typing \

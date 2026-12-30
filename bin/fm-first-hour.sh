@@ -39,7 +39,8 @@
 #                          the inviter's Starship can help remotely
 #   Voice:
 #     Deepgram key         found by bin/fm-deepgram-lib.sh, which lists its
-#                          sources; never printed
+#                          sources, or the speech-to-text engine config/stt
+#                          selects has its own key; never printed
 #     Spoken voice         `bin/fm-speak.sh --check` prints ready; otherwise
 #                          its first missing piece is the hint
 # These are guided steps: the checklist explains them and checks what can be
@@ -170,6 +171,7 @@ extra_remote_login() {
 extra_deepgram() {
   local key
   HINT="for speech-to-text and the spoken voice: make a key at console.deepgram.com, then put DEEPGRAM_API_KEY=<your key> in $FM_HOME/.env yourself; never paste it into a chat"
+  FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-deepgram-stt.sh" --ready >/dev/null 2>&1 && return 0
   # shellcheck disable=SC2016 # $1 is expanded by the inner bash.
   key=$(FM_HOME="$FM_HOME" bash -c '. "$1/fm-deepgram-lib.sh" && fm_deepgram_api_key' _ "$SCRIPT_DIR" 2>/dev/null) || key=
   [ -n "$key" ]

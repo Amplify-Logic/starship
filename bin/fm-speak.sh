@@ -12,7 +12,6 @@
 #   fm-speak.sh --caption <number> | --full <number>
 #   fm-speak.sh --mute | --unmute | --muted
 #   fm-speak.sh --enabled
-#   fm-speak.sh --speaker
 #   fm-speak.sh --check
 #   fm-speak.sh --volume [<percent>]
 #   fm-speak.sh --help
@@ -194,12 +193,6 @@
 #             reader of config/speak: the reply-speak Stop hook stands down,
 #             and the session-start digest prints the spoken-lead reply rules
 #             (docs/desk-voice-replies.md), only when it prints `enabled`.
-#   --speaker prints the speaker an ordinary line would be handed to now, by
-#             SPEAKER PREFERENCE: `say`, `deepgram`, `elevenlabs`, or `none`
-#             when there is no usable `say` and no key for the cloud speaker.
-#             It checks only binaries and keys - never a network call, the
-#             register owner, `enabled` or the mute - so a home that chose
-#             `speaker = elevenlabs` and prints `say` is missing its key.
 #   --check   says whether a spoken line would actually be heard here, and
 #             if not, exactly which piece is missing, without speaking
 #             anything. It reads config/speak, resolves the shaper the way a
@@ -706,19 +699,6 @@ cloud_key() {
 
 cloud_key_name() {
   if [ "$CFG_SPEAKER" = elevenlabs ]; then printf 'ELEVENLABS_API_KEY'; else printf 'DEEPGRAM_API_KEY'; fi
-}
-
-# The speaker an ordinary line would be handed to now (--speaker).
-current_speaker() {
-  if [ -n "$CFG_VOICE" ] && [ -x "$SAY_BIN" ]; then
-    printf 'say\n'
-  elif [ -n "$(cloud_key)" ]; then
-    printf '%s\n' "$CFG_SPEAKER"
-  elif [ -x "$SAY_BIN" ]; then
-    printf 'say\n'
-  else
-    printf 'none\n'
-  fi
 }
 
 # Prefer the selected cloud speaker when its key is available. Synthesis is
@@ -1273,9 +1253,9 @@ main() {
         fi
         shift 2
         ;;
-      --stop|--speaking|--repeat|--history|--replay|--caption|--full|--mute|--unmute|--muted|--enabled|--speaker|--check|--volume)
+      --stop|--speaking|--repeat|--history|--replay|--caption|--full|--mute|--unmute|--muted|--enabled|--check|--volume)
         [ -z "$control" ] || {
-          note "only one of --stop, --speaking, --repeat, --history, --replay, --caption, --full, --mute, --unmute, --muted, --enabled, --speaker, --check, --volume"
+          note "only one of --stop, --speaking, --repeat, --history, --replay, --caption, --full, --mute, --unmute, --muted, --enabled, --check, --volume"
           exit 1
         }
         control=${1#--}
@@ -1321,10 +1301,6 @@ main() {
       enabled)
         load_config
         if [ "$CFG_ENABLED" = true ]; then printf 'enabled\n'; else printf 'disabled\n'; fi
-        ;;
-      speaker)
-        load_config
-        current_speaker
         ;;
       check)
         require_positive_int FM_SPEAK_SHAPER_TIMEOUT "$SHAPER_TIMEOUT"
