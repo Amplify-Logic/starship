@@ -7,7 +7,8 @@
 #
 # Requires macOS with Swift 5.9+, microphone permission on first use, and
 # a Deepgram key: DEEPGRAM_API_KEY in the environment, the macOS Keychain item
-# starship-deepgram, or this home's gitignored .env. The global
+# starship-deepgram, or this home's gitignored .env (or ELEVENLABS_API_KEY in
+# the environment or .env when config/stt selects ElevenLabs). The global
 # hotkeys, typing dictated text into other apps and muting a call in Call mode
 # also need the Accessibility permission, and screenshots the Screen Recording
 # permission. Sending dictation typed into the Firstmate chat needs the

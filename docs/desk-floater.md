@@ -20,7 +20,8 @@ Exactly one fleet brain remains: the primary already running in this home.
 - No length limit on a message, and no recording lost: one that cannot be transcribed or delivered is saved and tried again (see [Recordings are never lost](#recordings-are-never-lost)).
 - Optional speak-back of Firstmate outcome lines through `bin/fm-speak.sh`,
   which speaks through macOS `say` when `config/speak` names a `voice` and
-  through Deepgram Aura otherwise, each the fallback for the other.
+  through Deepgram Aura or ElevenLabs otherwise, with `say` and the chosen
+  cloud speaker each the fallback for the other.
 - Firstmate's newest reply in a card the floater unfolds into, always wholly on screen, written for the eye, whether the voice is muted or not, with Stop, mute and Hear again on it only while they mean something; it stays quiet while you are already looking at Starship, one click turns it off or on, and one more turns its motion off or on (see [Reply bubble](#reply-bubble)).
 - A Do it button on that bubble when Firstmate offers to take an easy-to-undo step on your screen (see [Do it](#do-it)).
 - A voice-volume level of its own and mute on a right-click of the floater, and both, with the recent replies to hear again, in the web page's Settings ([web.md](web.md#settings)).
@@ -32,17 +33,19 @@ Exactly one fleet brain remains: the primary already running in this home.
 ## Enablement
 
 1. Put `DEEPGRAM_API_KEY=...` in this home's gitignored `.env` (or export it).
+   To use ElevenLabs instead, put `ELEVENLABS_API_KEY=...` there and select it with `primary = elevenlabs` in private `config/stt` for transcription and `speaker = elevenlabs` in `config/speak` for spoken replies; either choice works without the other ([speech-to-text provider](fork-configuration.md#speech-to-text-provider-configstt), [desk voice-out](fork-configuration.md#desk-voice-out-configspeak)).
+   `bin/fm-deepgram-stt.sh --ready` reports which transcription engine is in use and whether its key is present.
    If you open the floater from Applications, it gets no shell environment.
-   In that case, you can store the key in the macOS Keychain instead:
+   In that case, you can store the Deepgram key in the macOS Keychain instead:
 
    ```sh
    security add-generic-password -U -s starship-deepgram -a "$USER" -w
    ```
 
    Enter the key at the prompt.
-   The script checks the environment (`DEEPGRAM_API_KEY`), the Keychain, then this home's gitignored `.env`.
-   Never commit the key.
-   Scripts never log it.
+   The script checks the environment (`DEEPGRAM_API_KEY`), the Keychain, then this home's gitignored `.env`; the ElevenLabs key is read only from the environment and `.env`.
+   Never commit a key.
+   Scripts never log one.
 2. Opt the home into desk voice-out with private `config/speak`:
 
    ```
@@ -468,7 +471,7 @@ So `bin/fm-speak.sh` points that owner at
 That example keeps the same URL/path/id and decision refusals but sets the
 spoken budget to **30 seconds** and seven sentences (about 78 words at 2.6 wps).
 The budget belongs to the desk rather than to the speaker, so it is the same
-whichever speaker plays the line, macOS `say` or Deepgram Aura.
+whichever speaker plays the line, macOS `say`, Deepgram Aura or ElevenLabs.
 Two lines in one turn play one after another rather than overlapping.
 `bin/fm-speak.sh`'s header owns that serial lock.
 
@@ -479,6 +482,7 @@ has never been a Deepgram gate.
 
 TTS model default: `aura-2-thalia-en` (`DEEPGRAM_TTS_MODEL`, from the environment or this home's gitignored `.env`).
 STT model default: `nova-3` (`DEEPGRAM_STT_MODEL`, from the environment or this home's gitignored `.env`); per-home vocabulary in `config/stt-vocabulary`, see [docs/fork-configuration.md](fork-configuration.md#speech-to-text-vocabulary-configstt-vocabulary).
+ElevenLabs voice, TTS model and Scribe model come from `config/speak` and `config/stt`; the helpers' headers own their defaults.
 
 ## Non-goals
 
@@ -498,6 +502,8 @@ STT model default: `nova-3` (`DEEPGRAM_STT_MODEL`, from the environment or this 
 | `bin/fm-desk-offer.sh` | The Do it offer beside a reply: Firstmate's offer / working / done, the floater's status and its taps |
 | `bin/fm-desk-voice.sh` | Send into the primary chat, screenshot capture, mailbox deliver / pending / drain, saved recordings: keep / recordings / retry, and, for the web page, the chat's suggested next prompt (suggestion), Claude's figure until auto-compact (compact) and the prompt the screen waits on a person for (prompt) |
 | `bin/fm-web.sh` | The localhost page that mirrors the terminal workspace, whose chat sends through `bin/fm-desk-voice.sh send` ([web.md](web.md)) |
-| `bin/fm-deepgram-stt.sh` | Audio file → transcript, with a bounded, retried request |
+| `bin/fm-deepgram-stt.sh` | Audio file → transcript, with a bounded, retried request; hands the file to ElevenLabs when `config/stt` selects it |
+| `bin/fm-elevenlabs-stt.sh` | Audio file → ElevenLabs Scribe transcript |
 | `bin/fm-deepgram-tts.sh` | Text → Deepgram Aura audio |
-| `bin/fm-speak.sh` | Captain-facing speak-out (a named `voice` selects `say`, else Deepgram Aura; each the other's fallback), plus `--stop`, `--speaking`, `--repeat`, `--history`, `--replay`, `--caption`, `--full`, `--mute`, `--unmute`, `--muted` and `--volume` |
+| `bin/fm-elevenlabs-tts.sh` | Text → ElevenLabs audio |
+| `bin/fm-speak.sh` | Captain-facing speak-out (a named `voice` selects `say`, else Deepgram Aura or ElevenLabs; `say` and the chosen cloud speaker are each the other's fallback), plus `--stop`, `--speaking`, `--repeat`, `--history`, `--replay`, `--caption`, `--full`, `--mute`, `--unmute`, `--muted` and `--volume` |

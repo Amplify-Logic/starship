@@ -236,6 +236,7 @@ Both are optional; without them everything works in text.
 1. **A Deepgram key**, for speech-to-text (the desk floater and the call recorder) and the spoken voice.
    Make one at [console.deepgram.com](https://console.deepgram.com), then put it in your home's private `.env` file yourself, as the line `DEEPGRAM_API_KEY=<your key>` in `~/starship/.env`; never paste it into the chat.
    The checklist shows `[x] Deepgram key` once it is there, and never prints the key.
+   A home that picks ElevenLabs for speech-to-text in [`config/stt`](docs/fork-configuration.md#speech-to-text-provider-configstt) needs `ELEVENLABS_API_KEY` there instead, and the same checklist line checks that key.
 2. **Spoken replies** need `enabled = true` and a `shaper` line in `config/speak`, naming the spoken-voice shaper ([desk voice-out](docs/fork-configuration.md#desk-voice-out-configspeak)).
    When speech stays silent, `~/starship/bin/fm-speak.sh --check` says exactly which piece is missing, such as no shaper line, a shaper that is not executable, or a shaper whose dry run fails because its Python is too old, and speaks nothing while it checks.
    The checklist's `Spoken voice` line shows the same answer.

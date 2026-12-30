@@ -38,8 +38,9 @@
 #     Remote Login (SSH)   something answers on this machine's SSH port, so
 #                          the inviter's Starship can help remotely
 #   Voice:
-#     Deepgram key         found by bin/fm-deepgram-lib.sh, which lists its
-#                          sources; never printed
+#     Deepgram key         `bin/fm-deepgram-stt.sh --ready` finds the key of
+#                          the speech-to-text engine config/stt selects
+#                          (Deepgram by default); never printed
 #     Spoken voice         `bin/fm-speak.sh --check` prints ready; otherwise
 #                          its first missing piece is the hint
 # These are guided steps: the checklist explains them and checks what can be
@@ -168,11 +169,14 @@ extra_remote_login() {
 }
 
 extra_deepgram() {
-  local key
-  HINT="for speech-to-text and the spoken voice: make a key at console.deepgram.com, then put DEEPGRAM_API_KEY=<your key> in $FM_HOME/.env yourself; never paste it into a chat"
-  # shellcheck disable=SC2016 # $1 is expanded by the inner bash.
-  key=$(FM_HOME="$FM_HOME" bash -c '. "$1/fm-deepgram-lib.sh" && fm_deepgram_api_key' _ "$SCRIPT_DIR" 2>/dev/null) || key=
-  [ -n "$key" ]
+  local out rc=0
+  out=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-deepgram-stt.sh" --ready 2>/dev/null) || rc=$?
+  case "$out" in
+    deepgram*) HINT="for speech-to-text and the spoken voice: make a key at console.deepgram.com, then put DEEPGRAM_API_KEY=<your key> in $FM_HOME/.env yourself; never paste it into a chat" ;;
+    elevenlabs*) HINT="config/stt selects ElevenLabs for speech-to-text: put ELEVENLABS_API_KEY=<your key> in $FM_HOME/.env yourself; never paste it into a chat" ;;
+    *) HINT="the primary line in $FM_HOME/config/stt must be deepgram or elevenlabs" ;;
+  esac
+  return "$rc"
 }
 
 extra_voice() {
