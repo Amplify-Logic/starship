@@ -25,8 +25,9 @@ In a narrow window Control Centre gets a switch between Firstmate and Factories,
 
 ### A calmer header
 
-The **Hide** button in the header folds it down for a calmer page: only the Starship mark and Control Centre stay, with Settings and a **Show** button that brings everything back as it was.
-Folded down, the project tabs, the band's lamps, alert, night shift and battery, the This week button and the `?` button are hidden.
+The **Hide** button in the header folds it down for a calmer page: only the Starship mark and Control Centre stay, with the laptop's battery and its percentage, Settings and a **Show** button that brings everything back as it was.
+The battery sits right beside Show, keeps its warning color when it runs low, and is not shown on a computer without one.
+Folded down, the project tabs, the band's lamps, alert and night shift, the This week button and the `?` button are hidden.
 Each browser remembers the choice, and the header starts whole.
 
 ### Hiding Factories
