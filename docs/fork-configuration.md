@@ -926,6 +926,7 @@ The script's header owns the hint parameters, the term caps, and the matching ru
 Optional, private, gitignored, and not inherited by secondmate homes.
 It chooses the engine `bin/fm-deepgram-stt.sh` transcribes with.
 Absent, transcription uses Deepgram.
+The call recorder's Deepgram engine (`--segments`) and `--check-key` always use Deepgram, whatever this file selects.
 Each line is `key = value`; `#` comment lines and unknown keys are ignored, and the last assignment wins.
 
 | Key | Values | Default | Effect |
