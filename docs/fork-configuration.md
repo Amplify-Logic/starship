@@ -151,12 +151,12 @@ Other runners ignore the list, and their `--account` keeps naming a vendor accou
 
 In [per-secondmate account pins](configuration.md#per-secondmate-account-pins), one home-wide switch can also set the account for every local secondmate at once:
 
-To start every local secondmate's own agent on one account, create `config/secondmate-account-default/claude-account` or `config/secondmate-account-default/pi-account` in the primary home, in the same [file format](configuration.md#file-format-and-provider-selection), with the same sign-in checks and refusal rules as the other pins.
-It covers the runners a per-secondmate pin covers: Claude and Pi, with `pi` and `pi-signed` sharing `pi-account`.
+To start every local secondmate's own agent on one account, create `config/secondmate-account-default/claude-account`, `config/secondmate-account-default/codex-account`, or `config/secondmate-account-default/pi-account` in the primary home, in the same [file format](configuration.md#file-format-and-provider-selection), with the same sign-in checks and refusal rules as the other pins.
+It covers the runners a per-secondmate pin covers: Claude, Codex, and Pi, with `pi` and `pi-signed` sharing `pi-account`.
 A secondmate's own `config/secondmate-accounts/<id>/` pin wins, then this default, then the home-wide worker pin or the unpinned launch.
 The default sits in its own directory because any name inside `config/secondmate-accounts/` is a legal secondmate identifier.
 An empty, malformed, unreadable, or unusable default refuses with its path rather than falling back to the home-wide pin.
-Ships and scouts never read it, and it also satisfies a Claude secondmate's own pin under [several Claude accounts](configuration.md#several-claude-accounts-configclaude-accounts).
+Ships and scouts never read it, and it also satisfies a Claude secondmate's own pin under [several Claude accounts](configuration.md#several-claude-accounts-configclaude-accounts) and applies to a Codex secondmate under [several Codex accounts](configuration.md#several-codex-accounts-configcodex-accounts).
 A remote secondmate ignores the default and uses the settings in its own home; only its own per-secondmate pin still refuses before launch.
 For example, when the first mate runs on the ordinary `~/.claude` login, `config/secondmate-account-default/claude-account` containing `ordinary` starts every local Claude secondmate without a pin of its own on that login, even while `config/claude-account` pins workers elsewhere.
 
@@ -1320,7 +1320,7 @@ Account names are one path segment of letters, digits, dot, dash, or underscore,
 Selection is explicit and manual by design.
 `bin/fm-primary.sh <profile> --account <name>` pins a primary and `bin/fm-spawn.sh <id> <project> --account <name>` pins a worker, which records `account=` with `account_source=registry` in that task's metadata.
 There is no automatic switching, no fallback to another account when one is exhausted, and no quota-driven selection: which account work runs on is a spend and data-boundary decision that belongs to the captain.
-A home's per-harness [worker account pin](configuration.md#worker-account-pin-configclaude-account-configpi-account) takes precedence for that harness's workers: registry selection is skipped there, and an explicit `--account` spawn is refused rather than silently combined with the pin.
+A home's per-harness [worker account pin](configuration.md#worker-account-pin-configclaude-account-configcodex-account-configpi-account) takes precedence for that harness's workers: registry selection is skipped there, and an explicit `--account` spawn is refused rather than silently combined with the pin.
 In a home that declares [several Claude accounts](configuration.md#several-claude-accounts-configclaude-accounts), a Claude ship or scout's `--account` names one of that list's entries instead, and the registry stands down for that launch.
 Recovery keeps the pin too: a secondmate respawn over its existing task record (`bin/fm-spawn.sh <id> --secondmate`, which the secondmate liveness relaunch in [`bin/fm-secondmate-liveness-lib.sh`](../bin/fm-secondmate-liveness-lib.sh) runs from both the session-start sweep and the watcher's liveness tick) and a control-plane relaunch (`bin/fm-control.sh <id> relaunch`, owned by [`docs/agent-control.md`](agent-control.md#transactional-relaunch)) both read `account=` back from the task's metadata.
 While the replacement keeps the recorded harness and no worker account pin covers it, it is pinned exactly as the original was and refuses rather than falling back if that account can no longer be resolved.

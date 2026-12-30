@@ -1781,6 +1781,17 @@ assert_no_projection_mutation_since "$START" "agent-free duplicate-token recover
 lab workspace get "$DUP1_WSID" >/dev/null 2>&1 || fail "duplicate-token recovery removed the first quarantined workspace"
 lab workspace get "$DUP2_WSID" >/dev/null 2>&1 || fail "duplicate-token recovery removed the second quarantined workspace"
 
+# Herdr drops a reported agent from a pane whose foreground is only its shell,
+# about a second after the report, so the live-agent fixture holds a foreground
+# process for the registration to stay bound to while the check below runs.
+lab pane run "$DUP1_PANE" "sleep 600" >/dev/null \
+  || fail "could not start the duplicate-live-agent fixture process"
+DUP1_FG_WAIT=0
+while [ "$(fm_backend_herdr_pane_process_state "$HERDR_LAB_SESSION" "$DUP1_PANE")" = shell ]; do
+  DUP1_FG_WAIT=$((DUP1_FG_WAIT + 1))
+  [ "$DUP1_FG_WAIT" -lt 50 ] || fail "the duplicate-live-agent fixture process never reached the pane foreground"
+  sleep 0.1
+done
 lab pane report-agent "$DUP1_PANE" --source fm-projection-e2e --agent test-agent --state idle >/dev/null \
   || fail "could not register the duplicate-live-agent risk fixture"
 START=$(log_line_count)

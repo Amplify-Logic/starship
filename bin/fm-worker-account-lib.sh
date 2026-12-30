@@ -10,6 +10,7 @@
 # Pinnable runners, each a credential store inside a root its vendor lets a
 # process select:
 #   claude          CLAUDE_CONFIG_DIR     config/claude-account
+#   codex           CODEX_HOME            config/codex-account
 #   pi, pi-signed   PI_CODING_AGENT_DIR   config/pi-account
 #
 # The pin is opt-in: an absent file is no pin, and the launch keeps today's
@@ -18,7 +19,8 @@
 # home has declared one. `ordinary` selects the vendor default: for Claude
 # that is CLAUDE_CONFIG_DIR unset, because Claude reads $CLAUDE_CONFIG_DIR/
 # .claude.json and keys its macOS Keychain entry to any CLAUDE_CONFIG_DIR that
-# is set, even $HOME/.claude; for Pi it is $HOME/.pi/agent. Any other value is
+# is set, even $HOME/.claude; for Codex it is CODEX_HOME unset, so Codex uses
+# $HOME/.codex; for Pi it is $HOME/.pi/agent. Any other value is
 # one absolute path to an existing readable, searchable directory. Firstmate
 # never copies credentials or changes a global login.
 #
@@ -33,12 +35,16 @@
 # with config/pi-account refuses raw Pi launches. A raw Claude launch command
 # runs after the pinned root and shed credentials are applied, so its own
 # leading CLAUDE_CONFIG_DIR or shed-credential assignment would override the
-# pin; a home with config/claude-account refuses such a command.
+# pin; a home with config/claude-account refuses such a command. Likewise a
+# raw Codex launch command's leading CODEX_HOME or shed-credential assignment
+# would override the pin, so a home with config/codex-account refuses it.
 #
 # The sign-in check asks the runner itself, with only HOME, PATH, TMPDIR,
 # USER, LOGNAME, and the selected root in its environment, so a credential
 # variable left in the caller cannot answer for a root that has no login:
 #   Claude: `claude auth status`, which exits 0 only when signed in.
+#   Codex:  `codex login status`, which exits 0 only when signed in ("Not
+#           logged in" exits 1).
 #   Pi:     `pi auth check --provider <p> --json --no-refresh`; status "ready"
 #           passes. `pi auth check` loads no extensions, so it answers
 #           not_ready/provider_not_found for an extension-registered provider,
@@ -49,9 +55,10 @@
 #           tokens while other workers use them.
 # A pinned Claude launch also unsets the environment credentials Claude ranks
 # above the root's stored login, so an ambient API key or token cannot outrank
-# the pin. Pi ranks a root's stored credentials above environment variables,
-# and the check refuses a provider the root has not stored, so a pinned Pi
-# launch unsets nothing.
+# the pin, and a pinned Codex launch likewise unsets the environment
+# credentials Codex would spend instead of the login in CODEX_HOME. Pi ranks a
+# root's stored credentials above environment variables, and the check refuses
+# a provider the root has not stored, so a pinned Pi launch unsets nothing.
 #
 # A home that spends several subscriptions of one runner declares them instead
 # in a declared account list, each entry a root its vendor lets a process
@@ -69,11 +76,11 @@
 # defaults to the first entry, another entry, or the ambient account. The named
 # entry passes the same root, raw-command, and sign-in refusals as a pin and is
 # recorded as account=, which a ship or scout relaunch reuses unless an
-# explicit --account moves it. config/claude-accounts replaces the home-wide
-# Claude pin, which must then be absent, and a local Claude secondmate's agent
-# never draws from it: it needs its own per-secondmate or every-secondmate
-# pin. Codex has no pin, so a Codex secondmate's agent launches exactly as it
-# would without the list.
+# explicit --account moves it. A list replaces the runner's home-wide pin,
+# which must then be absent, and a local secondmate's agent never draws from
+# it: a Claude secondmate needs its own per-secondmate or every-secondmate
+# pin, while a Codex secondmate uses its per-secondmate or every-secondmate
+# pin when present and otherwise launches as it would without the list.
 # Codex's sign-in check is `codex login status`, which exits 0 only when the
 # selected CODEX_HOME holds a login and ignores environment credentials.
 
@@ -128,6 +135,7 @@ fm_worker_account_label() {
 fm_worker_account_file() {
   case "$1" in
   claude) printf '%s\n' claude-account ;;
+  codex) printf '%s\n' codex-account ;;
   pi | pi-signed) printf '%s\n' pi-account ;;
   *) return 1 ;;
   esac
@@ -135,7 +143,7 @@ fm_worker_account_file() {
 
 # fm_worker_account_read <harness> <file>
 # Prints "declared<TAB>providers" for a valid pin, where declared is
-# `ordinary` or the absolute path and providers is empty for Claude. The final
+# `ordinary` or the absolute path and providers is empty for Claude and Codex. The final
 # newline is optional; any other control byte, including a CR, is malformed.
 # Parses bytes before the shell can drop NULs or trailing newlines; paths are
 # literal, never shell expressions. Returns 0 on success, 3 when the file does
@@ -152,7 +160,7 @@ fm_worker_account_read() {
     (-f $f && -r _) or exit 5;
     open(my $fh, "<", $f) or exit 5;
     my $body = do { local $/; <$fh> } // "";
-    if ($harness eq "claude") {
+    if ($harness eq "claude" || $harness eq "codex") {
       $body =~ /\A(ordinary|\/[^\x00-\x1f\x7f]*)\n?\z/ or exit 6;
       print $1, "\t";
     } else {
@@ -197,8 +205,8 @@ fm_worker_account_config() {
 
 # fm_worker_account_resolve <harness> <config-dir> <setting>
 # Prints "declared<TAB>root<TAB>providers" for a valid pin, where root is the
-# directory the launch selects (empty for ordinary Claude, meaning
-# CLAUDE_CONFIG_DIR unset). Prints nothing and returns 0 when the runner is
+# directory the launch selects (empty for ordinary Claude or Codex, meaning
+# CLAUDE_CONFIG_DIR or CODEX_HOME unset). Prints nothing and returns 0 when the runner is
 # not pinnable or the home has no pin. On refusal prints one error naming the
 # file and returns 1.
 fm_worker_account_resolve() {
@@ -229,11 +237,12 @@ fm_worker_account_resolve() {
   # shellcheck disable=SC2088  # The fallbacks are literal text for the refusal.
   case "$harness" in
   claude) fallback='~/.claude with CLAUDE_CONFIG_DIR unset' ;;
+  codex) fallback='~/.codex with CODEX_HOME unset' ;;
   *) fallback='~/.pi/agent' ;;
   esac
   if [ "$declared" = ordinary ]; then
     case "$harness" in
-    claude) root= ;;
+    claude | codex) root= ;;
     *) root="${HOME:?HOME is required to resolve an ordinary Pi account}/.pi/agent" ;;
     esac
   fi
@@ -432,9 +441,12 @@ fm_worker_account_select() {
     fi
     return 1
   fi
-  # A secondmate without a pin file (Codex) never reads the ship list.
-  [ -n "$mate" ] && [ -z "$pin_file" ] && return 0
-  listed=$(fm_worker_account_list "$harness" "$config") || return 1
+  # A Codex secondmate never reads the ship list, so a malformed list cannot
+  # block it: it launches on its pin, or as it would without the list.
+  listed=
+  if [ -z "$mate" ] || [ "$harness" != codex ]; then
+    listed=$(fm_worker_account_list "$harness" "$config") || return 1
+  fi
   if [ -z "$listed" ] && [ -n "$account" ]; then
     echo "error: --account '$account' needs config/$list_file, which this home does not declare" >&2
     return 1
