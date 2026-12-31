@@ -51,6 +51,17 @@ check_current_manifest() {
   pass "current fork surface passes every declaration assertion"
 }
 
+# The path lists are sorted in byte order, so the check must compare them in
+# byte order too: a language locale sorts .github/ci-npm before
+# .github/README.md and reported upstream's own files as unclaimed.
+check_language_locale() {
+  local loc out
+  loc=$(locale -a 2>/dev/null | grep -iE '^en_US\.utf-?8$' | head -n 1)
+  [ -n "$loc" ] || { echo "skip: no en_US UTF-8 locale on this host"; return 0; }
+  out=$(LC_ALL="$loc" "$SURFACE" check 2>&1) || fail "fork surface must pass under $loc: $out"
+  pass "current fork surface passes under a language locale"
+}
+
 check_queries() {
   local out fallback
   out=$("$SURFACE" list --topology herdr-topology) || fail "topology query failed"
@@ -227,6 +238,7 @@ check_branch_commit_entry_fails_after_squash() {
 }
 
 check_current_manifest
+check_language_locale
 check_queries
 check_data_entry_disagreement_fails
 check_non_portable_data_entry_fails

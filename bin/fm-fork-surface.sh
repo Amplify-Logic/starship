@@ -279,7 +279,7 @@ check_manifest() {
   if [ -f "$snapshot" ]; then
     grep -v '^#' "$snapshot" | LC_ALL=C sort -u >"$tmp/base_paths"
     git -C "$ROOT" ls-files | LC_ALL=C sort -u >"$tmp/tracked"
-    comm -23 "$tmp/tracked" "$tmp/base_paths" >"$tmp/fork_only"
+    LC_ALL=C comm -23 "$tmp/tracked" "$tmp/base_paths" >"$tmp/fork_only"
     awk -F '\t' '$1 == "C" && $3 == "owns" { print $4 }' "$parsed" | LC_ALL=C sort >"$tmp/declared_raw"
     awk -F '\t' '
       $1 == "C" && $3 == "scope" { scope[$2]=$4 }
@@ -297,12 +297,12 @@ check_manifest() {
       [ -n "$path" ] || continue
       printf 'fm-fork-surface: unclaimed fork-only path: %s; add it to a [capability] block or declare a new capability\n' "$path" >&2
       failures=$((failures + 1))
-    done < <(comm -23 "$tmp/fork_only" "$tmp/declared")
+    done < <(LC_ALL=C comm -23 "$tmp/fork_only" "$tmp/declared")
     while IFS= read -r path; do
       [ -n "$path" ] || continue
       printf 'fm-fork-surface: owns path is present in the upstream-base snapshot or no longer tracked: %s; remove or reclassify it\n' "$path" >&2
       failures=$((failures + 1))
-    done < <(comm -13 "$tmp/fork_only" "$tmp/declared_required")
+    done < <(LC_ALL=C comm -13 "$tmp/fork_only" "$tmp/declared_required")
   fi
 
   # G7 and G8: secret and portable config and data declarations agree with ignore/port policy.
@@ -312,7 +312,7 @@ check_manifest() {
   LC_ALL=C sort -u "$tmp/home_portable" -o "$tmp/home_portable"
   if ! cmp -s "$tmp/manifest_portable" "$tmp/home_portable"; then
     printf 'fm-fork-surface: portable config declarations disagree with bin/fm-home-port.sh fallback allowlist; update both in the same change\n' >&2
-    comm -3 "$tmp/manifest_portable" "$tmp/home_portable" >&2 || true
+    LC_ALL=C comm -3 "$tmp/manifest_portable" "$tmp/home_portable" >&2 || true
     failures=$((failures + 1))
   fi
   "$ROOT/bin/fm-fork-surface.sh" port-data-allowlist >"$tmp/manifest_portable_data"
@@ -321,7 +321,7 @@ check_manifest() {
   LC_ALL=C sort -u "$tmp/home_portable_data" -o "$tmp/home_portable_data"
   if ! cmp -s "$tmp/manifest_portable_data" "$tmp/home_portable_data"; then
     printf 'fm-fork-surface: portable data declarations disagree with bin/fm-home-port.sh fallback data entries; update both in the same change\n' >&2
-    comm -3 "$tmp/manifest_portable_data" "$tmp/home_portable_data" >&2 || true
+    LC_ALL=C comm -3 "$tmp/manifest_portable_data" "$tmp/home_portable_data" >&2 || true
     failures=$((failures + 1))
   fi
   while IFS=$'\t' read -r kind id key path line; do
