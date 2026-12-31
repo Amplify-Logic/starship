@@ -3730,6 +3730,27 @@ test_rex_claude_relaunch_resumes_the_recorded_conversation() {
   pass "fm-spawn --relaunch: a Rex claude worker resumes its recorded conversation and records the live session"
 }
 
+test_rex_claude_relaunch_resumes_from_the_registry_account_store() {
+  local dir out rc=0
+  command -v jq >/dev/null 2>&1 || { echo "skip - rex relaunch needs jq"; return 0; }
+  dir=$(rex_claude_case rex-account rx6 claude "$REX_CLAUDE_SESSION" yes "$REX_CLAUDE_LIVE_SESSION")
+  mkdir -p "$dir/home/data/accounts/claude"
+  mv "$dir/user-home/.claude" "$dir/home/data/accounts/claude/work"
+  printf '%s\n' '{"claude":{"default":"work","accounts":{"work":{}}}}' > "$dir/home/config/accounts.json"
+  cat > "$dir/fakebin/claude" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' '{"loggedIn":true}'
+SH
+  chmod +x "$dir/fakebin/claude"
+  out=$(run_rex_spawn "$dir" rx6 --relaunch --harness claude) || rc=$?
+  expect_code 0 "$rc" "a Rex claude relaunch on a registry account should succeed"$'\n'"$out"
+  assert_contains "$(cat "$dir/rex/fake/launched")" "claude --resume '$REX_CLAUDE_SESSION'" \
+    "a registry-account worker must reopen the conversation held in its own store"
+  [ "$(meta_field "$dir" rx6 claude_session_id)" = "$REX_CLAUDE_LIVE_SESSION" ] \
+    || fail "the live session must be read from the account's store, got '$(meta_field "$dir" rx6 claude_session_id)'"
+  pass "fm-spawn --relaunch: a Rex claude worker on a registry account resumes from that account's store"
+}
+
 test_rex_claude_relaunch_keeps_the_recorded_pr_identity() {
   local dir out rc=0 url=https://github.com/example/repo/pull/7
   command -v jq >/dev/null 2>&1 || { echo "skip - rex relaunch needs jq"; return 0; }
@@ -4133,6 +4154,7 @@ test_herdr_exit_reports_already_stopped_when_the_pane_outlived_its_server
 test_herdr_rebind_stays_in_the_recorded_session
 test_herdr_reclaim_refuses_an_agent_that_came_back
 test_rex_claude_relaunch_resumes_the_recorded_conversation
+test_rex_claude_relaunch_resumes_from_the_registry_account_store
 test_rex_claude_relaunch_keeps_the_recorded_pr_identity
 test_rex_pi_to_claude_relaunch_does_not_resume_an_old_claude_session
 test_rex_claude_relaunch_without_a_live_session_file_drops_the_old_id

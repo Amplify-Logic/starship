@@ -4524,6 +4524,8 @@ rex_claude_resume_enabled() {
 claude_config_root() {
   if [ -n "$WORKER_ACCOUNT" ]; then
     printf '%s' "${WORKER_ACCOUNT_ROOT:-$HOME/.claude}"
+  elif [ -n "$ACCOUNT_HOME" ] && [ "$ACCOUNT_ENV" = CLAUDE_CONFIG_DIR ]; then
+    printf '%s' "$ACCOUNT_HOME"
   else
     printf '%s' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
   fi

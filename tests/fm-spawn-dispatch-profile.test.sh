@@ -2688,6 +2688,47 @@ test_lean_tools_claude_tool_search_pin_respects_an_explicit_value() {
   pass "the lean launch pins tool search under auto, carries an explicit launch-environment value, and leaves the highest-precedence settings-file value alone"
 }
 
+test_lean_tools_claude_reads_the_registry_account_settings() {
+  local rec id out status argv settings variant cfg account_home want
+  for variant in account-false launcher-false; do
+    id="lean-account-$variant-y12"
+    rec=$(make_spawn_case "lean-account-$variant" claude "$id")
+    read_case_record "$rec"
+    claude_lean_policy "$HOME_DIR"
+    cfg="$CASE_DIR/claude-config"
+    account_home="$HOME_DIR/data/accounts/claude/work"
+    mkdir -p "$cfg" "$account_home"
+    printf '%s\n' '{"claude":{"accounts":{"work":{}}}}' > "$HOME_DIR/config/accounts.json"
+    cat > "$FAKEBIN_DIR/claude" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' '{"loggedIn":true}'
+SH
+    chmod +x "$FAKEBIN_DIR/claude"
+    if [ "$variant" = account-false ]; then
+      printf '%s\n' '{"env":{"ENABLE_TOOL_SEARCH":"false"},"disableClaudeAiConnectors":true}' > "$account_home/settings.json"
+      want='has("env") | not'
+    else
+      printf '%s\n' '{"env":{"ENABLE_TOOL_SEARCH":"false"},"disableClaudeAiConnectors":true}' > "$cfg/settings.json"
+      want='.env.ENABLE_TOOL_SEARCH == "true"'
+    fi
+    out=$(FM_TEST_CLAUDE_CONFIG_DIR="$cfg" run_ship_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR" \
+      --account work --opt-in-tools claude.ai-connectors 2>&1)
+    status=$?
+    expect_code 0 "$status" "claude $variant spawn on a registry account should succeed"$'\n'"$out"
+    argv="$CASE_DIR/argv"
+    exec_launch_argv "$(fm_test_launch_unframe "$(cat "$LAUNCH_LOG")")" "$FAKEBIN_DIR" claude "$argv"
+    settings=$(argv_after "$argv" --settings)
+    printf '%s' "$settings" | jq -e "$want" >/dev/null \
+      || fail "claude $variant: the inline settings must satisfy '$want': $settings"
+    if [ "$variant" = account-false ]; then
+      assert_contains "$out" "set disableClaudeAiConnectors to true" "the account's own connector setting must be named"
+    else
+      assert_not_contains "$out" "disableClaudeAiConnectors" "the launcher's connector setting does not reach the account's worker"
+    fi
+  done
+  pass "a lean launch on a registry account follows that account's settings.json, not the launcher's"
+}
+
 test_batch_forwards_shared_profile_flags() {
   local rec id1 id2 out status
   id1=profile-batch-a-z9
@@ -3871,6 +3912,7 @@ test_lean_tools_claude_single_connector_opt_in_loads_only_that_connector
 test_lean_tools_claude_single_connector_opt_in_refusals
 test_lean_tools_claude_connector_opt_in_notes_an_operator_disable
 test_lean_tools_claude_tool_search_pin_respects_an_explicit_value
+test_lean_tools_claude_reads_the_registry_account_settings
 test_batch_forwards_shared_profile_flags
 test_claude_forwards_firstmate_config_dir_when_set
 test_lavish_server_address_is_exported_to_worker_launch
