@@ -36,7 +36,7 @@ A failed channel leaves delivery pending and retries on the next host check afte
 - `auto` / `default` - platform default. macOS resolves to `osascript`; other platforms have no built-in OS channel, so `auto` there fires nothing and logs that the durable marker is the only signal (configure a `command:` directive instead).
 - `osascript` - a macOS Notification Center banner via `osascript`.
   OS-level delivery reaches the captain even when every pane and its status-line is unreadable.
-  The title identifies `firstmate: away-mode escalations WEDGED`, `firstmate: SUPERVISION DOWN`, or `firstmate: CLAUDE LOGIN LAPSED` (the Claude login lapse alert, `bin/fm-login-lapse.sh`).
+  The title names which alert fired; [Verification](#verification-macos-darwin) lists the titles.
 - `sound:off` silences the built-in macOS banner, including `auto`; without it the banner keeps `Basso`, the unchanged default.
   A `config/wedge-alarm` or `FM_WEDGE_ALARM_CHANNEL` holding only `sound:off` retains `auto`; `sound:off` does not affect custom commands or other channels.
 - `herdr` - a herdr UI notification via `herdr notification show`. herdr's own surface, separate from the pane and its status-line.

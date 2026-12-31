@@ -163,7 +163,8 @@
 #                                   default).
 #          FM_WEDGE_ALARM_TITLE     notification title override used by the
 #                                   host-level supervision-outage sentinel and
-#                                   the Claude login lapse alert.
+#                                   the Claude login lapse alert; every command:
+#                                   channel receives the active title in it.
 #          FM_WEDGE_ALARM_LOG_FILE  optional bounded log path for one-shot
 #                                   --active-alert mode.
 #          FM_INJECT_CONFIRM_RETRIES Enter-retry attempts on a swallowed Enter
@@ -1119,7 +1120,8 @@ escalate_flush() {  # <state>
 #   osascript        macOS Notification Center banner (backend-independent)
 #   sound:off        silence macOS banners (default sound otherwise)
 #   herdr            herdr UI notification (herdr notification show)
-#   command:<cmd>    run <cmd> via `sh -c`, summary on $1 and on stdin
+#   command:<cmd>    run <cmd> via `sh -c`, summary on $1 and on stdin, title in
+#                    FM_WEDGE_ALARM_TITLE
 # An absent config means auto, i.e. default-ON on macOS: the alarm's whole
 # purpose is to remain visible, so the reachable OS channel fires unless
 # explicitly disabled; sound:off keeps the banner without sound.
