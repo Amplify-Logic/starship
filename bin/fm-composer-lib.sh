@@ -1079,7 +1079,7 @@ _fm_composer_pi_separator_row() {  # <trimmed-row>
 #     Claude Code 2.1.327+ burns it into a fresh session's top rule; the dated
 #     captures and refresh commands live in
 #     docs/verification/runtime-backends.md, "claude fast-mode badge top rule
-#     through Herdr".
+#     through Herdr". A badge rule gets no FM_COMPOSER_TITLED_RULE_OVERHANG.
 #   - abacusai, and no other harness, maps the Abacus AI CLI 2.10.23 status
 #     line, which is its composer's top rule, `──── <model> • <cwd>`, where a
 #     long cwd is cut short with `…` (verified on Herdr, which has no cursor
@@ -1117,9 +1117,11 @@ _fm_composer_titled_rule_row() {  # <trimmed-row> <plain-rule-spaces>
     "$expected"?*) ;;
     *) return 1 ;;
   esac
-  # The overhang is a Claude observation; the abacusai title shape above is
-  # proven only at its exact width, so a pane named abacusai gets none.
+  # The overhang was seen on Claude's ASCII session titles; the abacusai title
+  # shape and Claude's fast-mode badge above are proven only at their exact
+  # width, so neither gets one.
   [ "${FM_COMPOSER_HARNESS:-}" != abacusai ] || return 1
+  case "$row" in *↯*) return 1 ;; esac
   local extra=${spaces#"$expected"}
   [ "${#extra}" -le "$FM_COMPOSER_TITLED_RULE_OVERHANG" ]
 }

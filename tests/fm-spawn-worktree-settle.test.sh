@@ -328,7 +328,9 @@ test_minimum_configured_wait_does_not_sleep_after_its_last_read() {
   expect_code 1 "$status" "spawn accepted a pane that never left the primary checkout"$'\n'"$out"
   assert_contains "$out" "within 1s" "the refusal did not report the 1 second bound"
   [ "$(cat "$COUNTFILE")" -eq 2 ] || fail "a 1 second wait read the pane $(cat "$COUNTFILE") times instead of 2"
-  [ "$(cat "$COUNTFILE.sleeps")" = 1 ] \
+  # This fork's harness version probe polls in 0.1 s steps before the wait; only
+  # the wait's own whole-second sleeps are counted here.
+  [ "$(grep -vx '0\.1' "$COUNTFILE.sleeps")" = 1 ] \
     || fail "a 1 second wait slept other than once for 1 second: $(tr '\n' ' ' < "$COUNTFILE.sleeps")"
   pass "config/worktree-wait=1 reads twice and sleeps once"
 }
