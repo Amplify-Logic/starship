@@ -258,11 +258,15 @@ jobs:
           set -eu
           bin/fm-install-actionlint.sh "$RUNNER_TEMP/fm-ci-tools"
           echo "$RUNNER_TEMP/fm-ci-tools" >> "$GITHUB_PATH"
-      - name: Install tasks-axi
+      - name: Install frozen Pi and tasks-axi
         run: |
           set -eu
-          npm install -g tasks-axi
+          bin/fm-install-ci-npm.sh "$RUNNER_TEMP/fm-ci-npm"
+          echo "$RUNNER_TEMP/fm-ci-npm/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "FM_PI_PACKAGE_DIR=$RUNNER_TEMP/fm-ci-npm/node_modules/@earendil-works/pi-coding-agent" >> "$GITHUB_ENV"
+          PATH="$RUNNER_TEMP/fm-ci-npm/node_modules/.bin:$PATH"
           tasks-axi --version
+          npm ls --prefix "$RUNNER_TEMP/fm-ci-npm" --depth 0 @earendil-works/pi-coding-agent
       - name: Run portable parallel shard 3
         run: |
           set -eu
