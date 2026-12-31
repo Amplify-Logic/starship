@@ -47,6 +47,8 @@ An absent `config/wedge-alarm` behaves as `auto`, i.e. default-on on macOS.
 Default-on is deliberate: an away-mode injection wedge or a dead watcher must not stay silent, so the reachable OS channel fires unless the captain explicitly disables it.
 The injection alarm is rate-limited to at most once per max-defer window.
 The host sentinel emits once per outage episode, then repeats on an exponential five-minute-to-one-hour backoff while that same outage persists.
+The same directives deliver the opt-in primary permission-prompt alert.
+[Configuration](configuration.md#primary-permission-prompt-alert-configprimary-prompt-alert) owns when that alert fires.
 
 Append the preference without opening an editor with `printf '\nsound:off\n' >> "${FM_CONFIG_OVERRIDE:-${FM_HOME:-.}/config}/wedge-alarm"`; delete that line to restore sound.
 
@@ -54,7 +56,7 @@ Each channel is best-effort: a missing binary or a non-zero exit logs a warning 
 Every invocation is also process-group bounded by `FM_WEDGE_ALARM_TIMEOUT_SECS` (10 seconds by default), including `command:`, `osascript`, `herdr`, and an `FM_WEDGE_ALARM_EXEC` override.
 On timeout or daemon shutdown, its watchdog terminates the notifier group, logs the timeout when applicable, and continues to the next configured channel.
 A channel that succeeds logs `wedge alarm: <channel> channel delivered`, so a working alarm leaves the same evidence in the log as a failing one.
-The AppleScript passes the summary as an `argv` item rather than interpolating it into the script source, so summary text can never break the notification.
+The AppleScript passes the summary and title as `argv` items rather than interpolating them into the script source, so their text can never break the notification.
 See `docs/examples/wedge-alarm` for a copyable starting config.
 No tracked script writes this file; a tool in a home's private add-on may keep its own sentinel-delimited block here while it needs an extra channel and remove exactly that block when it is done.
 Such a block carries an `auto` directive beside its `command:` one, because an absent file already means auto and a lone directive would switch this home's platform default channel off for every alarm.

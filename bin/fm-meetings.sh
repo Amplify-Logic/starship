@@ -284,7 +284,7 @@ shim_write() {
 }
 
 # An unregistered shim is not inert: the watcher rejects it on every cycle and
-# wakes firstmate about unauthenticated state checks. So a failed or
+# wakes firstmate about untrusted state checks. So a failed or
 # interrupted arm never leaves a shim without a matching trust binding.
 arm_rollback() {
   [ -z "$SHIM_WRITE_TMP" ] || rm -f -- "$SHIM_WRITE_TMP"

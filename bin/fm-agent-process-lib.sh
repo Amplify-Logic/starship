@@ -21,6 +21,8 @@ _FM_AGENT_PROCESS_LIB_DIR=${BASH_SOURCE[0]%/*}
 . "${_FM_AGENT_PROCESS_LIB_DIR:-/}/fm-gemini-lib.sh"
 # shellcheck source=bin/fm-hermes-process-lib.sh
 . "${_FM_AGENT_PROCESS_LIB_DIR:-/}/fm-hermes-process-lib.sh"
+# shellcheck source=bin/fm-quarscope-process-lib.sh
+. "${_FM_AGENT_PROCESS_LIB_DIR:-/}/fm-quarscope-process-lib.sh"
 unset _FM_AGENT_PROCESS_LIB_DIR
 
 # fm_agent_process_classify_name: the single owner of the process-name
@@ -61,7 +63,9 @@ fm_agent_process_classify_name() {  # <path> [argv0] -> agent|shell|other
     # cortex (Cortex Code) is anchored too (verified, cortex 1.1.104: a
     # Bun-compiled single binary, comm=cortex), and so is abacusai (verified,
     # abacusai 2.10.23: a native binary whose basename is abacusai).
-    agy|antigravity|devin|command-code|polytoken|cortex|hermes|abacusai) printf 'agent' ;;
+    # QuarScope Harness sets process.title to `quarscope` on POSIX; its npm bin
+    # shim is quarscope-harness.
+    agy|antigravity|devin|command-code|polytoken|cortex|hermes|abacusai|quarscope|quarscope-harness) printf 'agent' ;;
     # prime-agent (Prime Intellect) is anchored rather than globbed: its CLI
     # sets process.title = "prime-agent", so the live process name is exactly
     # that bare word (verified 2026-08-07, v0.7.0, macOS). The pane command
@@ -126,6 +130,10 @@ fm_agent_process_classify() {  # <name> <argv0> <args> [pid] -> agent|shell|othe
     by_argv0=$by_name
   fi
   if fm_hermes_process_matches "$args" "$pid"; then
+    printf 'agent'
+    return 0
+  fi
+  if fm_quarscope_process_matches "$name" "$argv0" "$args" "$pid"; then
     printf 'agent'
     return 0
   fi

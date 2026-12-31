@@ -1,4 +1,4 @@
-# upstream_base = ed7ea46a36af068badcd1c2adbcd268f3e75cd55
+# upstream_base = 76a8cb175ca9a518c2f5bb0a44f4bca4579ea1a5
 .agents/hooks.json
 .agents/skills/afk/SKILL.md
 .agents/skills/agent-skill-trigger-index/SKILL.md
@@ -40,6 +40,7 @@
 .agents/skills/harness-adapters/references/harness/opencode.md
 .agents/skills/harness-adapters/references/harness/pi.md
 .agents/skills/harness-adapters/references/harness/polytoken.md
+.agents/skills/harness-adapters/references/harness/quarscope.md
 .agents/skills/harness-adapters/references/harness/rovo.md
 .agents/skills/lavish-url/SKILL.md
 .agents/skills/lavish-url/assets/core.css
@@ -77,6 +78,8 @@
 .codex/hooks.json
 .cursor/hooks.json
 .gitattributes
+.github/ci-npm/package-lock.json
+.github/ci-npm/package.json
 .github/workflows/ci.yml
 .github/workflows/no-mistakes-required.yml
 .github/workflows/windows-herdr-spike.yml
@@ -252,6 +255,7 @@ bin/fm-host-mirror.sh
 bin/fm-inactive-reconcile.sh
 bin/fm-inbox.sh
 bin/fm-install-actionlint.sh
+bin/fm-install-ci-npm.sh
 bin/fm-install-hc.sh
 bin/fm-install-herdr.sh
 bin/fm-install-shellcheck.sh
@@ -316,11 +320,14 @@ bin/fm-project-capacity-lib.sh
 bin/fm-project-mode.sh
 bin/fm-project-origin-lib.sh
 bin/fm-promote.sh
+bin/fm-prompt-alert.sh
 bin/fm-public-followup-collect.sh
 bin/fm-public-followup-emit.sh
 bin/fm-public-followup-lib.sh
 bin/fm-public-followup.sh
 bin/fm-push-transition-lib.sh
+bin/fm-quarscope-hook.sh
+bin/fm-quarscope-process-lib.sh
 bin/fm-quota-axi-lib.sh
 bin/fm-quota-choose.sh
 bin/fm-record-export.py
@@ -499,6 +506,7 @@ docs/verification/muse.md
 docs/verification/polytoken.md
 docs/verification/process-event-sources.md
 docs/verification/public-followup.md
+docs/verification/quarscope.md
 docs/verification/rovo.md
 docs/verification/runtime-backends.md
 docs/verification/secondmate-parent-channel.md
@@ -553,6 +561,7 @@ tests/fm-abacusai-harness.test.sh
 tests/fm-abacusai-signals-live-e2e.test.sh
 tests/fm-afk-contract.test.sh
 tests/fm-afk-inject-e2e.test.sh
+tests/fm-afk-inject-hc-smoke.test.sh
 tests/fm-afk-inject-herdr-e2e.test.sh
 tests/fm-afk-launch.test.sh
 tests/fm-afk-pi-herdr-return-e2e.test.sh
@@ -702,6 +711,7 @@ tests/fm-host-mirror-live-e2e.test.sh
 tests/fm-host-mirror.test.sh
 tests/fm-inactive-reconcile.test.sh
 tests/fm-inbox.test.sh
+tests/fm-install-ci-npm.test.sh
 tests/fm-install-herdr.test.sh
 tests/fm-jev-mem-guard.test.sh
 tests/fm-kimi-harness.test.sh
@@ -769,7 +779,10 @@ tests/fm-progress-sweep.test.sh
 tests/fm-project-capacity.test.sh
 tests/fm-project-mode.test.sh
 tests/fm-project-origin.test.sh
+tests/fm-prompt-alert.test.sh
 tests/fm-public-followup.test.sh
+tests/fm-quarscope-harness.test.sh
+tests/fm-quarscope-signals-live-e2e.test.sh
 tests/fm-quota-array-dispatch-live-e2e.test.sh
 tests/fm-quota-choose.test.sh
 tests/fm-read-repetition-live.test.sh
@@ -888,6 +901,7 @@ tests/fm-wake-daemon-lifecycle-e2e.test.sh
 tests/fm-wake-drain-open-decisions-cursor.test.sh
 tests/fm-wake-drain-open-decisions.test.sh
 tests/fm-wake-drain-outcome-backstop.test.sh
+tests/fm-wake-drain-result-replay.test.sh
 tests/fm-wake-drain-unread-status.test.sh
 tests/fm-wake-queue.test.sh
 tests/fm-warm-compact-herdr-live-e2e.test.sh
