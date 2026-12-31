@@ -3303,15 +3303,23 @@ test_wedge_alarm_auto_never_selects_rex() {
 }
 
 test_wedge_alarm_command_channel_receives_summary() {
-  local dir out_argv out_stdin chan
+  local dir out_argv out_stdin out_title chan
   dir=$(make_wedge_case wedge-command)
-  out_argv="$dir/argv.txt"; out_stdin="$dir/stdin.txt"
-  chan="command: printf '%s' \"\$1\" > '$out_argv'; cat > '$out_stdin'"
+  out_argv="$dir/argv.txt"; out_stdin="$dir/stdin.txt"; out_title="$dir/title.txt"
+  chan="command: printf '%s' \"\$1\" > '$out_argv'; printf '%s' \"\$FM_WEDGE_ALARM_TITLE\" > '$out_title'; cat > '$out_stdin'"
   FM_WEDGE_ALARM_EXEC='' FM_WEDGE_ALARM_CHANNEL="$chan" \
     wedge_alarm_notify "away-mode WEDGED 900s" "/s/.marker"
   [ "$(cat "$out_argv" 2>/dev/null)" = "away-mode WEDGED 900s" ] || fail "command channel did not receive the summary on \$1"
   grep -F 'away-mode WEDGED 900s' "$out_stdin" >/dev/null || fail "command channel did not receive the summary on stdin"
-  pass "command channel runs the captain command with the summary on \$1 and on stdin"
+  [ "$(cat "$out_title" 2>/dev/null)" = "firstmate: away-mode escalations WEDGED" ] \
+    || fail "command channel did not receive the default title: $(cat "$out_title" 2>/dev/null)"
+  FM_STATE_OVERRIDE="$dir/state" FM_SUPERVISOR_BACKEND=tmux FM_SUPERVISOR_TARGET=fixture:0 \
+    FM_WEDGE_ALARM_EXEC='' FM_WEDGE_ALARM_CHANNEL="$chan" \
+    "$DAEMON" --emit-alarm "primary waits" "/s/.marker" || fail "--emit-alarm failed"
+  [ "$(cat "$out_argv" 2>/dev/null)" = "primary waits" ] || fail "--emit-alarm did not reach the command channel"
+  [ "$(cat "$out_title" 2>/dev/null)" = "firstmate: primary permission prompt" ] \
+    || fail "command channel did not receive the permission-prompt title: $(cat "$out_title" 2>/dev/null)"
+  pass "command channel runs the captain command with the summary on \$1 and on stdin, and the alert title in its environment"
 }
 
 test_wedge_alarm_command_failure_hides_configured_command() {

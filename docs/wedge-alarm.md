@@ -41,7 +41,7 @@ A failed channel leaves delivery pending and retries on the next host check afte
   A `config/wedge-alarm` or `FM_WEDGE_ALARM_CHANNEL` holding only `sound:off` retains `auto`; `sound:off` does not affect custom commands or other channels.
 - `herdr` - a herdr UI notification via `herdr notification show`. herdr's own surface, separate from the pane and its status-line.
 - `rex` - writes a blocked `id=fm-wedge` program-status record plus a desktop notification on Firstmate's own Rex pane, and removes the record after the next delivered digest; it needs a Rex supervisor pane, and `auto` never selects it.
-- `command:<cmd>` - run `<cmd>` via `sh -c`, with the alarm summary passed as `$1` and on stdin. Lets the alert reach a phone or pager (ntfy, Slack, SMS) even when the captain is away from the machine entirely.
+- `command:<cmd>` - run `<cmd>` via `sh -c`, with the alarm summary passed as `$1` and on stdin, and the alert title in `FM_WEDGE_ALARM_TITLE`. Lets the alert reach a phone or pager (ntfy, Slack, SMS) even when the captain is away from the machine entirely.
 
 An absent `config/wedge-alarm` behaves as `auto`, i.e. default-on on macOS.
 Default-on is deliberate: an away-mode injection wedge or a dead watcher must not stay silent, so the reachable OS channel fires unless the captain explicitly disables it.
@@ -151,6 +151,6 @@ The in-harness turn-end and continuity banners do not depend on any of it: they 
 
 [`verification/supervision.md`](verification/supervision.md#wedge-alarm-channels) is the owner of the bounded manual macOS and Herdr channel proof; it is not restated here.
 
-Three alert titles ride that same argv-safe mechanism: away-mode escalations post `firstmate: away-mode escalations WEDGED`, the host sentinel posts `firstmate: SUPERVISION DOWN`, and the Claude login lapse alert posts `firstmate: CLAUDE LOGIN LAPSED`.
+Four alert titles ride that same argv-safe mechanism: away-mode escalations post `firstmate: away-mode escalations WEDGED`, the host sentinel posts `firstmate: SUPERVISION DOWN`, the Claude login lapse alert posts `firstmate: CLAUDE LOGIN LAPSED`, and the primary permission-prompt alert posts `firstmate: primary permission prompt`.
 `tests/fm-supervision-sentinel.test.sh` pins the two-item argv shape against a fake `osascript`; only its opt-in real-banner smoke above posts a real banner.
-`tests/fm-daemon.test.sh` covers the safe `command:` dispatch contract, where the summary reaches both `$1` and stdin.
+`tests/fm-daemon.test.sh` covers the safe `command:` dispatch contract, where the summary reaches both `$1` and stdin and the title reaches `FM_WEDGE_ALARM_TITLE`.

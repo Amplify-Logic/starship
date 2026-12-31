@@ -1322,7 +1322,7 @@ wedge_alarm_via_command() {  # <cmd> <summary>
     return $?
   fi
   [ -n "$cmd" ] || { log "wedge alarm: empty command: channel; nothing to run"; return 1; }
-  wedge_alarm_run_bounded command sh -c "$cmd" fm-wedge-alarm "$summary" \
+  FM_WEDGE_ALARM_TITLE="$WEDGE_ALARM_TITLE" wedge_alarm_run_bounded command sh -c "$cmd" fm-wedge-alarm "$summary" \
     <<< "$summary" >/dev/null 2>&1
   rc=$?
   [ "$rc" -eq 0 ] && return 0
