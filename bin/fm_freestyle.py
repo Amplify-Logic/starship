@@ -977,6 +977,12 @@ def fold_outcome(item: Dict[str, Any], news: Dict[str, Any]) -> bool:
     return changed
 
 
+def handed(item: Dict[str, Any]) -> str:
+    """In plain words, whether a handover reached whom it was for."""
+    how = {"failed": "Could not be handed to", "unsure": "Not known whether it reached"}.get(item["state"], "Handed to")
+    return f"{how} {item['to']}"
+
+
 # --- what is kept -------------------------------------------------------------------
 
 
@@ -1029,8 +1035,7 @@ def as_markdown(kept: Dict[str, Any]) -> str:
         elif item["kind"] == "answer":
             out.append(f"**Starship**: {item['text']}")
         elif item["kind"] == "handover":
-            how = {"failed": "Could not be handed to", "unsure": "Not known whether it reached"}.get(item["state"], "Handed to")
-            out.append(f"*{how} {item['to']}*: {item['ask']}")
+            out.append(f"*{handed(item)}*: {item['ask']}")
             if item["reply"]:
                 out.append(f"*The outcome*: {item['reply']}")
         out.append("")
@@ -1396,6 +1401,7 @@ class Session:
             answer, self.answer = self.answer, None
             if answer is not None:
                 answer["dropped"] = True
+                self.notes = answer["notes"] + self.notes
                 if answer["item"]["text"]:
                     answer["item"]["done"] = True
                     self._put(answer["item"])
@@ -1405,8 +1411,13 @@ class Session:
             self._say_trouble(f"Starship stopped: {words}")
             self._stage("warming")
             names = {voice["n"]: voice["name"] for voice in self.voices}
-            lines = [f"[{names[item['voice']]}] {item['text']}" if item["kind"] == "said" else f"[You] {item['text']}"
-                     for item in self.items if item["kind"] in ("said", "answer")]
+            lines = []
+            for item in self.items:
+                if item["kind"] == "handover":
+                    news = item["reply"] or "".join(item["progress"][-1:])
+                    lines.append(f"[Note: {handed(item)}: {item['ask']}{' Since then: ' + news if news else ''}]")
+                else:
+                    lines.append(f"[{names[item['voice']] if item['kind'] == 'said' else 'You'}] {item['text']}")
             earlier = ("you were restarted. So far in this conversation:\n" + "\n".join(lines)[-30000:] + "\n") if lines else ""
             self.untold = []
             old, soon = self.companion, time.time() - self.restarted < 60

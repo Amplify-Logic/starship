@@ -615,8 +615,8 @@ def ending_while_it_gets_ready_keeps_the_summary():
         assert words in asked[1], "and knows the words"
 
 
-def with_inbox(name, script):
-    """A conversation that asks for work and is ended at once, with <script> run before the real inbox command."""
+def with_inbox(name, script, more=lambda page, ears: None):
+    """A conversation that asks for work and is ended after <more>, with <script> run before the real inbox command."""
     root = os.path.join(TMP, name + "-root")
     os.makedirs(root + "/bin")
     for part in os.listdir(ROOT):
@@ -634,8 +634,35 @@ def with_inbox(name, script):
     until(lambda: page.saw("stage", stage="listening"), "it is ready")
     ears.say((0, "Starship, please build us a page."))
     until(lambda: page.items("handover"), "the work is on its way")
+    more(page, ears)
     page.stop()
     return page
+
+
+def a_restarted_claude_knows_what_became_of_the_work():
+    def crash(page, ears):
+        until(lambda: page.saw("item", kind="handover", state="failed"), "the work did not arrive")
+        ears.say((0, "Starship, crash once and say how the page is going."))
+        answers(page, 2)
+    page = with_inbox("crash-told", '[ "$1" != note ] || exit 1', crash)
+    asked = page.lines("claude.asked")
+    again = [i for i, text in enumerate(asked) if "restarted" in text]
+    same(len(again), 1, "it was started again once")
+    assert "Could not be handed to the main first mate: Build the packing page & list." in asked[again[0]], asked[again[0]]
+    assert "could not be passed to the main first mate; nothing was started" in asked[again[0] + 1], "the note it had not answered to is told again"
+
+    def crash_later(page, ears):
+        note = until(lambda: page.saw("item", kind="handover", state="sent"), "the work arrived")[0]["note"]
+        subprocess.run([ROOT + "/bin/fm-inbox.sh", "reply", note, "The page is ready."], env=dict(os.environ, FM_HOME=page.home), check=True,
+                       capture_output=True)
+        until(lambda: page.saw("item", kind="handover", state="done"), "the outcome shows")
+        ears.say((0, "Starship, how warm is June?"))
+        answers(page, 2)
+        ears.say((0, "Starship, crash once and say how the page is going."))
+        answers(page, 3)
+    page = with_inbox("crash-outcome", "", crash_later)
+    earlier = [text for text in page.lines("claude.asked") if "restarted" in text][0]
+    assert "Handed to the main first mate: Build the packing page & list. Since then: The page is ready." in earlier, earlier
 
 
 def work_saved_before_the_inbox_hung_counts_as_passed_on():
@@ -895,6 +922,7 @@ def a_code_update_waits_for_the_conversation():
 CASES = [off_until_turned_on_and_plain_about_what_is_missing, a_conversation_from_the_first_word_to_the_delete,
          people_talk_on_before_and_during_an_answer, a_call_heard_before_the_end_is_answered_and_its_work_passed_on,
          a_last_call_that_takes_too_long_is_said_plainly, the_end_waits_for_what_became_of_the_work,
+         a_restarted_claude_knows_what_became_of_the_work,
          ending_while_it_gets_ready_keeps_the_summary, talking_on_while_it_gets_ready_ends_in_one_answer,
          a_connection_that_is_back_in_time_leaves_no_message, last_words_that_were_not_heard_are_said_plainly, work_saved_before_the_inbox_hung_counts_as_passed_on,
          work_that_may_or_may_not_have_arrived_is_said_so, a_home_of_many_files_does_not_delay_the_first_answer,
