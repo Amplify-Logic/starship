@@ -45,8 +45,10 @@ BREATH_SECONDS = 0.3  # a gap after which somebody else may be speaking
 EDGE_SECONDS = 0.2
 CLIP_GAP_SECONDS = 1.0  # a longer quiet is left out of a recording
 
-NAME = r"(?P<name>[A-Z][\w'’-]{1,30})"
-HELLO = r"(?:[Hh](?:i|ello|ey)[.,!]?\s+)"
+CALLED = r"[A-Z][\w'’-]{1,30}"
+NAME = r"(?P<name>" + CALLED + ")"
+HI = r"[Hh](?:i|ello|ey)\b"
+HELLO = r"(?:" + HI + r"[.,!]?\s+(?:(?!" + HI + ")" + CALLED + r"[.,!]?\s+)?)"  # "Hi," or "Hi Alex,"
 OPENS = HELLO + r"*(?:[Aa]nd,?\s+)?" + HELLO + "*"  # said by whoever gives the name after it
 ENDS = r"(?=\s*(?:[.,!?]|$|speaking\b|here\b|" + OPENS + r"(?:[Tt]his is|[Mm]y name(?: is|['’]s))\b))"
 INTRODUCED_RE = re.compile(r"(?:^|[.!?]\s+|\b(?=" + HELLO + r"))(?P<me>" + OPENS + r"[Tt]his is )" + NAME + ENDS

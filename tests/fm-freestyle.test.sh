@@ -1328,6 +1328,18 @@ def a_voice_is_known_by_its_sample_later_on():
                        ("This is Alex hi this is Sam.", ["Alex", "Sam"]), ("This is Alex my name's Sam.", ["Alex", "Sam"]), ("And this is great.", []), ("We went and this is June.", []),
                        ("My name's Alex.", ["Alex"]), ("I think this is June. This is great.", [])):
         same([name for _, _, name, _ in v.introductions([{"text": one} for one in said.split()])], want, said)
+    # A greeting belongs to whoever gives a name after it, also when it names somebody else.
+    for said, want in (("Hi Alex, this is Sam.", [(0, "Sam")]), ("Hey Alex this is Sam speaking.", [(0, "Sam")]),
+                       ("Hello Alex, my name is Sam.", [(0, "Sam")]), ("Hi Alex. This is Sam.", [(0, "Sam")]),
+                       ("Hi Alex! This is Sam.", [(0, "Sam")]), ("Hi Starship, this is Sam.", [(0, "Sam")]),
+                       ("Hi, this is Sam.", [(0, "Sam")]), ("It rains. Hi Alex, this is Sam.", [(2, "Sam")]),
+                       ("And hi Alex, this is Sam.", [(0, "Sam")]), ("Hi Alex, and this is Sam.", [(0, "Sam")]),
+                       ("This is Alex. Hi Alex, this is Sam.", [(0, "Alex"), (3, "Sam")]),
+                       ("This is Alex hi Alex this is Sam.", [(0, "Alex"), (3, "Sam")]),
+                       ("This is Alex hello Alex my name is Sam.", [(0, "Alex"), (3, "Sam")]),
+                       ("This is Alex hi this is Sam.", [(0, "Alex"), (3, "Sam")]),
+                       ("Hi Alex, this is great.", []), ("Hi " * 40, [])):
+        same([(first, name) for first, _, name, _ in v.introductions([{"text": one} for one in said.split()])], want, said)
 
 
 def a_name_survives_a_dropped_connection():
