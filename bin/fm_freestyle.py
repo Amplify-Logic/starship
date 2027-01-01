@@ -32,7 +32,8 @@ Companion reads and talks, nothing more. It has the Read, Grep and Glob tools
 only, with no settings, hooks, skills or MCP servers loaded, and Claude Code
 refuses it everything outside the folder it runs in. That folder is the
 conversation's shelf: hard links to the files it may read and nothing else
-(readable_files owns which). Claude starts in it while it is still empty, so a
+(readable_files owns which), with a private copy in place of a link for
+SINGLE_LINK_FILES. Claude starts in it while it is still empty, so a
 large home does not delay the first answer; it is filled newest files first,
 brought up to date every RECORDS_REFRESH_SECONDS, kept when Claude is started
 again and removed at the end. So it cannot read accounts,
@@ -140,6 +141,8 @@ INDEX_FILES = 220
 # What of the data folder may be read: written words, this many folders deep.
 READABLE_SUFFIXES = (".md", ".html", ".txt", ".csv")
 READABLE_DEPTH = 4
+# Other scripts refuse these files when they have a second hard link (bin/fm-config-inherit-lib.sh).
+SINGLE_LINK_FILES = ("captain-shared.md",)
 PRIVATE_DIRS = ("accounts", "backups", "freestyle")
 KEY_NAME_RE = re.compile(r"(?<![a-z])keys?(?![a-z])|(?:api|ssh|access|private|gram)[ _-]?keys?|id_(?:rsa|dsa|ecdsa|ed25519)"
                          r"|passw|passcode|passphrase|secret|credential|token", re.I)
@@ -854,26 +857,43 @@ def readable_files(data: Path) -> Dict[str, os.stat_result]:
     return dict(sorted(found, key=lambda each: each[1].st_mtime, reverse=True))
 
 
+def on_shelf(name: str, about: os.stat_result, there: os.stat_result) -> bool:
+    """Whether <there>, on the shelf, is the file <name> as <about> describes it."""
+    if name in SINGLE_LINK_FILES:
+        return (there.st_size, there.st_mtime_ns) == (about.st_size, about.st_mtime_ns)
+    return os.path.samestat(about, there)
+
+
+def put_on_shelf(name: str, about: os.stat_result, source: Path, place: Path) -> None:
+    if name not in SINGLE_LINK_FILES:
+        os.link(source, place, follow_symlinks=False)
+        return
+    with open(os.open(source, os.O_RDONLY | os.O_NOFOLLOW), "rb") as words, \
+            open(os.open(place, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as copy:
+        shutil.copyfileobj(words, copy)
+    os.utime(place, ns=(about.st_atime_ns, about.st_mtime_ns))
+
+
 def fill_shelf(data: Path, shelf: Path, files: Dict[str, os.stat_result], wanted: Callable[[], bool]) -> None:
-    """Makes the folder <shelf> hold a hard link to each of <files> and nothing
-    else, in their order, for as long as it is <wanted>."""
+    """Makes the folder <shelf> hold each of <files> and nothing else, as a hard
+    link or a copy (SINGLE_LINK_FILES), in their order, for as long as it is <wanted>."""
     there = set()
     for path in list(shelf.rglob("*")):
         if not wanted():
             return
         if not path.is_dir():
             name = str(path.relative_to(shelf))
-            if name in files and os.path.samestat(files[name], path.lstat()):
+            if name in files and on_shelf(name, files[name], path.lstat()):
                 there.add(name)
             else:
                 path.unlink()
-    for name in files:
+    for name, about in files.items():
         if not wanted():
             return
         if name not in there:
             try:
                 (shelf / name).parent.mkdir(parents=True, exist_ok=True)
-                os.link(data / name, shelf / name, follow_symlinks=False)
+                put_on_shelf(name, about, data / name, shelf / name)
             except OSError:
                 pass  # it went away meanwhile; the next round looks again
 

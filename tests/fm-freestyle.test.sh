@@ -14,7 +14,8 @@
 # shown; a call heard just before the end still answered, with its work passed
 # on and its outcome in the summary; last words that were not heard; work whose
 # passing on fails, hangs or cannot be told; what Claude may read, and a home
-# of many files that does not delay it; what is kept,
+# of many files that does not delay it; shared preferences that still reach
+# second mates meanwhile; what is kept,
 # deleted and refused; a dropped and a silent connection, and a quiet room; a
 # refused key; Claude failing and stopping; one conversation ending while the
 # next begins, also through the page's own script; and a code update that waits
@@ -744,6 +745,48 @@ def claude_is_given_only_what_it_may_read():
     same((shelf / "trips/plan.md").read_text(), "a newer plan\n", "and takes the newer words")
 
 
+def shared_preferences_still_reach_second_mates_meanwhile():
+    def pass_on(source, to):
+        done = subprocess.run(["bash", "-c", '. "$1"; propagate_shared_captain_preferences "$2" "$3"', "bash",
+                               ROOT + "/bin/fm-config-inherit-lib.sh", source, to], capture_output=True, text=True,
+                              env={k: v for k, v in os.environ.items() if not k.startswith("FM_")})
+        same((done.returncode, done.stderr), (0, ""), "the preferences are passed on")
+
+    header = "main-authoritative, read-only in secondmate homes, must not be edited there\n" \
+             "secondmates route new durable captain preferences to the main firstmate through marked status or a document pointer\n"
+    page = Page("shared", Ears())
+    page.write("data/captain-shared.md", header + "tea\n")
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    on_shelf = page.lines("claude.start")[0]["cwd"] + "/captain-shared.md"
+    until(lambda: os.path.exists(on_shelf) and open(on_shelf).read() == header + "tea\n", "Claude can read the preferences")
+    until(lambda: os.path.exists(os.path.dirname(on_shelf) + "/backlog.md"), "the notes are there")
+    second = os.path.join(TMP, "shared-second/data")
+    pass_on(page.home + "/data", second)
+    same(open(second + "/captain-shared.md").read(), header + "tea\n", "a second mate gets them during a conversation")
+    same(os.stat(on_shelf).st_mode & 0o077, 0, "only the owner can read the copy")
+
+    sys.path.insert(0, ROOT + "/bin")
+    from pathlib import Path
+    import fm_freestyle
+    data, shelf = Path(page.home) / "data", Path(page.home) / "shelf"
+    shelf.mkdir()
+    fill = lambda: fm_freestyle.fill_shelf(data, shelf, fm_freestyle.readable_files(data), lambda: True)
+    fill()
+    first = (shelf / "captain-shared.md").stat().st_ino
+    fill()
+    same((shelf / "captain-shared.md").stat().st_ino, first, "an unchanged file is left alone")
+    main = os.path.join(TMP, "shared-main")
+    os.mkdir(main)
+    with open(main + "/captain-shared.md", "w") as out:
+        out.write(header + "jam\n")
+    pass_on(main, str(data))
+    fill()
+    same((shelf / "captain-shared.md").read_text(), header + "jam\n", "a home in a conversation takes new ones, and the next look shows them")
+    pass_on(str(data), second)
+    page.stop()
+
+
 def a_home_of_many_files_does_not_delay_the_first_answer():
     ears, count = Ears(), 16000
     page = Page("many", ears)
@@ -927,7 +970,7 @@ CASES = [off_until_turned_on_and_plain_about_what_is_missing, a_conversation_fro
          ending_while_it_gets_ready_keeps_the_summary, talking_on_while_it_gets_ready_ends_in_one_answer,
          a_connection_that_is_back_in_time_leaves_no_message, last_words_that_were_not_heard_are_said_plainly, work_saved_before_the_inbox_hung_counts_as_passed_on,
          work_that_may_or_may_not_have_arrived_is_said_so, a_home_of_many_files_does_not_delay_the_first_answer,
-         claude_is_given_only_what_it_may_read, an_answer_that_fails_is_said_or_asked_again,
+         claude_is_given_only_what_it_may_read, shared_preferences_still_reach_second_mates_meanwhile, an_answer_that_fails_is_said_or_asked_again,
          a_connection_that_goes_silent_is_opened_again_with_its_sound, a_quiet_room_keeps_its_connection,
          one_conversation_ends_while_the_next_begins, a_dropped_connection_comes_back, a_refused_key_ends_it_plainly,
          a_claude_that_cannot_start_ends_it_plainly,

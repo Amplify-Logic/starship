@@ -4168,7 +4168,7 @@ Rerun it after every Claude Code upgrade; it submits two short prompts.
 
 Verified on 2027-01-01 with Claude Code 2.1.358, Chrome 159, macOS 26.5 and Deepgram's live Nova-3.
 [`../freestyle.md`](../freestyle.md) owns what Freestyle does, and `bin/fm_freestyle.py`'s header owns how it uses the session.
-Freestyle depends on four Claude Code behaviours that only the vendor's own output proves: `claude -p` with stream-json in both directions answers turn after turn in one process, text arrives as `text_delta` events, an `interrupt` control request ends the turn under way with its own `result`, and `--tools` with the default permission mode keeps Read, Grep and Glob inside the working folder, which holds only hard links to the files Freestyle lets it read.
+Freestyle depends on four Claude Code behaviours that only the vendor's own output proves: `claude -p` with stream-json in both directions answers turn after turn in one process, text arrives as `text_delta` events, an `interrupt` control request ends the turn under way with its own `result`, and `--tools` with the default permission mode keeps Read, Grep and Glob inside the working folder, which holds only the files Freestyle lets it read, as hard links or private copies.
 The guard runs the first two and the last with real speech in a real Chrome, and prints the time to each first word:
 
 ```sh
