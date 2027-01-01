@@ -24,12 +24,17 @@ seconds is a turn too, and there the Companion may still decline with `(quiet)`.
 Anything else it leaves alone. When people go on talking before the first word
 of an answer shows, a called answer starts over once with the added words, and
 an answer to an open question is dropped. Saying the name again stops an
-answer, unless it is passing work on: that always finishes.
+answer, unless it is passing work on: that always finishes. So does a call
+already heard when the conversation is ended: it is answered, and its work
+passed on, within LAST_ANSWER_SECONDS, before the summary is written.
 
 Companion reads and talks, nothing more. It has the Read, Grep and Glob tools
-only, runs in the home's data folder with no settings, hooks, skills or MCP
-servers loaded, and is refused data/accounts, past conversations and files
-named like keys, so it cannot hold the session lock, run fleet work, change a
+only, with no settings, hooks, skills or MCP servers loaded, and Claude Code
+refuses it everything outside the folder it runs in. That folder is the
+conversation's shelf: hard links to the files it may read and nothing else
+(readable_files owns which), filled at the start, brought up to date every
+RECORDS_REFRESH_SECONDS and removed at the end. So it cannot read accounts,
+keys or past conversations, hold the session lock, run fleet work, change a
 file or act outward. Work it is asked for is written as
 <handover>...</handover>, which never shows: the server takes it out and hands
 it on through Inbox, which files a note with `bin/fm-inbox.sh note` and reads
@@ -37,8 +42,8 @@ progress and the reply back from `receipts`. Another place to hand work to is
 another class with Inbox's `send` and `outcomes`.
 
 A conversation is kept in data/freestyle/<id>/, owner-only: session.json, and
-conversation.md with the summary and the words. Sound is written there too,
-as sound.wav, only when the page asked for it. Deleting removes the folder.
+conversation.md with the summary and the words, and its shelf while it lasts.
+Sound is never kept. Deleting removes the folder.
 
 Settings are `key = value` lines in the home's private config/freestyle
 (Settings below owns the keys). Absent, or without `enabled = true`, Freestyle
@@ -62,12 +67,12 @@ import secrets
 import shutil
 import socket
 import ssl
+import stat
 import struct
 import subprocess
 import tempfile
 import threading
 import time
-import wave
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
@@ -88,6 +93,10 @@ QUESTION_MIN_WORDS = 3
 ENDPOINTING_MS = 500
 # An answer with no word at all after this long is given up.
 ANSWER_LIMIT_SECONDS = 60
+# Once the conversation is ended, a call already heard has this long to be answered.
+LAST_ANSWER_SECONDS = 20
+# Passing work on takes no longer than this, and the summary waits for it.
+HANDOVER_LIMIT_SECONDS = 30
 SUMMARY_LIMIT_SECONDS = 45
 # With no sound from the page for this long, it is gone and the conversation ends.
 SILENT_PAGE_SECONDS = 30
@@ -123,10 +132,12 @@ RECORD_FILES = (
 BACKLOG_MAX = 40000
 BACKLOG_LINE_MAX = 240
 INDEX_FILES = 220
-INDEX_SUFFIXES = (".md", ".html", ".txt", ".csv")
+# What of the data folder may be read: written words, this many folders deep.
+READABLE_SUFFIXES = (".md", ".html", ".txt", ".csv")
+READABLE_DEPTH = 4
 PRIVATE_DIRS = ("accounts", "backups", "freestyle")
-DENIED_READS = ("./accounts/**", "./freestyle/**", "**/.env*", "**/*.pem", "**/*.key", "**/*token*", "**/*secret*",
-                "**/*credential*", "**/*password*")
+KEY_NAME_RE = re.compile(r"(?<![a-z])keys?(?![a-z])|(?:api|ssh|access|private|gram)[ _-]?keys?|id_(?:rsa|dsa|ecdsa|ed25519)"
+                         r"|passw|passcode|passphrase|secret|credential|token", re.I)
 
 SYSTEM_PROMPT = """You are Starship, the first mate, in a relaxed spoken conversation in the room.
 One or several people are talking. You read what the microphone heard, each line with the voice that said it, and your words appear on a screen as you write them.
@@ -139,7 +150,7 @@ How you talk:
 - You may be called in the middle of their conversation. Answer what was asked, then leave them room. Do not end every answer with a question.
 
 What you know:
-- The home's records are below, and you can read any file in the data folder you are in with Read, Grep and Glob. Look before you say you do not know.
+- The home's records are below, and the folder you are in holds its notes, plans and reports, which you can read with Read, Grep and Glob. Look before you say you do not know.
 - Say so plainly when you do not know something. Never invent a fact, a date or a result.
 - Several people may be in the room. Do not bring up private matters from the records unasked.
 
@@ -272,7 +283,10 @@ class Refused(Exception):
 
 
 class WebSocket:
-    """A client connection, as much of RFC 6455 as a stream to Deepgram needs."""
+    """A client connection, as much of RFC 6455 as a stream to Deepgram needs.
+    A read or write that gets nowhere for STALL_SECONDS raises an OSError."""
+
+    STALL_SECONDS = 8
 
     def __init__(self, url: str, headers: Dict[str, str], timeout: float = 10.0) -> None:
         parts = urlparse(url)
@@ -295,7 +309,7 @@ class WebSocket:
             status = re.match(rb"HTTP/1\.[01] (\d{3})", head)
             if not status or status.group(1) != b"101":
                 raise Refused(int(status.group(1)) if status else 0)
-            self.sock.settimeout(None)
+            self.sock.settimeout(self.STALL_SECONDS)
         except BaseException:
             raw.close()
             raise
@@ -365,11 +379,15 @@ class Listener:
     <heard> gets (message, connection number, clock), where clock turns a time
     in that connection's sound into the moment it was spoken. A lost
     connection is opened again and the sound waits meanwhile, up to
-    BACKLOG_SECONDS of it. <trouble> gets plain words, '' once it is over;
-    its second argument says the problem is final."""
+    BACKLOG_SECONDS of it, as does sound already sent that Deepgram had not
+    finished with. A ping every PING_SECONDS has a live connection answer also
+    in a quiet room, so one that says nothing at all is lost. <trouble> gets
+    plain words, '' once it is over; its second argument says the problem is
+    final."""
 
     BACKLOG_SECONDS = 30
     QUIET_SECONDS = 4
+    PING_SECONDS = 3
 
     def __init__(self, url: str, key: str, rate: int, heard: Callable[[Dict[str, Any], int, Callable[[float], float]], None],
                  trouble: Callable[[str, bool], None]) -> None:
@@ -386,10 +404,13 @@ class Listener:
     def feed(self, pcm: bytes) -> None:
         with self.ready:
             self.waiting.append((pcm, time.time()))
-            held = sum(len(chunk) for chunk, _ in self.waiting)
-            while held > self.BACKLOG_SECONDS * self.rate * 2:
-                held -= len(self.waiting.popleft()[0])
+            self._trim()
             self.ready.notify()
+
+    def _trim(self) -> None:
+        held = sum(len(chunk) for chunk, _ in self.waiting)
+        while held > self.BACKLOG_SECONDS * self.rate * 2:
+            held -= len(self.waiting.popleft()[0])
 
     def finish(self, wait: float) -> None:
         """Sends what is left, lets Deepgram say its last words, and closes."""
@@ -430,7 +451,9 @@ class Listener:
 
     def _stream(self, sock: WebSocket, number: int) -> None:
         marks: collections.deque[Tuple[float, float]] = collections.deque(maxlen=3000)
-        alive = [True]
+        # What was sent and not finished with yet: where it ends in this connection's sound, and the chunk.
+        unheard: collections.deque[Tuple[float, Tuple[bytes, float]]] = collections.deque()
+        alive, finished = [True], 0.0
 
         def clock(at: float) -> float:
             """When the sound <at> seconds into this connection was spoken."""
@@ -442,16 +465,25 @@ class Listener:
             return when
 
         def send() -> None:
-            sent = 0
+            sent, pinged = 0, time.time()
             try:
-                while alive[0]:
+                while True:
                     with self.ready:
                         if not self.waiting and not self.closing:
                             self.ready.wait(self.QUIET_SECONDS)
+                        if not alive[0]:
+                            return
                         chunk = self.waiting.popleft() if self.waiting else None
                         closing = self.closing
+                        if chunk is not None:
+                            sent += len(chunk[0])
+                            unheard.append((sent / (self.rate * 2), chunk))
+                            while unheard[0][0] < unheard[-1][0] - self.BACKLOG_SECONDS:
+                                unheard.popleft()
+                    if time.time() - pinged > self.PING_SECONDS:
+                        pinged = time.time()
+                        sock.send(b"", 0x9)
                     if chunk is not None:
-                        sent += len(chunk[0])
                         marks.append((sent / (self.rate * 2), chunk[1]))
                         sock.send(chunk[0], 0x2)
                     elif closing:
@@ -467,13 +499,24 @@ class Listener:
         try:
             while True:
                 message = json.loads(sock.receive())
-                if isinstance(message, dict):
-                    self.heard(message, number, clock)
+                if not isinstance(message, dict):
+                    continue
+                if message.get("type") == "Results" and message.get("is_final"):
+                    finished = float(message.get("start") or 0) + float(message.get("duration") or 0)
+                    with self.ready:
+                        while unheard and unheard[0][0] <= finished:
+                            unheard.popleft()
+                self.heard(message, number, clock)
         except (OSError, Hangup, ValueError):
             pass
         finally:
-            alive[0] = False
             with self.ready:
+                alive[0] = False
+                for end, (pcm, arrived) in reversed(unheard):
+                    left = min(len(pcm), max(0, int((end - finished) * self.rate)) * 2)
+                    if left:
+                        self.waiting.appendleft((pcm[len(pcm) - left:], arrived))
+                self._trim()
                 self.ready.notify_all()
             sock.close()
 
@@ -622,17 +665,16 @@ class Turn:
 
 class Companion:
     """One warm Claude process that reads and talks (the module's header owns
-    what it may do). Turns are answered in the order asked; an interrupted one
-    ends early. <broken> is told, in plain words, when the process is gone."""
+    what it may do); <folder> is all it can read. Turns are answered in the
+    order asked; an interrupted one ends early. <broken> is told, in plain
+    words, when the process is gone, after every open turn has ended."""
 
-    def __init__(self, home: Path, settings: Settings, prompt: str, broken: Callable[[str], None]) -> None:
+    def __init__(self, folder: Path, settings: Settings, prompt: str, broken: Callable[[str], None]) -> None:
         self.turns: collections.deque[Turn] = collections.deque()
         self.lock = threading.Lock()
         self.broken = broken
-        self.closing = False
-        self.noise = ""
-        folder = home / "data"
-        folder.mkdir(parents=True, exist_ok=True)
+        self.closing = self.gone = False
+        self.noise = self.reason = ""
         env = {name: value for name, value in os.environ.items()
                if (not name.startswith("CLAUDE") or name in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"))
                and not re.search(r"(?:^|_)(?:API_KEY|SECRET|PASSWORD)$", name)}
@@ -652,7 +694,7 @@ class Companion:
              "--include-partial-messages", "--verbose", "--model", settings.model, "--effort", settings.effort,
              "--system-prompt-file", f"/dev/fd/{records}", "--setting-sources", "", "--strict-mcp-config",
              "--no-session-persistence", "--disable-slash-commands", "--permission-mode", "default",
-             "--tools", "Read,Grep,Glob", "--disallowedTools", ",".join(f"Read({path})" for path in DENIED_READS)],
+             "--tools", "Read,Grep,Glob"],
             cwd=str(folder), env=env, pass_fds=(records,), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT)
 
@@ -689,15 +731,23 @@ class Companion:
             elif message.get("type") == "result":
                 with self.lock:
                     self.turns.popleft()
-                failed = message.get("is_error") and message.get("subtype") == "success"
-                turn.over(str(message.get("result") or "Claude could not answer.")[:300] if failed else "")
+                failed = message.get("is_error") or message.get("subtype") != "success"
+                why = message.get("result") or " ".join(map(str, message.get("errors") or [])) or "Claude could not answer."
+                turn.over(str(why)[:300] if failed else "")
+        self.gone = True
         with self.lock:
             left = list(self.turns)
             self.turns.clear()
         for turn in left:
             turn.over("Claude stopped.")
         if not self.closing:
-            self.broken(self.noise.strip().splitlines()[-1][:300] if self.noise.strip() else "Claude stopped.")
+            said = self.noise.strip().splitlines()
+            self.broken(self.reason or (said[-1][:300] if said else "Claude stopped."))
+
+    def give_up(self, reason: str) -> None:
+        """It runs but is of no use: stop it, and <broken> hears <reason>."""
+        self.reason = reason
+        self.process.kill()
 
     @staticmethod
     def _event(turn: Turn, event: Dict[str, Any]) -> None:
@@ -753,20 +803,49 @@ def open_backlog(path: Path) -> str:
     return "\n".join(out)
 
 
-def newest_files(data: Path) -> str:
-    """The names of the newest notes, plans and reports, for the Companion to open."""
-    found = []
+def readable_files(data: Path) -> Dict[str, os.stat_result]:
+    """The files of the data folder that may be read, by their path in it:
+    written words, and nothing hidden, private, named like a key or a
+    password, or linked from elsewhere."""
+    found = {}
     for folder, dirs, files in os.walk(data):
         depth = len(Path(folder).relative_to(data).parts)
-        dirs[:] = [] if depth >= 2 else [d for d in dirs if not d.startswith(".") and not (depth == 0 and d in PRIVATE_DIRS)]
+        dirs[:] = [] if depth >= READABLE_DEPTH else [
+            name for name in dirs if not name.startswith(".") and name.lower() not in PRIVATE_DIRS and not KEY_NAME_RE.search(name)]
         for name in files:
-            if name.endswith(INDEX_SUFFIXES) and not name.startswith("."):
+            if name.lower().endswith(READABLE_SUFFIXES) and not name.startswith(".") and not KEY_NAME_RE.search(name):
                 path = Path(folder) / name
                 try:
-                    found.append((path.stat().st_mtime, str(path.relative_to(data))))
+                    about = path.lstat()
                 except OSError:
-                    pass
-    found.sort(reverse=True)
+                    continue
+                if stat.S_ISREG(about.st_mode):
+                    found[str(path.relative_to(data))] = about
+    return found
+
+
+def fill_shelf(data: Path, shelf: Path) -> None:
+    """Makes <shelf> hold a hard link to each readable file and nothing else."""
+    wanted = readable_files(data)
+    shelf.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for path in list(shelf.rglob("*")):
+        if not path.is_dir():
+            about = wanted.get(str(path.relative_to(shelf)))
+            if about is not None and os.path.samestat(about, path.lstat()):
+                del wanted[str(path.relative_to(shelf))]
+            else:
+                path.unlink()
+    for name in wanted:
+        try:
+            (shelf / name).parent.mkdir(parents=True, exist_ok=True)
+            os.link(data / name, shelf / name, follow_symlinks=False)
+        except OSError:
+            pass  # it went away meanwhile; the next round looks again
+
+
+def newest_files(data: Path) -> str:
+    """The names of the newest notes, plans and reports, for the Companion to open."""
+    found = sorted(((about.st_mtime, name) for name, about in readable_files(data).items()), reverse=True)
     return "\n".join(f"{time.strftime('%Y-%m-%d', time.localtime(at))} {name}" for at, name in found[:INDEX_FILES])
 
 
@@ -807,7 +886,8 @@ class Inbox:
         self.command, self.env = str(root / "bin" / "fm-inbox.sh"), script_env(home, root)
 
     def _run(self, args: List[str], body: str = "") -> Tuple[int, Dict[str, Any]]:
-        done = subprocess.run([self.command] + args, env=self.env, input=body, capture_output=True, text=True, timeout=60)
+        done = subprocess.run([self.command] + args, env=self.env, input=body, capture_output=True, text=True,
+                              timeout=HANDOVER_LIMIT_SECONDS)
         try:
             answer = json.loads(done.stdout)
         except ValueError:
@@ -887,7 +967,7 @@ def kept_sessions(home: Path) -> List[Dict[str, Any]]:
         kept = load_session(home, name)
         if kept is not None:
             rows.append({"id": name, "started": kept.get("started"), "seconds": kept.get("seconds", 0),
-                         "summary": kept.get("summary", ""), "sound": kept.get("sound", False),
+                         "summary": kept.get("summary", ""),
                          "voices": [voice["name"] for voice in kept.get("voices", [])]})
         if len(rows) >= LISTED_MAX:
             break
@@ -919,9 +999,9 @@ class Session:
     """One press of Freestyle to the next: who said what, Starship's answers,
     the work handed over, and the files they are kept in."""
 
-    def __init__(self, home: Path, root: Path, settings: Settings, key: str, rate: int, keep_sound: bool,
+    def __init__(self, home: Path, root: Path, settings: Settings, key: str, rate: int,
                  emit: Callable[[str, Dict[str, Any]], None]) -> None:
-        self.home, self.root, self.settings, self.tell = home, root, settings, emit
+        self.home, self.root, self.settings, self.emit = home, root, settings, emit
         self.lock = threading.RLock()
         self.id = time.strftime("%Y-%m-%d-%H%M%S-") + secrets.token_hex(3)
         self.began = time.time()
@@ -937,7 +1017,10 @@ class Session:
         self.live: Optional[Dict[str, Any]] = None
         self.stage, self.trouble, self.summary = "warming", "", ""
         self.ending = False
+        # Nothing more is answered: the summary comes next. And: Claude will not be started again.
+        self.leaving = self.lost = False
         self.closed = threading.Event()
+        self.handing: List[threading.Thread] = []
         self.heard_at = time.time()
         self.seconds = 0.0
         self.dirty, self.saved_at, self.last_line, self.restarted = False, 0.0, 0.0, 0.0
@@ -946,14 +1029,7 @@ class Session:
         store(home).mkdir(parents=True, exist_ok=True)
         os.chmod(store(home), 0o700)
         self.folder.mkdir(mode=0o700)
-        self.sound: Optional[wave.Wave_write] = None
-        if keep_sound:
-            handle = os.fdopen(os.open(self.folder / "sound.wav", os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600), "wb")
-            self.sound = wave.open(handle, "wb")
-            self.sound.setnchannels(1)
-            self.sound.setsampwidth(2)
-            self.sound.setframerate(rate)
-        self.kept_sound = keep_sound
+        self.shelf, self.shelf_lock = self.folder / "shelf", threading.Lock()
         self.companion: Optional[Companion] = None
         self.companion_up = threading.Event()
         self.listener = Listener(listen_address(home, root, settings, rate), key, rate, self._heard, self._listen_trouble)
@@ -964,12 +1040,16 @@ class Session:
 
     # telling the page
 
+    def tell(self, kind: str, what: Dict[str, Any]) -> None:
+        """Every event names its conversation, since the next may start while this one is being saved."""
+        self.emit(kind, dict(what, talk=self.id))
+
     def state(self) -> Dict[str, Any]:
         with self.lock:
             return {"id": self.id, "started": now_iso(self.began), "on": not self.ending, "stage": self.stage,
                     "trouble": self.trouble, "voices": [dict(voice) for voice in self.voices],
                     "items": [dict(item) for item in self.items], "live": self.live, "summary": self.summary,
-                    "seconds": round(self._length()), "sound": self.kept_sound}
+                    "seconds": round(self._length())}
 
     def _length(self) -> float:
         return self.seconds or time.time() - self.began
@@ -995,6 +1075,8 @@ class Session:
                 self.tell("trouble", {"trouble": words})
 
     def _listen_trouble(self, words: str, final: bool) -> None:
+        if self.ending:
+            return
         if words or not self.trouble.startswith("Starship"):
             self._say_trouble(words)
         if final:
@@ -1007,8 +1089,6 @@ class Session:
             if self.ending:
                 return False
             self.heard_at = time.time()
-            if self.sound is not None:
-                self.sound.writeframesraw(pcm)
         self.listener.feed(pcm)
         return True
 
@@ -1160,21 +1240,27 @@ class Session:
         with self.lock:
             if answer["dropped"]:
                 return
-            self._show(answer, answer["spoken"].end())
+            if error and self.companion.gone:
+                return  # _companion_gone hears of it next, and asks again
+            if not error:
+                self._show(answer, answer["spoken"].end())
             self.answer, self.again = None, False
             item = answer["item"]
             if item["text"]:
                 item["text"], item["done"] = item["text"].rstrip(), True
                 self._put(item)
-            if error:
-                self._say_trouble(f"Starship could not answer: {error}")
+            silent = answer["why"] == "name" and not item["text"] and not answer["spoken"].handovers
+            if error or silent:
+                self._say_trouble(f"Starship could not answer: {error or 'it wrote nothing.'}"
+                                  + ("" if self.ending else " Say its name to ask again."))
             elif self.trouble.startswith("Starship"):
                 self._say_trouble("")
             self._stage("listening")
             for ask in answer["spoken"].handovers:
                 handover = self._item("handover", to=self.desk.LABEL, ask=ask, note="", state="sending", progress=[], reply="")
                 self._put(handover)
-                threading.Thread(target=self._hand_over, args=(handover,), daemon=True).start()
+                self.handing.append(threading.Thread(target=self._hand_over, args=(handover,), daemon=True))
+                self.handing[-1].start()
 
     def _hand_over(self, item: Dict[str, Any]) -> None:
         with self.lock:
@@ -1212,35 +1298,57 @@ class Session:
         try:
             self._start_companion()
         except OSError as exc:
-            self._say_trouble(f"Starship could not start: {exc}")
-            self.end()
+            self._not_started(exc)
+
+    def _not_started(self, why: OSError) -> None:
+        self._say_trouble(f"Starship could not start: {why}")
+        self.lost = True
+        self.end()
 
     def _start_companion(self, earlier: str = "") -> None:
         prompt = system_prompt(self.home, self.status)
+        self._fill_shelf()
         # Started under the lock, so one that stops at once is known before _companion_gone hears of it.
         with self.lock:
-            if self.ending:
+            if self.leaving:
                 return
-            self.companion = Companion(self.home, self.settings, prompt, self._companion_gone)
+            self.companion = Companion(self.shelf, self.settings, prompt, self._companion_gone)
             self.companion.ask(f"[Note: {earlier}the conversation starts now. Write only: ready]",
                                Turn(lambda piece: None, self._warmed, lambda: None))
             self.companion_up.set()
 
+    def _fill_shelf(self) -> None:
+        with self.shelf_lock:
+            if not self.leaving:
+                fill_shelf(self.home / "data", self.shelf)
+
     def _warmed(self, error: str) -> None:
         with self.lock:
             if error:
-                self._say_trouble(f"Starship could not start: {error}")
+                if not self.companion.gone:
+                    self.companion.give_up(error)
+                return
+            if self.trouble.startswith("Starship"):
+                self._say_trouble("")
             if self.stage == "warming":
                 self._stage("listening")
 
     def _companion_gone(self, words: str) -> None:
-        """Claude stopped on its own: start it again with what was said, once a minute at most."""
+        """Claude stopped on its own: start it again with what was said, once a
+        minute at most. A call it had not finished answering is asked again."""
         with self.lock:
             self.companion_up.clear()
-            if self.ending:
+            if self.leaving:
                 return
-            if self.answer is not None:
-                self.answer["dropped"], self.answer = True, None
+            answer, self.answer = self.answer, None
+            if answer is not None:
+                answer["dropped"] = True
+                if answer["item"]["text"]:
+                    answer["item"]["done"] = True
+                    self._put(answer["item"])
+                if answer["why"] == "name" or answer["spoken"].passing():
+                    self.moments.called = True
+                    self.moments.paused = self.moments.paused or self.live is None
             self._say_trouble(f"Starship stopped: {words}")
             self._stage("warming")
             names = {voice["n"]: voice["name"] for voice in self.voices}
@@ -1252,14 +1360,13 @@ class Session:
             self.restarted = time.time()
         old.close()
         if soon:
+            self.lost = True
             self.end()
             return
         try:
             self._start_companion(earlier)
-            self._say_trouble("")
         except OSError as exc:
-            self._say_trouble(f"Starship could not start: {exc}")
-            self.end()
+            self._not_started(exc)
 
     def _tick(self) -> None:
         while not self.ending:
@@ -1283,11 +1390,15 @@ class Session:
                 if stale:
                     self.status_at = now
             if stale:
-                threading.Thread(target=self._refresh_status, daemon=True).start()
+                threading.Thread(target=self._refresh_records, daemon=True).start()
             if gone:
                 self.end()
 
-    def _refresh_status(self) -> None:
+    def _refresh_records(self) -> None:
+        try:
+            self._fill_shelf()
+        except OSError:
+            pass  # what is on the shelf already stays readable
         status = status_now(self.home, self.root)
         plain = [re.sub(r"\d+", "", text) for text in (status, self.status)]
         with self.lock:
@@ -1296,8 +1407,8 @@ class Session:
 
     def _save(self) -> None:
         kept = {"schema": SESSION_SCHEMA, "id": self.id, "started": now_iso(self.began), "seconds": round(self._length()),
-                "summary": self.summary, "sound": self.kept_sound, "model": self.settings.model,
-                "effort": self.settings.effort, "voices": self.voices, "items": self.items}
+                "summary": self.summary, "model": self.settings.model, "effort": self.settings.effort,
+                "voices": self.voices, "items": self.items}
         self.dirty, self.saved_at = False, time.time()
         try:
             write_private(self.folder / "session.json", json.dumps(kept, ensure_ascii=False, indent=1) + "\n")
@@ -1306,51 +1417,86 @@ class Session:
             self._say_trouble(f"The conversation could not be saved: {exc}")
 
     def end(self) -> None:
-        """The microphone is off. The last words, the summary and the saving follow on their own."""
+        """The microphone is off. The last words, the answer to a call already
+        heard, the summary and the saving follow on their own."""
         with self.lock:
             if self.ending:
                 return
             self._stage("ending")
             self.ending = True
             self.seconds = time.time() - self.began
-            if self.answer is not None and not self.answer["spoken"].passing():
+            if self.answer is not None and self.answer["why"] == "question" and not self.answer["spoken"].passing():
                 self._cut_short()
         threading.Thread(target=self._wind_down, daemon=True).start()
 
     def _wind_down(self) -> None:
+        spoken = True
         try:
             self.listener.finish(3.0)
+            self._last_answers()
             with self.lock:
-                if self.sound is not None:
-                    self.sound.close()
-                    self.sound = None
+                self.leaving = True
                 spoken = any(item["kind"] == "said" for item in self.items)
+            until = time.time() + HANDOVER_LIMIT_SECONDS
+            for handing in self.handing:
+                handing.join(max(0.0, until - time.time()))
             if spoken and self.companion_up.is_set():
                 self._summarise()
-            with self.lock:
-                if spoken:
+            if spoken:
+                with self.lock:
                     self._save()
-                else:
-                    shutil.rmtree(self.folder, ignore_errors=True)
         finally:
+            self.leaving = True
             if self.companion is not None:
                 self.companion.close()
+            with self.shelf_lock:
+                shutil.rmtree(self.shelf if spoken else self.folder, ignore_errors=True)
             self.closed.set()
             with self.lock:
                 self._stage("ended")
-            self.tell("ended", {"id": self.id, "summary": self.summary, "kept": self.folder.is_dir()})
+            self.tell("ended", {"summary": self.summary, "kept": self.folder.is_dir()})
+
+    def _last_answers(self) -> None:
+        """Sees a call already heard through to its answer, or says on the page that it got none."""
+        until = time.time() + LAST_ANSWER_SECONDS
+        while True:
+            with self.lock:
+                if self.answer is None and not self.moments.called:
+                    return
+                cut_off = self.answer is None and self.live is not None and bool(NAME_RE.search(self.live["text"])) \
+                    and not NAME_RE.search(self.moments.said)
+                if cut_off or self.lost or time.time() > until:
+                    if self.answer is not None:
+                        self._cut_short()
+                    self.moments.reset()
+                    why = "The last words did not arrive whole." if cut_off else self.trouble.rstrip(".") + "." if self.lost else "Time ran out."
+                    self._say_trouble(f"{why} The last call got no full answer, and nothing was passed on from it.")
+                    self.notes.append("the last call got no full answer, and nothing was passed on from it.")
+                    return
+                if self.answer is None and self.companion_up.is_set():
+                    self._speak("name")
+            time.sleep(0.05)
 
     def _summarise(self) -> None:
-        over, words = threading.Event(), []
-        names = {voice["n"]: voice["name"] for voice in self.voices}
-        rest = "\n".join(f"[{names[voice]}] {text}" for voice, text in self.untold)
+        over, words, failed = threading.Event(), [], []
+
+        def done(error: str) -> None:
+            failed.append(error)
+            over.set()
+
+        with self.lock:
+            names = {voice["n"]: voice["name"] for voice in self.voices}
+            rest = "\n".join([f"[{names[voice]}] {text}" for voice, text in self.untold] + [f"[Note: {note}]" for note in self.notes])
         self.companion.ask(f"{rest}\n[Note: the conversation is over. Write its summary for the people who were in it, in plain "
                         "words: first a title of at most eight words on a line of its own, then an empty line, then two to five "
                         "short sentences: what it was about, what was decided, and anything passed on.]",
-                        Turn(words.append, lambda error: over.set(), lambda: None))
-        if over.wait(SUMMARY_LIMIT_SECONDS):
+                        Turn(words.append, done, lambda: None))
+        if over.wait(SUMMARY_LIMIT_SECONDS) and not failed[0]:
             spoken = Spoken()
             self.summary = (spoken.feed("".join(words)) + spoken.end()).strip()
+        else:
+            why = failed[0] if failed else "it took too long."
+            self._say_trouble(f"{self.trouble} The summary could not be written: {why}".strip())
 
 
 def listen_address(home: Path, root: Path, settings: Settings, rate: int) -> str:
@@ -1383,6 +1529,9 @@ class Freestyle:
         self.unfinished: List[Session] = []
         self.pages: List["queue.Queue[Tuple[str, Dict[str, Any]]]"] = []
         self.pages_lock = threading.Lock()
+        # A server that was stopped mid-conversation left its shelf behind.
+        for shelf in store(home).glob("*/shelf"):
+            shutil.rmtree(shelf, ignore_errors=True)
 
     def busy(self) -> bool:
         """A conversation is on, or one is still being saved."""
@@ -1468,8 +1617,8 @@ class Freestyle:
         return 400, {"ok": False, "said": "That is not something Freestyle can do."}
 
     def _start(self, ask: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-        rate, keep = ask.get("rate"), ask.get("sound", False)
-        if rate not in RATES or not isinstance(keep, bool):
+        rate = ask.get("rate")
+        if rate not in RATES:
             return 400, {"ok": False, "said": "The page sent sound this computer cannot use."}
         with self.lock:
             if self.session is not None and not self.session.ending:
@@ -1478,13 +1627,14 @@ class Freestyle:
             if not ready["ready"]:
                 return 409, {"ok": False, "said": " ".join(ready["missing"]) or "Freestyle is off in this home."}
             try:
-                session = Session(self.home, self.root, Settings(self.home), deepgram_key(self.home, self.root), rate, keep,
+                session = Session(self.home, self.root, Settings(self.home), deepgram_key(self.home, self.root), rate,
                                   self._tell)
             except OSError as exc:
                 return 502, {"ok": False, "said": f"Freestyle could not start: {exc}."}
             self.session = session
             self.unfinished.append(session)
-        self._tell("state", {"session": session.state()})
+        with session.lock:
+            self._tell("state", {"session": session.state()})
         return 200, {"ok": True, "id": session.id}
 
     def _delete(self, name: str) -> Tuple[int, Dict[str, Any]]:

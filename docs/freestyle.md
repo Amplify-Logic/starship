@@ -29,6 +29,8 @@ Every setting is listed in [configuration](fork-configuration.md#freestyle-confi
   Starship answers if the question was not meant for somebody else in the room.
 - **Otherwise it stays quiet** and only listens.
 - **Stop an answer:** say its name again.
+- **End it whenever you like:** the microphone goes off at once.
+  A call Starship had already heard is still answered, and work you asked for is still passed on, before the summary is written; if that does not work within 20 seconds, the page says so.
 - **Keep talking:** if you go on before the first word shows, it starts over once with what you added.
 - **Name the voices:** each voice gets a colour and a number.
   Click a voice to name it, or let people say "This is Alex" or "My name is Alex".
@@ -40,11 +42,12 @@ It ends by itself when the page closes, or after half an hour in which nobody sa
 ## What it knows and can do
 
 Starship answers in a Claude session of its own, started with the button and ended with it.
-That session gets your preferences, what was learned, your projects, the open work and what is under way, and it can open any note, plan or report in the home's `data/` folder.
+That session gets your preferences, what was learned, your projects, the open work and what is under way, and it can open the notes, plans and reports in the home's `data/` folder.
 
 It is not the main first mate, and it can do less on purpose.
 It only reads and talks: it changes no file, runs nothing, sends nothing and starts no work.
-It cannot read account folders, files named like keys or passwords, or earlier Freestyle conversations.
+It is given a folder of its own with only what it may read: the `.md`, `.html`, `.txt` and `.csv` files of `data/`, up to four folders deep, looked through again every minute.
+Left out are account and backup folders, earlier Freestyle conversations, hidden and linked files, and every file or folder whose name has a word such as key, token, secret or password in it, so a report named like that is not found either.
 
 When you ask for real work, it says so in one line and passes the request to the main first mate's inbox.
 The conversation goes on, and the request shows what became of it: passed on, being worked on, and then the outcome.
@@ -58,13 +61,13 @@ The page cannot tell whose voice is the owner's, so a request made here never co
 | The sound of the microphone | Through this page's own server to Deepgram, while the button is red; asked not to be used for training |
 | The words, and the records above | To Claude, through your own Claude sign-in |
 | The words and a short summary | `data/freestyle/` on this computer, readable only by you, never committed |
-| The sound | Nowhere, unless **Keep the sound of new conversations too** is on in Settings; then `sound.wav` beside the words |
+| The sound afterwards | Nowhere; sound is never kept |
 | The Deepgram key | Only from this page's server to Deepgram; never to the page, a command line or a file |
 
 Tell everyone in the room before you start.
 
 **Earlier conversations** in the page's Settings lists what is kept, each with **Read** and **Delete**.
-One press on Delete removes that conversation, its summary and its sound at once.
+One press on Delete removes that conversation and its summary at once.
 A request already passed to the main first mate stays in its inbox.
 
 ## How fast it is, and what it costs
@@ -107,6 +110,7 @@ The second also needs the page's own read of the transcript and types into a ter
 - Answers are written, not spoken.
 - English by default; `language` in the settings takes another Deepgram language code, or `multi`.
 - Spellings that `config/stt-vocabulary` rewrites for dictation are not rewritten here; its names are used as hints.
+- A connection that drops or goes silent is opened again, and the last half minute of sound that was not written down yet is sent once more.
 - After a dropped connection every voice counts as new, so nobody is taken for somebody else, and may need its name again.
 - Stopping the page's server during a conversation keeps the words up to the last two seconds, but writes no summary.
 - One conversation at a time, on this computer's own browser.

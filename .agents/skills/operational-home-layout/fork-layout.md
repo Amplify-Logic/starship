@@ -38,7 +38,7 @@ data/                personal fleet records; LOCAL, gitignored as a whole
   accounts/<vendor>/<name>/  isolated vendor account home exported as CLAUDE_CONFIG_DIR or CODEX_HOME; LOCAL; created empty by bin/fm-account.sh and logged in by the captain, never seeded from another home
   backport/          Backport's cards (cards/<slug>.md, the only thing that ever leaves the home), private notes on where each came from (notes/<slug>.md), and ledger.tsv of stamps, reader verdicts, answers and where each went; LOCAL, mode 700; bin/fm-backport.sh's header owns the format and docs/backport.md the rule
   capability-outcomes.log  append-only harness/model/effort outcomes per task type; LOCAL; written by teardown, read at dispatch (docs/fork-configuration.md "Capability outcome log")
-  freestyle/<id>/    one kept Freestyle conversation: session.json, conversation.md, and sound.wav only when asked for; LOCAL, owner-only; written and deleted only by bin/fm_freestyle.py (docs/freestyle.md)
+  freestyle/<id>/    one kept Freestyle conversation: session.json and conversation.md, and while it is on also shelf/, hard links to the notes its Claude may read; LOCAL, owner-only; written and deleted only by bin/fm_freestyle.py (docs/freestyle.md)
   <id>/page.html     optional self-contained page presenting report.md, written beside it by the crewmate; report.md stays the source; bin/fm-read.sh opens it in place of rendering the report
 state/               runtime records and signals; gitignored
   <id>.idle-park .idle-park-reported-<id> .idle-park-scan-at  a worker stopped while waiting on the captain, the once-only marker of a stop refusal already reported, and the idle scan's last run; owned by bin/fm-park.sh; the first two are removed by teardown

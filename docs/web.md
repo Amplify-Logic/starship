@@ -251,7 +251,7 @@ The Settings button opens one small panel:
   These belong to the home rather than the browser: they are read and changed through `bin/fm-speak.sh` (`--volume`, `--mute`, `--unmute`, `--history`, `--caption`, `--replay`), so the floater's right-click menu and every browser see the same level ([desk-floater.md](desk-floater.md#controls)).
 - **Desk floater**: **Quiet while I'm on Starship**, on by default, keeps the desk floater's reply bubble quiet while this page or the first mate's chat is in front; off, replies show beside the floater there too.
   It belongs to the home as well: it is the same switch as the floater's right-click menu, kept in the same file ([desk-floater.md](desk-floater.md#reply-bubble)).
-- **Freestyle**: Earlier conversations, the soft sound when Starship hears its name, and whether the sound of new conversations is kept ([freestyle.md](freestyle.md#what-goes-where)).
+- **Freestyle**: Earlier conversations, and the soft sound when Starship hears its name ([freestyle.md](freestyle.md#what-goes-where)).
 - **First mate**: the [Fresh session](#fresh-session) button, which asks first; it sits here rather than on the chat because it is rarely needed, and closing Settings cancels its ask.
 
 Every other setting and the panel size are kept in the browser's own storage, so each browser has its own, and a browser that blocks storage gets the defaults.

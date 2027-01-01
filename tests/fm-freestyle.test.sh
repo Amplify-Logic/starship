@@ -11,8 +11,12 @@
 # environment; two voices told apart and named; the name heard mid-sentence;
 # an answer after a call, after an open question, and the quiet choice; people
 # talking on before and during an answer; work handed over and its outcome
-# shown; what is kept, deleted and refused; a dropped connection; a refused
-# key; Claude stopping; and a code update that waits for the conversation.
+# shown; a call heard just before the end still answered, with its work passed
+# on and its outcome in the summary; what Claude may read; what is kept,
+# deleted and refused; a dropped and a silent connection, and a quiet room; a
+# refused key; Claude failing and stopping; one conversation ending while the
+# next begins, also through the page's own script; and a code update that waits
+# for the conversation.
 # tests/fm-freestyle-live-e2e.test.sh proves the real services and a browser.
 set -u
 
@@ -28,11 +32,12 @@ cat > "$TMP_ROOT/claude" <<'PY'
 #!/usr/bin/env python3
 """A stand-in claude: records how it was started and every message, and answers by rule."""
 import json, os, queue, sys, threading, time
-home = os.path.dirname(os.getcwd())
+home = os.environ["HOME"]
 args = sys.argv[1:]
+files = sorted(os.path.relpath(os.path.join(at, name), ".") for at, _, names in os.walk(".") for name in names)
 prompt = open(args[args.index("--system-prompt-file") + 1]).read()
 with open(os.path.join(home, "claude.start"), "a") as out:
-    out.write(json.dumps({"args": args, "cwd": os.getcwd(), "env": dict(os.environ), "prompt": prompt}) + "\n")
+    out.write(json.dumps({"args": args, "cwd": os.getcwd(), "env": dict(os.environ), "prompt": prompt, "files": files}) + "\n")
 if "broken" in args:
     sys.exit("claude: the account is signed out")
 inbox, stopped = queue.Queue(), threading.Event()
@@ -60,12 +65,29 @@ while True:
     if "crash now" in asked:
         print("claude: the account is signed out")
         sys.exit(1)
+    if "crash once" in asked and not os.path.exists(os.path.join(home, "crashed")):
+        open(os.path.join(home, "crashed"), "w").close()
+        print("claude: out of memory")
+        sys.exit(1)
     slow = 0
     if "Write only: ready" in asked:
         say = "ready"
+        if "penniless" in args:
+            out({"type": "result", "subtype": "success", "is_error": True, "result": "Credit balance is too low"})
+            continue
     elif "Write its summary" in asked:
+        time.sleep(2 if "long goodbye" in asked else 0)
         say = "A lake trip\n\nTwo people planned a trip."
+    elif "overload" in asked:
+        out({"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["Overloaded"]})
+        continue
+    elif "never mind" in asked:
+        say = ""
+    elif "forever" in asked:
+        say = ""
+        stopped.wait()
     elif "build" in asked:
+        stopped.wait(1.5 if "ponder" in asked else 0)
         say = "I am passing that on.\n\n<handover>Build the packing page & list.</handover>"
     elif "arrange" in asked:
         say, slow = "On it.<handover>Arrange the chairs for all of the guests, near the window.</handover>", 0.05
@@ -88,6 +110,54 @@ while True:
 PY
 chmod +x "$TMP_ROOT/claude"
 
+# The page's own script on a small stand-in for the browser: takes the events
+# the server sent, and prints what the page then shows.
+cat > "$TMP_ROOT/page.js" <<'JS'
+const fs = require('fs');
+class El {
+  constructor(tag) { this.tag = tag; this.kids = []; this.dataset = {}; this.cls = new Set(); this.acts = {}; this.own = ''; this.parentNode = null;
+    this.classList = { add: c => this.cls.add(c), remove: c => this.cls.delete(c), contains: c => this.cls.has(c),
+      toggle: (c, on) => on ? this.cls.add(c) : this.cls.delete(c) }; }
+  set className(v) { this.cls.clear(); v.split(' ').filter(Boolean).forEach(c => this.cls.add(c)); }
+  set textContent(v) { this.kids = []; this.own = String(v); }
+  get textContent() { return this.own + this.kids.map(k => k.textContent).join(' '); }
+  take(k) { if (k.parentNode) k.remove(); k.parentNode = this; return k; }
+  appendChild(k) { this.kids.push(this.take(k)); return k; }
+  insertBefore(k, old) { this.take(k); this.kids.splice(this.kids.indexOf(old), 0, k); }
+  prepend(k) { this.kids.unshift(this.take(k)); }
+  remove() { const p = this.parentNode; if (p) p.kids.splice(p.kids.indexOf(this), 1); this.parentNode = null; }
+  replaceWith(k) { const p = this.parentNode; p.insertBefore(k, this); this.remove(); }
+  replaceChildren(...all) { this.kids = []; this.own = ''; all.forEach(k => this.appendChild(k)); }
+  setAttribute() {} focus() {}
+  addEventListener(kind, act) { this.acts[kind] = act; }
+  is(sel) { const [, tag, cls, attr] = sel.match(/^([a-z]*)(?:\.([\w-]+))?(?:\[([\w-]+)\])?$/);
+    return (!tag || tag === this.tag) && (!cls || this.cls.has(cls)) && (!attr || this.dataset[attr.replace('data-', '')] !== undefined || this[attr] === true); }
+  querySelectorAll(sel) { return this.kids.flatMap(k => (k.is(sel) ? [k] : []).concat(k.querySelectorAll(sel))); }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+}
+const byId = {}, get = id => byId[id] || (byId[id] = new El('div'));
+['w'].forEach(c => { const e = new El('span'); e.className = c; get('fsBtn').appendChild(e); });
+const body = new El('body'); body.dataset.csrf = 'x';
+global.document = { getElementById: id => id === 'fsTrouble' ? null : get(id), createElement: t => new El(t), body, title: 'Starship' };
+global.window = { addEventListener() {} };
+global.localStorage = { getItem: () => null, setItem() {} };
+global.setInterval = () => 0;
+global.fetch = async () => ({ ok: true, json: async () => ({ on: true, ready: true, sessions: [] }) });
+let stream;
+global.EventSource = class { constructor() { this.acts = {}; stream = this; } addEventListener(k, act) { this.acts[k] = act; } close() {} };
+(0, eval)(fs.readFileSync(process.argv[2], 'utf8'));
+setTimeout(() => {
+  let before = '';
+  JSON.parse(fs.readFileSync(0, 'utf8')).forEach(([kind, what], i) => {
+    if (kind === 'state') before = get('fsLog').textContent;
+    stream.acts[kind]({ data: JSON.stringify(what) });
+    if (i === 0) get('fsShow').acts.click();
+  });
+  console.log(JSON.stringify({ before, log: get('fsLog').textContent, voices: get('fsVoices').textContent, stage: get('fsStage').textContent }));
+  process.exit(0);
+}, 50);
+JS
+
 cat > "$TMP_ROOT/drive.py" <<'PY'
 import base64, concurrent.futures, glob, hashlib, http.client, json, os, re, shutil, socket, stat, struct, subprocess, sys, threading, time
 from urllib.parse import parse_qs, urlparse
@@ -100,7 +170,7 @@ class Ears:
     """Deepgram's live endpoint: accepts the sound and says what it is told to."""
 
     def __init__(self, refuse=0):
-        self.refuse, self.asks, self.sound, self.conn = refuse, [], 0, None
+        self.refuse, self.asks, self.sound, self.conn, self.dead = refuse, [], 0, None, False
         self.server = socket.create_server(("127.0.0.1", 0))
         self.url = "ws://127.0.0.1:%d/v1/listen" % self.server.getsockname()[1]
         threading.Thread(target=self.serve, daemon=True).start()
@@ -120,7 +190,7 @@ class Ears:
                 continue
             accept = base64.b64encode(hashlib.sha1((headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
             conn.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n\r\n")
-            self.sound, self.conn = 0, conn
+            self.sound, self.conn, self.dead = 0, conn, False
             self.hear(conn)
 
     def hear(self, conn):
@@ -135,6 +205,8 @@ class Ears:
             data = bytes(b ^ mask[i % 4] for i, b in enumerate(data)) if head[0] & 15 == 1 else data
             if head[0] & 15 == 2:
                 self.sound += size
+            elif head[0] & 15 == 9 and not self.dead:
+                conn.sendall(b"\x8a\x00")
             elif b"CloseStream" in data:
                 conn.sendall(b"\x88\x00")
                 conn.close()
@@ -150,14 +222,14 @@ class Ears:
         end = self.sound / 32000
         timed = [{"word": w.lower(), "punctuated_word": w, "speaker": who, "start": max(0, end - 0.1 * (len(words) - i)),
                   "end": max(0, end - 0.1 * (len(words) - i - 1))} for i, (who, w) in enumerate(words)]
-        self.send({"type": "Results", "is_final": final, "speech_final": final and done,
+        self.send({"type": "Results", "start": 0, "duration": end, "is_final": final, "speech_final": final and done,
                    "channel": {"alternatives": [{"transcript": " ".join(w for _, w in words), "words": timed}]}})
 
 
 class Page:
     """The page's part: signs in, follows the events and sends silence as sound."""
 
-    def __init__(self, name, ears=None, config="enabled = true\n", key=KEY, code=None):
+    def __init__(self, name, ears=None, config="enabled = true\n", key=KEY, code=None, root=ROOT):
         self.home = os.path.join(TMP, name)
         for part in ("state", "config", "data/accounts", "data/trips"):
             os.makedirs(os.path.join(self.home, part))
@@ -180,7 +252,7 @@ class Page:
         os.chmod(os.path.join(self.home, "bin/security"), 0o755)
         env["PATH"] = os.path.join(self.home, "bin") + ":" + env["PATH"]
         self.log = os.path.join(self.home, "serve.log")
-        self.server = subprocess.Popen([sys.executable, code or os.path.join(ROOT, "bin/fm-web.py"), "serve", "--home", self.home, "--root", ROOT,
+        self.server = subprocess.Popen([sys.executable, code or os.path.join(ROOT, "bin/fm-web.py"), "serve", "--home", self.home, "--root", root,
                                         "--port", "0"], env=env, stdout=open(self.log, "w"), stderr=subprocess.STDOUT)
         SERVERS.append(self.server)
         self.port = int(until(lambda: re.search(r"listening on 127\.0\.0\.1:(\d+)", open(self.log).read()), "the server starts").group(1))
@@ -243,7 +315,17 @@ class Page:
     def stop(self):
         self.talking = False
         assert self.act(do="stop")[0] == 200
-        return until(lambda: self.saw("ended"), "the conversation is saved")[0]
+        return until(lambda: self.saw("ended"), "the conversation is saved", 40)[0]
+
+    def kept(self):
+        return json.loads(self.read("data/freestyle/%s/session.json" % self.id))
+
+    def troubles(self):
+        return [e["trouble"] for e in self.saw("trouble") if e["trouble"]]
+
+    def stop_and_forget(self):
+        self.act(do="stop")
+        until(lambda: self.saw("ended", talk=self.id), "it ends")
 
     def items(self, kind=None):
         """The conversation as the page would show it, from the events alone."""
@@ -311,8 +393,6 @@ def a_conversation_from_the_first_word_to_the_delete():
     same(args[args.index("--setting-sources") + 1], "", "no hooks or settings are loaded, so no session start runs")
     same((args[args.index("--model") + 1], args[args.index("--effort") + 1]), ("claude-opus-5-6", "low"), "the default model")
     assert "--strict-mcp-config" in args and "--no-session-persistence" in args, args
-    assert "Read(./accounts/**)" in args[args.index("--disallowedTools") + 1], args
-    same(os.path.realpath(started["cwd"]), os.path.realpath(page.home + "/data"), "it sits in the notes")
     assert "Call me captain." in started["prompt"] and "Paint the shed" in started["prompt"] and "trips/plan.md" in started["prompt"]
     assert "An old job" not in started["prompt"] and "private.md" not in started["prompt"] and "ACCOUNT-SECRET" not in started["prompt"]
     assert KEY not in json.dumps(started) and KEY not in page.html, "the key stays with the server"
@@ -376,7 +456,7 @@ def a_conversation_from_the_first_word_to_the_delete():
 def people_talk_on_before_and_during_an_answer():
     ears = Ears()
     page = Page("over", ears)
-    page.start(sound=True)
+    page.start(sound=True)  # an option there is not
     until(lambda: page.saw("stage", stage="listening"), "it is ready")
     ears.say((0, "Starship, think hard"))
     until(lambda: page.saw("stage", stage="thinking"), "it starts on an answer")
@@ -400,10 +480,198 @@ def people_talk_on_before_and_during_an_answer():
     answers(page, 5)
     same([i["ask"] for i in page.items("handover")], ["Arrange the chairs for all of the guests, near the window."], "passing work on is never cut short")
     page.stop()
-    import wave
-    with wave.open(page.home + "/data/freestyle/%s/sound.wav" % page.id) as sound:
-        same((sound.getframerate(), sound.getnchannels()), (16000, 1), "the sound, asked for, is kept")
-        assert sound.getnframes() > 16000
+    same(sorted(os.listdir(page.home + "/data/freestyle/" + page.id)), ["conversation.md", "session.json"], "sound is never kept")
+
+
+def a_call_heard_before_the_end_is_answered_and_its_work_passed_on():
+    def asked_then_stopped(name, words, wait):
+        ears = Ears()
+        page = Page(name, ears)
+        page.start()
+        until(lambda: page.saw("stage", stage="listening"), "it is ready")
+        ears.say((0, words))
+        wait(page)
+        ended = page.stop()
+        same(page.call("POST", "/api/freestyle/audio?id=" + page.id, b"\0\0", raw=True)[0], 409, "the microphone is off")
+        return page, ended
+    for name, words, wait in (
+            ("stop-pause", "Starship, please build us a page.", lambda page: until(lambda: page.items("said"), "the words")),
+            ("stop-thinking", "Starship, ponder this and build it.", lambda page: until(lambda: page.saw("stage", stage="thinking"), "it thinks"))):
+        page, ended = asked_then_stopped(name, words, wait)
+        same([(i["state"], i["ask"]) for i in page.kept()["items"] if i["kind"] == "handover"],
+             [("sent", "Build the packing page & list.")], name + ": the work is passed on and kept so")
+        same(len(glob.glob(page.home + "/state/inbox/*.note")), 1, "once")
+        asked = page.lines("claude.asked")
+        assert words in asked[-2] and "Write its summary" in asked[-1], asked
+        same((ended["summary"][:11], page.troubles()), ("A lake trip", []), "and all is well")
+    page, _ = asked_then_stopped("stop-question", "How warm is the water?", lambda page: until(lambda: page.items("said"), "the words"))
+    same(page.items("answer"), [], "an open question may go unanswered")
+
+
+def a_last_call_that_takes_too_long_is_said_plainly():
+    ears = Ears()
+    page = Page("stop-limit", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.say((0, "Starship, think forever."))
+    until(lambda: page.items("said"), "the words")
+    began = time.time()
+    page.stop()
+    assert time.time() - began < 35, "the wait has a limit"
+    assert "nothing was passed on" in page.troubles()[-1], page.troubles()
+    assert "nothing was passed on" in page.lines("claude.asked")[-1], "the summary knows"
+
+
+def the_end_waits_for_what_became_of_the_work():
+    def with_inbox(name, script):
+        root = os.path.join(TMP, name + "-root")
+        os.makedirs(root + "/bin")
+        for part in os.listdir(ROOT):
+            if part not in ("bin", ".git"):
+                os.symlink(os.path.join(ROOT, part), os.path.join(root, part))
+        for part in os.listdir(ROOT + "/bin"):
+            if part not in ("fm-inbox.sh", "__pycache__"):
+                os.symlink(os.path.join(ROOT, "bin", part), os.path.join(root, "bin", part))
+        with open(root + "/bin/fm-inbox.sh", "w") as out:
+            out.write("#!/bin/sh\n" + script + '\nexec "%s/bin/fm-inbox.sh" "$@"\n' % ROOT)
+        os.chmod(root + "/bin/fm-inbox.sh", 0o755)
+        ears = Ears()
+        page = Page(name, ears, root=root)
+        page.start()
+        until(lambda: page.saw("stage", stage="listening"), "it is ready")
+        ears.say((0, "Starship, please build us a page."))
+        until(lambda: page.items("handover"), "the work is on its way")
+        page.stop()
+        return page
+    page = with_inbox("slow", '[ "$1" != note ] || sleep 2')
+    handed = [i for i in page.kept()["items"] if i["kind"] == "handover"][0]
+    assert handed["state"] == "sent" and handed["note"], handed
+    page = with_inbox("failing", '[ "$1" != note ] || { sleep 1; exit 1; }')
+    same([i["state"] for i in page.kept()["items"] if i["kind"] == "handover"], ["failed"], "it is kept as not passed on")
+    same(page.items("handover")[0]["state"], "failed", "and shown so")
+    assert "could not be passed to the main first mate" in page.lines("claude.asked")[-1], "the summary is told"
+
+
+def claude_is_given_only_what_it_may_read():
+    ears = Ears()
+    page = Page("shelf", ears)
+    readable = ["backlog.md", "captain.md", "fix-a1/page.html", "fix-a1/report.md", "notes/deep/idea.md", "trips/costs.csv", "trips/monkey.md", "trips/plan.md"]
+    private = ["accounts/claude/team/login.md", "backups/old.md", "freestyle/2026-01-01-000000-abcdef/conversation.md", "bridge-view-passcode.txt",
+               "deepgram_key.md", "notes/api-key.txt", "notes/API-KEY.md", "notes/Passwords.md", "notes/id_rsa.txt", "keys/deepgram.txt", "notes/door-token.md",
+               "notes/client-secret.html", "notes/auth.json", "notes/id_ed25519", "notes/.env", "notes/.hidden.md"]
+    for name in readable + private:
+        if not os.path.exists(page.home + "/data/" + name):
+            os.makedirs(os.path.dirname(page.home + "/data/" + name), exist_ok=True)
+            page.write("data/" + name, "x\n")
+    page.write("config/private.md", "x\n")
+    os.symlink(page.home + "/config/private.md", page.home + "/data/notes/linked.md")
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    started = page.lines("claude.start")[0]
+    same(started["files"], readable, "its folder holds the notes, plans, reports and backlog, and nothing else")
+    for name in private + ["notes/linked.md"]:
+        assert name not in started["prompt"], name + " is not even named"
+    for name in readable:
+        assert name in started["prompt"], name + " is named"
+    ears.say((0, "Hello there."))
+    until(lambda: page.items("said"), "the words")
+    page.stop()
+    assert not os.path.exists(started["cwd"]), "the folder goes with the conversation"
+    same(page.read("data/trips/plan.md"), "the plan\n", "and the notes stay")
+
+    sys.path.insert(0, ROOT + "/bin")
+    from pathlib import Path
+    import fm_freestyle
+    data, shelf = Path(page.home) / "data", Path(page.home) / "shelf"
+    there = lambda: sorted(str(p.relative_to(shelf)) for p in shelf.rglob("*") if p.is_file())
+    fm_freestyle.fill_shelf(data, shelf)
+    os.unlink(str(data / "trips/costs.csv"))
+    page.write("data/notes/new.md", "new\n")
+    page.write("data/plan.tmp", "a newer plan\n")
+    os.replace(str(data / "plan.tmp"), str(data / "trips/plan.md"))
+    fm_freestyle.fill_shelf(data, shelf)
+    same(there(), sorted(set(readable) - {"trips/costs.csv"} | {"notes/new.md"}), "a later look adds and removes")
+    same((shelf / "trips/plan.md").read_text(), "a newer plan\n", "and takes the newer words")
+
+
+def an_answer_that_fails_is_said_or_asked_again():
+    ears = Ears()
+    page = Page("fails", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.say((0, "Starship, overload."))
+    until(lambda: "Overloaded" in str(page.troubles()), "the reason shows")
+    ears.say((0, "Starship, never mind."))
+    until(lambda: "Say its name to ask again" in str(page.troubles()[1:]), "no words at all is said too")
+    ears.say((0, "Starship, crash once and tell me how warm June is."))
+    until(lambda: "out of memory" in str(page.troubles()), "why it stopped shows")
+    same(answers(page, 1)[0]["text"], "It is warm <b>in</b> June.", "the call is asked again by itself")
+    same(page.saw("trouble")[-1]["trouble"], "", "and the trouble is over")
+    page.stop()
+
+    page = Page("penniless", Ears(), config="enabled = true\nmodel = penniless\n")
+    page.start()
+    until(lambda: page.saw("ended"), "a Claude that cannot answer ends it")
+    page.talking = False
+    assert "Credit balance is too low" in str(page.troubles()), page.events
+    same(page.saw("stage", stage="listening"), [], "and it never counted as ready")
+
+
+def a_connection_that_goes_silent_is_opened_again_with_its_sound():
+    ears = Ears()
+    page = Page("stalled", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    time.sleep(1)
+    ears.say((0, "Hello there."))
+    until(lambda: page.items("said"), "the first line")
+    ears.dead = True
+    until(lambda: len(ears.asks) == 2, "it connects again", 20)
+    until(lambda: ears.sound > 32000 * 5, "the seconds nobody heard come again", 2)
+    page.stop()
+
+
+def a_quiet_room_keeps_its_connection():
+    ears = Ears()
+    page = Page("quiet", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    time.sleep(11)
+    same((len(ears.asks), page.troubles()), (1, []), "one connection, and no trouble")
+    page.stop()
+
+
+def one_conversation_ends_while_the_next_begins():
+    ears = Ears()
+    page = Page("two", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.say((0, "This is Sam. A long goodbye."))
+    until(lambda: page.items("said"), "the words")
+    first, page.talking = page.id, False
+    page.act(do="stop")
+    status, answer = page.act(do="start", rate=16000)
+    same(status, 200, "the next one starts at once")
+    page.id = answer["id"]
+    until(lambda: page.saw("ended"), "the first is saved")
+    until(lambda: page.saw("stage", stage="listening", talk=page.id), "the second is ready")
+    events = list(page.events)
+    started = [i for i, (k, e) in enumerate(events) if k == "state" and e["session"]["id"] == page.id][0]
+    assert [e for k, e in events[started:] if e.get("talk") == first], "the first was still going on"
+    same([k for k, e in events if k != "state" and e.get("talk") not in (first, page.id)], [], "every event names its conversation")
+    if shutil.which("node"):
+        script = os.path.join(page.home, "freestyle.js")
+        with open(script, "wb") as out:
+            out.write(page.call("GET", "/freestyle.js", raw=True)[2])
+        # The same events again, with the first conversation's own words and voices repeated late.
+        late = [(k, e) for k, e in events[:started] if k in ("item", "voices", "live")]
+        shown = json.loads(subprocess.run(["node", os.path.join(TMP, "page.js"), script], input=json.dumps(events + late), text=True, check=True,
+                                          capture_output=True).stdout)
+        assert "goodbye" in shown["before"], shown
+        assert "goodbye" not in shown["log"] and "Sam" not in shown["voices"], shown
+        same(shown["stage"], "Listening", "the page shows the second one")
+        assert "saved on this Mac and can be deleted" in shown["log"], shown
+    page.stop_and_forget()
 
 
 def a_dropped_connection_comes_back():
@@ -479,13 +747,17 @@ def a_code_update_waits_for_the_conversation():
 
 
 CASES = [off_until_turned_on_and_plain_about_what_is_missing, a_conversation_from_the_first_word_to_the_delete,
-         people_talk_on_before_and_during_an_answer, a_dropped_connection_comes_back, a_refused_key_ends_it_plainly,
+         people_talk_on_before_and_during_an_answer, a_call_heard_before_the_end_is_answered_and_its_work_passed_on,
+         a_last_call_that_takes_too_long_is_said_plainly, the_end_waits_for_what_became_of_the_work,
+         claude_is_given_only_what_it_may_read, an_answer_that_fails_is_said_or_asked_again,
+         a_connection_that_goes_silent_is_opened_again_with_its_sound, a_quiet_room_keeps_its_connection,
+         one_conversation_ends_while_the_next_begins, a_dropped_connection_comes_back, a_refused_key_ends_it_plainly,
          a_claude_that_cannot_start_ends_it_plainly,
          only_the_signed_in_page_can_listen_in, a_code_update_waits_for_the_conversation]
 failed = 0
 try:
     # The cases mostly wait, so a few run side by side, each on its own home and port.
-    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+    with concurrent.futures.ThreadPoolExecutor(5) as pool:
         for case, run in [(case, pool.submit(case)) for case in CASES]:
             words = case.__name__.replace("_", " ")
             try:

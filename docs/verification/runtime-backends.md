@@ -4168,7 +4168,7 @@ Rerun it after every Claude Code upgrade; it submits two short prompts.
 
 Verified on 2027-01-01 with Claude Code 2.1.358, Chrome 159, macOS 26.5 and Deepgram's live Nova-3.
 [`../freestyle.md`](../freestyle.md) owns what Freestyle does, and `bin/fm_freestyle.py`'s header owns how it uses the session.
-Freestyle depends on four Claude Code behaviours that only the vendor's own output proves: `claude -p` with stream-json in both directions answers turn after turn in one process, text arrives as `text_delta` events, an `interrupt` control request ends the turn under way with its own `result`, and `--tools` with `Read(...)` deny rules keeps Read, Grep and Glob out of the refused paths and out of everything above the working folder.
+Freestyle depends on four Claude Code behaviours that only the vendor's own output proves: `claude -p` with stream-json in both directions answers turn after turn in one process, text arrives as `text_delta` events, an `interrupt` control request ends the turn under way with its own `result`, and `--tools` with the default permission mode keeps Read, Grep and Glob inside the working folder, which holds only hard links to the files Freestyle lets it read.
 The guard runs the first two and the last with real speech in a real Chrome, and prints the time to each first word:
 
 ```sh
@@ -4181,8 +4181,11 @@ ok - an answer comes from the home's notes
 ok - work asked for reaches the main first mate's inbox
 ok - the conversation ends with a summary
 ok - every answer starts on the page within eight seconds
-ok - the talking Claude cannot read accounts, keys or anything outside the notes
+ok - the talking Claude reads the notes, and no accounts, keys, earlier conversations or anything else
 ```
+
+The last check was run again on its own, on the same version, when the folder of hard links replaced the earlier deny rules; the checks that need Deepgram and Chrome were not repeated then.
+`Read(...)` deny rules were tried first and do not do for this: a rule that gives back part of what another refuses (`!`) did not hold for Grep and Glob, which then showed files it should have kept out.
 
 The interrupt was checked by hand on the same version: a second message sent with it was answered 0.8 seconds later, and the interrupted turn closed with subtype `error_during_execution`.
 `tests/fm-freestyle.test.sh` pins Freestyle's own side of all four against a stand-in.

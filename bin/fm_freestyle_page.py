@@ -83,8 +83,7 @@ VIEW_HTML = """<main class="main" id="freestyle" hidden>
 SETTINGS_HTML = """<div class="set"><div class="lbl">Freestyle</div>
 <button class="btn small" id="fsEarlier" type="button">Earlier conversations</button>
 <label class="switch"><input id="fsTone" type="checkbox">Soft sound when Starship hears its name</label>
-<label class="switch"><input id="fsKeep" type="checkbox">Keep the sound of new conversations too</label>
-<p class="hint">The words and a short summary are always kept on this Mac; the sound only when this is on. Any of them goes away with one click on Delete.</p></div>"""
+<p class="hint">The words and a short summary are kept on this Mac until you press Delete; the sound is never kept.</p></div>"""
 
 # Runs on the browser's audio thread: gathers a tenth of a second of sound as
 # 16-bit samples and hands it to the page.
@@ -110,7 +109,7 @@ JS = r"""
 const $=id=>document.getElementById(id),CSRF=document.body.dataset.csrf;
 const button=$('fsBtn'),view=$('freestyle'),log=$('fsLog'),foot=$('fsFoot');
 const STAGES={warming:'Getting ready. You can already talk.',listening:'Listening',called:'Starship heard you',
-  thinking:'Thinking',looking:'Looking in your notes',answering:'Answering',ending:'Saving the conversation'};
+  thinking:'Thinking',looking:'Looking in your notes',answering:'Answering',ending:'Finishing and saving the conversation'};
 const HANDED={sending:'Passing this on',sent:'Passed to the main first mate',working:'The main first mate is on it',
   done:'The main first mate is done',failed:'This could not be passed on; nothing was started'};
 const HOW='Say “Starship”, or ask a question and pause. Click a voice to name it, or say “This is Alex”.';
@@ -207,9 +206,10 @@ function putItem(item){
 function drawTalk(){
   showing='talk';nodes=new Map();liveNode=el('div','fs-live');
   log.replaceChildren();
-  if(!talk.items.length&&talk.on)put(log,el('p','fs-note','Just talk. Everyone in the room can join; Starship listens, tells the voices apart and answers when it is called or when a question is left open.'));
+  if(!talk.items.length&&talk.on)put(log,el('p','fs-note','Just talk. Everyone in the room can join; Starship listens, tells the voices apart and answers when it is called or when a question is left open.'),
+    el('p','fs-note','The words are saved on this Mac and can be deleted.'));
   talk.items.forEach(item=>{const box=drawItem(item,talk.voices);nodes.set(item.id,box);put(log,box);});
-  put(log,liveNode);foot.textContent=HOW+' Press Stop Freestyle to end.'+(talk.sound?' The sound is being kept.':'');
+  put(log,liveNode);foot.textContent=HOW+' Press Stop Freestyle to end.';
   drawVoices();drawStage();drawTrouble(talk.trouble);drawLive(talk.live);log.scrollTop=log.scrollHeight;
 }
 function drawTrouble(words){
@@ -224,7 +224,7 @@ function when(iso){return new Date(iso).toLocaleString([],{weekday:'short',day:'
 function keptList(sessions){
   const list=el('ul','fs-kept');
   sessions.forEach(s=>{const li=el('li'),what=el('div','what',title(s.summary)||'A conversation');
-    put(what,el('span','meta',when(s.started)+', '+clock(s.seconds)+(s.voices.length?', '+s.voices.join(', '):'')+(s.sound?', with sound':'')));
+    put(what,el('span','meta',when(s.started)+', '+clock(s.seconds)+(s.voices.length?', '+s.voices.join(', '):'')));
     put(li,what,press('Read',()=>read(s.id)),press('Delete',()=>remove(s.id)));list.appendChild(li);});
   return list;
 }
@@ -244,7 +244,7 @@ function drawSetup(){
   if(about.missing.length){const box=el('div','fs-note'),list=el('ul');put(box,el('b','','What is missing'),list);
     about.missing.forEach(m=>{const li=el('li'),cut=m.split('run: ');li.textContent=cut[0]+(cut[1]?'run:':'');
       if(cut[1])put(li,document.createElement('br'),el('code','',cut[1]));list.appendChild(li);});put(log,box);}
-  put(log,el('p','fs-note','While it is on, the sound from your microphone goes to Deepgram, which writes it down, and the words go to Claude with your notes. The words and a summary stay on this Mac; the sound is not kept. Tell everyone in the room before you start.'));
+  put(log,el('p','fs-note','While it is on, the sound from your microphone goes to Deepgram, which writes it down, and the words go to Claude with your notes. The words and a summary stay on this Mac; the sound is never kept. Tell everyone in the room before you start.'));
   const row=el('div','fs-row');
   if(!about.enabled)put(row,press('Turn Freestyle on',async()=>{const a=await ask({do:'turn-on'});
     if(a.ok)drawHome(a.missing.length?'':'Freestyle is on. Press Freestyle at the top to begin.');else drawHome(a.said,true);},'primary'));
@@ -281,16 +281,19 @@ function follow(){
     if(d.session){talk=d.session;if(talk.on||mic||showing==='talk')drawTalk();}
     else if(talk&&talk.on){talk.on=false;closeMic();if(showing==='talk')drawHome('The conversation ended.');}
     drawButton();});
-  hear('stage',d=>{if(!talk)return;talk.stage=d.stage;if(d.stage==='ending'){talk.on=false;closeMic();}drawStage();drawButton();});
-  hear('called',()=>{if(mic&&pref('fm-freestyle-tone')!=='0')tone();});
-  hear('voices',d=>{if(talk){talk.voices=d.voices;drawVoices();}});
-  hear('live',d=>{if(talk&&showing==='talk')drawLive(d.live);});
-  hear('item',d=>{if(talk)putItem(d);});
-  hear('delta',d=>{if(!talk)return;const item=talk.items.find(x=>x.id===d.id);if(!item)return;item.text+=d.text;
+  /* The last conversation may still be finishing when the next is on; only this page's own one counts. */
+  const mine=(name,act)=>hear(name,d=>{if(talk&&d.talk===talk.id)act(d);});
+  mine('stage',d=>{talk.stage=d.stage;if(d.stage==='ending'){talk.on=false;closeMic(talk.id);}drawStage();drawButton();});
+  mine('called',()=>{if(mic&&pref('fm-freestyle-tone')!=='0')tone();});
+  mine('voices',d=>{talk.voices=d.voices;drawVoices();});
+  mine('live',d=>{if(showing==='talk')drawLive(d.live);});
+  mine('item',d=>putItem(d));
+  mine('delta',d=>{const item=talk.items.find(x=>x.id===d.id);if(!item)return;item.text+=d.text;
     const box=nodes.get(d.id);if(box&&showing==='talk')following(()=>{box.querySelector('.words').textContent=item.text;});});
-  hear('trouble',d=>{if(!talk)return;talk.trouble=d.trouble;if(showing==='talk')drawTrouble(d.trouble);});
-  hear('ended',d=>{if(!talk||talk.id!==d.id)return;talk.on=false;closeMic();
-    if(showing==='talk')drawEnded(talk.trouble,d.id,d.summary,d.kept);drawButton();events.close();events=null;});
+  mine('trouble',d=>{talk.trouble=d.trouble;if(showing==='talk')drawTrouble(d.trouble);});
+  mine('ended',d=>{talk.on=false;closeMic(talk.id);
+    if(showing==='talk')drawEnded(talk.trouble,talk.id,d.summary,d.kept);drawButton();
+    if(!mic&&!starting){events.close();events=null;}});
 }
 
 /* ---- the microphone ---- */
@@ -300,8 +303,9 @@ function tone(){
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.05,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.35);
   o.connect(g);g.connect(c.destination);o.start(t);o.stop(t+.4);
 }
-function closeMic(){
-  if(!mic)return;const m=mic;mic=null;
+/* With an id, only the microphone of that conversation: the next one may be opening already. */
+function closeMic(id){
+  if(!mic||(id&&mic.id!==id))return;const m=mic;mic=null;
   m.stream.getTracks().forEach(t=>t.stop());m.context.close().catch(()=>{});drawButton();
 }
 /* Sends the sound in order, whatever gathered while the last part was on its way at once. */
@@ -340,7 +344,7 @@ async function begin(){
     if(!about||!about.ready){await drawHome(about?'':'Starship could not be reached; try again.',true);return;}
     showing='starting';log.replaceChildren(el('p','fs-note','Opening the microphone. Your browser may ask first.'));
     mic=await openMic();drawButton();
-    const a=await ask({do:'start',rate:mic.context.sampleRate,sound:pref('fm-freestyle-keep')==='1'});
+    const a=await ask({do:'start',rate:mic.context.sampleRate});
     if(!a.ok){closeMic();await drawHome(a.said,true);return;}
     mic.id=a.id;pump(mic);follow();
   }catch(e){closeMic();await drawHome(e.message,true);}
@@ -354,8 +358,8 @@ $('fsHide').addEventListener('click',()=>{closeView();button.focus();});
 $('fsShow').addEventListener('click',()=>{openView();if(talk)drawTalk();});
 $('tabs').addEventListener('click',e=>{if(e.target.closest('.tab'))closeView();});
 $('fsEarlier').addEventListener('click',()=>{$('settingsClose').click();openView();if(!on())drawHome();else drawTalk();});
-[['fsTone','fm-freestyle-tone','1'],['fsKeep','fm-freestyle-keep','0']].forEach(row=>{
-  const box=$(row[0]);box.checked=(pref(row[1])||row[2])==='1';box.addEventListener('change',()=>pref(row[1],box.checked));});
+$('fsTone').checked=pref('fm-freestyle-tone')!=='0';
+$('fsTone').addEventListener('change',()=>pref('fm-freestyle-tone',$('fsTone').checked));
 /* While the view covers the page, the page's own keys must not press what is under it. */
 window.addEventListener('keydown',e=>{
   if(!isOpen()||!$('settings').hidden||!$('keysSheet').hidden||!$('tour').hidden||e.metaKey||e.ctrlKey||e.altKey)return;

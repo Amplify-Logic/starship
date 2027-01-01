@@ -72,7 +72,7 @@ In [operational home layout and state](configuration.md#operational-home-layout-
 This fork's `data/` also holds:
 
 - The captain ledger `data/captain-ledger.jsonl`, every captain prompt recorded before the primary answers in a home opted in through `config/captain-ledger` (`bin/fm-captain-ledger.sh`).
-- Kept Freestyle conversations under `data/freestyle/`: the words, the summary, and the sound only when asked for (`bin/fm_freestyle.py`; [freestyle.md](freestyle.md)).
+- Kept Freestyle conversations under `data/freestyle/`: the words and the summary, never the sound (`bin/fm_freestyle.py`; [freestyle.md](freestyle.md)).
 - Call recordings under `data/calls/`: the transcript, live desk, end-of-call notes and archive (`bin/fm-call-lib.sh`; [call-companion.md](call-companion.md)).
 - The meeting intake's record of each meeting taken in under `data/meetings/` (`bin/fm-meetings.sh`; [meetings.md](meetings.md)).
 
