@@ -781,6 +781,7 @@ def an_answer_that_fails_is_said_or_asked_again():
     ears.say((0, "Starship, crash once and tell me how warm June is."))
     until(lambda: "out of memory" in str(page.troubles()), "why it stopped shows")
     same(answers(page, 1)[0]["text"], "It is warm <b>in</b> June.", "the call is asked again by itself")
+    assert 0.8 < page.items("answer")[0]["seconds"] < 30, page.items("answer")
     same(page.saw("trouble")[-1]["trouble"], "", "and the trouble is over")
     page.stop()
 

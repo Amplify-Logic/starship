@@ -1408,6 +1408,7 @@ class Session:
                 if answer["why"] == "name" or answer["spoken"].passing():
                     self.moments.called = True
                     self.moments.paused = self.moments.paused or self.live is None
+                    self.moments.ended = max(self.moments.ended, answer["ended"])
             self._say_trouble(f"Starship stopped: {words}")
             self._stage("warming")
             names = {voice["n"]: voice["name"] for voice in self.voices}
