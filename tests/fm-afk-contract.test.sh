@@ -152,6 +152,35 @@ test_enter_writes_a_v2_record_in_one_step_and_announces_hold_for_return() {
   pass "one enter call writes a version 2 record, announces hold-for-return only, reads it back without asking for a go, and every read subcommand reflects it"
 }
 
+# Each recorded ISO time and its epoch name the same instant, even when the
+# clock ticks between two reads during entry. The stand-in clock advances one
+# second per read, and the system date converts the epoch independently.
+test_recorded_times_and_epochs_name_the_same_instant() {
+  local home fakebin real_date field epoch expected
+  home=$(make_home one-instant)
+  fakebin="$home/fakebin"
+  real_date=$(command -v date)
+  mkdir -p "$fakebin"
+  printf '1789600000\n' > "$home/clock"
+  cat > "$fakebin/date" <<EOF
+#!/usr/bin/env bash
+now=\$(cat "$home/clock")
+printf '%s\n' "\$((now + 1))" > "$home/clock"
+"$real_date" -r "\$now" "\$@" 2>/dev/null || "$real_date" -d "@\$now" "\$@"
+EOF
+  chmod +x "$fakebin/date"
+  PATH="$fakebin:$PATH" contract "$home" enter --words 'hold everything' >/dev/null 2>&1 \
+    || fail "entry failed under the ticking clock"
+  [ "$(cat "$home/clock")" -gt 1789600000 ] || fail "entry never read the stand-in clock"
+  for field in entered confirmed; do
+    epoch=$(contract "$home" field "${field}_epoch")
+    expected=$(date -u -r "$epoch" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)
+    [ "$(contract "$home" field "$field")" = "$expected" ] \
+      || fail "$field and ${field}_epoch name different instants: $(contract "$home" field "$field") and $expected"
+  done
+  pass "each recorded time and its epoch name the same instant when the clock ticks during entry"
+}
+
 # The wait-for-go gate is gone: the retired two-step subcommands and the
 # proposal read flag are refused by name and write nothing, so no caller can
 # stage a mandate that waits on a further human response before it binds.
@@ -667,6 +696,7 @@ test_entry_without_spend_records_the_live_worker_count_never_below_the_floor() {
 test_readback_renders_words_verbatim_with_the_record_scalars
 test_words_preserve_final_newline_shape
 test_enter_writes_a_v2_record_in_one_step_and_announces_hold_for_return
+test_recorded_times_and_epochs_name_the_same_instant
 test_entry_without_spend_records_the_live_worker_count_never_below_the_floor
 test_retired_two_step_entry_is_refused_by_name
 test_enter_removes_a_legacy_proposal_without_promoting_it
