@@ -14,7 +14,8 @@
 #                    Rex pane, removed after the next delivered digest; needs a
 #                    Rex supervisor pane and is never part of auto
 #   command:<cmd>    run <cmd> via `sh -c`; the alarm summary is passed as $1 and
-#                    on stdin, so it can reach a phone/pager while you are away
+#                    on stdin, and the alert title in $FM_WEDGE_ALARM_TITLE,
+#                    so it can reach a phone/pager while you are away
 #
 # Optional: sound:off keeps macOS banners silent; delete it to restore sound.
 #

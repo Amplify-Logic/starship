@@ -36,10 +36,6 @@ PI_PACKAGE_DIR=${FM_PI_PACKAGE_DIR:-"$(npm root -g 2>/dev/null)/@earendil-works/
   echo "skip: installed @earendil-works/pi-coding-agent package not found"
   exit 0
 }
-[ -d "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" ] || {
-  echo "not ok - installed Pi package is missing its TUI declarations" >&2
-  exit 1
-}
 
 TMP_ROOT=$(fm_test_tmproot fm-calm-extension)
 FIXTURE="$TMP_ROOT/home"
@@ -48,7 +44,8 @@ cp "$ROOT/.pi/extensions/fm-calm.ts" "$FIXTURE/.pi/extensions/"
 cp "$ROOT"/.pi/extensions/lib/*.ts "$FIXTURE/.pi/extensions/lib/"
 cp "$ROOT/bin/fm-operational-input.sh" "$FIXTURE/bin/"
 ln -s "$PI_PACKAGE_DIR" "$FIXTURE/node_modules/@earendil-works/pi-coding-agent"
-ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$FIXTURE/node_modules/@earendil-works/pi-tui"
+link_real_pi_dependency "$PI_PACKAGE_DIR" "$FIXTURE" @earendil-works/pi-tui \
+  || fail "installed Pi package is missing its TUI declarations"
 printf '{"type":"module"}\n' >"$FIXTURE/package.json"
 
 run_node() {  # <script> [env assignments...]

@@ -1928,7 +1928,8 @@ test_pi_footer_refresh_lifecycle() {
   fi
   mkdir -p "$fixture/.pi/extensions" "$fixture/bin" "$fixture/node_modules/@earendil-works" "$fixture/state"
   cp "$ROOT/.pi/extensions/fm-primary-status-bar.ts" "$fixture/.pi/extensions/"
-  ln -s "$package_dir/node_modules/@earendil-works/pi-tui" "$fixture/node_modules/@earendil-works/pi-tui"
+  link_real_pi_dependency "$package_dir" "$fixture" @earendil-works/pi-tui \
+    || fail "installed Pi package is missing its TUI dependency"
   printf '{"type":"module"}\n' > "$fixture/package.json"
   cat > "$fixture/bin/fm-status-bar.sh" <<'SH'
 #!/usr/bin/env bash
