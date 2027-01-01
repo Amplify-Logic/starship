@@ -46,12 +46,13 @@ EDGE_SECONDS = 0.2
 CLIP_GAP_SECONDS = 1.0  # a longer quiet is left out of a recording
 
 NAME = r"(?P<name>[A-Z][\w'’-]{1,30})"
-ENDS = r"(?=\s*(?:[.,!?]|$|speaking\b|here\b|and this is\b))"
-HELLO = r"(?:[Hh](?:i|ello|ey)[.,!]?\s+)"  # said by whoever gives the name after it
-INTRODUCED_RE = re.compile(r"(?:^|[.!?]\s+|\b(?=" + HELLO + r"))(?P<me>" + HELLO + r"*[Tt]his is )" + NAME + ENDS
-                           + r"|\b(?P<my>" + HELLO + r"*[Mm]y name(?: is|['’]s) )" + NAME.replace("name", "own"))
+ENDS = r"(?=\s*(?:[.,!?]|$|speaking\b|here\b|[Aa]nd this is\b))"
+HELLO = r"(?:[Hh](?:i|ello|ey)[.,!]?\s+)"
+OPENS = HELLO + r"*(?:[Aa]nd,?\s+)?" + HELLO + "*"  # said by whoever gives the name after it
+INTRODUCED_RE = re.compile(r"(?:^|[.!?]\s+|\b(?=" + HELLO + r"))(?P<me>" + OPENS + r"[Tt]his is )" + NAME + ENDS
+                           + r"|\b(?P<my>" + OPENS + r"[Mm]y name(?: is|['’]s) )" + NAME.replace("name", "own"))
 # Straight after one introduction the next needs no new sentence: "This is Alex, this is Sam."
-AND_RE = re.compile(r"[\s.,!?]*(?:and )?(?P<me>" + HELLO + r"*[Tt]his is )" + NAME + ENDS)
+AND_RE = re.compile(r"[\s.,!?]*(?P<me>" + OPENS + r"[Tt]his is )" + NAME + ENDS)
 
 
 def introductions(words: List[Word]) -> List[Tuple[int, int, str, int]]:
@@ -196,13 +197,13 @@ class Recording:
 
 
 def who_is_who(known: Dict[int, Dict[int, float]], guessed: Dict[int, Dict[int, float]],
-               spoken: Dict[int, float], began: Dict[int, float]) -> Tuple[Dict[int, Optional[int]], Dict[int, List[int]]]:
+               spoken: Dict[int, float], before: Dict[int, Dict[int, float]]) -> Tuple[Dict[int, Optional[int]], Dict[int, List[int]]]:
     """Matches a recording's speakers to voices.
 
     <known> and <guessed> hold, for each voice, its seconds under each speaker:
     in sound known to be that voice's, and in words that only carry its live
-    label. <spoken> is each speaker's seconds among the words, and <began> where
-    each voice was named, or else first heard, in them. Returns the voice
+    label. <spoken> is each speaker's seconds among the words, and <before>
+    holds, for each voice named in them, each speaker's seconds before that. Returns the voice
     of each speaker (None: somebody new), and for a speaker under whom several
     known voices lie, all of those, since this recording does not tell them apart."""
     claims: Dict[int, List[int]] = {}
@@ -228,8 +229,7 @@ def who_is_who(known: Dict[int, Dict[int, float]], guessed: Dict[int, Dict[int, 
     # Somebody just introduced is still without a voice of their own, and here is one that nobody had before.
     if len(free) == 1 and sum(known[free[0]].values()) < KNOWN_SECONDS:
         for speaker in loose:
-            voice = max(guessed, key=lambda voice: guessed[voice].get(speaker, 0.0), default=None)
-            if voice is None or known.get(voice) or began.get(voice, 0.0) >= began.get(free[0], 0.0):
+            if before.get(free[0], {}).get(speaker, 0.0) < NEW_VOICE_SECONDS:
                 owner[speaker] = free[0]
                 loose.remove(speaker)
                 free = []
@@ -268,8 +268,12 @@ def judge(recording: Recording, answer: List[Heard], voices: Iterable[int]) -> T
             speaker = max(under, key=lambda speaker: under[speaker])
             spoken[speaker] = spoken.get(speaker, 0.0) + spoken_seconds(said)
             found.append((said, speaker))
-    began: Dict[int, float] = {}
-    for word in sorted(recording.words, key=lambda word: not word["sure"]):
-        began.setdefault(word["voice"], word["start"])
-    owner, alike = who_is_who(known, guessed, spoken, began)
+    before: Dict[int, Dict[int, float]] = {}
+    for word in recording.words:
+        if word["sure"] and word["voice"] not in before:
+            by = before[word["voice"]] = {}
+            for start, end, speaker in places:
+                if end <= word["start"]:
+                    by[speaker] = by.get(speaker, 0.0) + end - start
+    owner, alike = who_is_who(known, guessed, spoken, before)
     return found, owner, alike

@@ -1034,6 +1034,23 @@ def what_it_needs_is_said_when_two_voices_sound_the_same():
     page.stop()
 
 
+def an_introduction_may_begin_with_and():
+    ears = Ears()
+    page = Page("and", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.say((0, "This is Alex. And this is Sam, hello."))
+    until(lambda: page.items("said"), "the words")
+    same(page.turns(), [("Alex", "This is Alex."), ("Sam", "And this is Sam, hello.")], "in one message")
+    ears.say((0, "And this is Kim."))
+    until(lambda: "Kim" in str(page.turns()), "more words")
+    same(page.turns()[-1], ("Kim", "And this is Kim."), "and in a message of its own")
+    ears.say((0, "And my name is Lee."))
+    until(lambda: "Lee" in str(page.turns()), "more words")
+    same(page.turns()[-1], ("Lee", "And my name is Lee."), "also the other way to say it")
+    page.stop_and_forget()
+
+
 def one_press_puts_a_line_right():
     ears = Ears()
     page = Page("press", ears)
@@ -1227,6 +1244,9 @@ def a_new_voice_gets_the_name_just_given_and_no_other():
     same(heard_as([(1, 6, 1, 0)], [(2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "Sam was just introduced, and then a new voice speaks")
     same(heard_as([(1, 6, 1, 0)], [(2, 1.2, 2, v.LIKELY), (3, 3, 3, 0)], merged), ({0: 1, 1: 2}, {}), "also under a live label of its own")
     same(heard_as([(1, 6, 1, 0)], [(3, 3, 3, 0), (2, 1.2, 2, v.LIKELY)], merged), ({0: 1, 1: 3}, {0: [1, 2]}), "but not somebody who was there before Sam")
+    same(heard_as([(1, 6, 1, 0)], [(3, 3, 1, 0), (2, 1.2, 2, v.LIKELY)], merged), ({0: 1, 1: None}, {0: [1, 2]}), "also when the live label was Alex's")
+    same(heard_as([(1, 6, 1, 0)], [(3, 0.3, 1, 0), (2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "one short word before it does not count")
+    same(heard_as([], [(1, 1.5, 1, v.LIKELY), (2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "two introductions in a row, and then one talks on")
     same(heard_as([(1, 6, 1, 0)], [(2, 5, 2, v.LIKELY), (3, 3, 3, 0)], merged), ({0: 1, 1: 3}, {0: [1, 2]}), "nor once Sam is known well")
 
 
@@ -1259,6 +1279,8 @@ def a_voice_is_known_by_its_sample_later_on():
     same((samples.seconds(1), samples.seconds(2)), (0, 5), "until its words turn out to be somebody else's")
     for said, want in (("This is Alex. This is Sam.", ["Alex", "Sam"]), ("This is Alex, this is Sam.", ["Alex", "Sam"]),
                        ("This is Alex and this is Sam.", ["Alex", "Sam"]), ("Hi, this is Sam speaking.", ["Sam"]),
+                       ("This is Alex. And this is Sam, hello.", ["Alex", "Sam"]), ("And this is Sam.", ["Sam"]), ("And hi, this is Sam.", ["Sam"]),
+                       ("It rains. And this is Sam.", ["Sam"]), ("And this is great.", []), ("We went and this is June.", []),
                        ("My name's Alex.", ["Alex"]), ("I think this is June. This is great.", [])):
         same([name for _, _, name, _ in v.introductions([{"text": one} for one in said.split()])], want, said)
 
@@ -1365,7 +1387,7 @@ CASES = [off_until_turned_on_and_plain_about_what_is_missing, a_conversation_fro
          claude_is_given_only_what_it_may_read, shared_preferences_still_reach_second_mates_meanwhile, an_answer_that_fails_is_said_or_asked_again,
          a_connection_that_goes_silent_is_opened_again_with_its_sound, a_quiet_room_keeps_its_connection,
          one_conversation_ends_while_the_next_begins, two_people_the_live_labels_take_for_one_are_told_apart,
-         what_it_needs_is_said_when_two_voices_sound_the_same, one_press_puts_a_line_right,
+         what_it_needs_is_said_when_two_voices_sound_the_same, an_introduction_may_begin_with_and, one_press_puts_a_line_right,
          an_old_line_put_right_leaves_who_is_talking_now, a_press_that_fails_says_so_for_a_moment, a_second_person_heard_late_is_one_new_voice,
          the_last_words_are_heard_again_after_a_listen_under_way, no_sound_is_held_after_the_end,
          a_new_voice_gets_the_name_just_given_and_no_other, a_voice_is_known_by_its_sample_later_on,
