@@ -1345,7 +1345,7 @@ def a_voice_is_known_by_its_sample_later_on():
                        ("Hi all, this is Sam.", [(0, "Sam")]), ("Hey guys, this is Sam.", [(0, "Sam")]),
                        ("Hi both, this is Sam.", [(0, "Sam")]), ("Hi again, this is Sam.", [(0, "Sam")]),
                        ("Hello everybody, my name is Sam.", [(0, "Sam")]),
-                       ("Hi Alex and Jo, this is Sam.", [(0, "Sam")]), ("Hi Alex Smith, this is Sam.", [(0, "Sam")]),
+                       ("Hi Alex and Jo, this is Sam.", [(0, "Sam")]), ("Hi Alex Jo, this is Sam.", [(0, "Sam")]),
                        ("Good morning, this is Sam.", [(0, "Sam")]), ("Good afternoon Alex, this is Sam.", [(0, "Sam")]),
                        ("This is Alex. Good evening everyone, my name is Sam.", [(0, "Alex"), (3, "Sam")]),
                        ("This is Alex good morning this is Sam.", [(0, "Alex"), (3, "Sam")]),
