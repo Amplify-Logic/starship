@@ -228,20 +228,21 @@ def who_is_who(known: Dict[int, Dict[int, float]], guessed: Dict[int, Dict[int, 
         elif spoken[speaker] >= NEW_VOICE_SECONDS:
             loose.append(speaker)
     unsure: List[int] = []
-    if len(free) == 1:
-        # Two voices lie under one speaker, and one of them may be who talks under a loose one: the one of whom far
-        # less is known. With no such difference nobody can tell.
-        shared, (more, less) = next((speaker, voices) for speaker, voices in claims.items() if len(voices) > 1)
+    merged = [voice for voices in claims.values() if len(voices) > 1 for voice in voices]
+    if merged:
+        # Several voices lie under one speaker, and one of them may be who talks under a loose one: of two, the one of
+        # whom far less is known. With no such difference, or with more than two, nobody can tell.
+        more, less = merged[:2]
 
         def fits(voice: int, speaker: int) -> bool:
             return sum(known[voice].values()) < KNOWN_SECONDS and before.get(voice, {}).get(speaker, 0.0) < NEW_VOICE_SECONDS
 
-        if known[more][shared] < 2 * known[less][shared]:
-            unsure = [speaker for speaker in loose if fits(more, speaker) or fits(less, speaker)]
-        else:
+        if len(merged) == 2 and max(known[more].values()) >= 2 * max(known[less].values()):
             speaker = next((speaker for speaker in loose if fits(less, speaker)), None)
             if speaker is not None:
                 owner[speaker], free = less, []
+        else:
+            unsure = [speaker for speaker in loose if any(fits(voice, speaker) for voice in merged)]
         loose = [speaker for speaker in loose if speaker not in owner and speaker not in unsure]
     pairs = sorted(((seconds, voice, speaker) for voice, by in guessed.items() if not known.get(voice)
                     for speaker, seconds in by.items() if speaker in loose), reverse=True)
@@ -253,7 +254,7 @@ def who_is_who(known: Dict[int, Dict[int, float]], guessed: Dict[int, Dict[int, 
     alike = {speaker: voices for speaker, voices in
              ((speaker, [voice for voice in voices if voice == owner[speaker] or voice in free]) for speaker, voices in claims.items())
              if len(voices) > 1}
-    alike.update((speaker, [more, less]) for speaker in unsure)
+    alike.update((speaker, merged) for speaker in unsure)
     return owner, alike
 
 

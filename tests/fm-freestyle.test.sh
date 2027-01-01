@@ -1253,7 +1253,7 @@ def a_new_voice_gets_the_name_just_given_and_no_other():
             value = struct.unpack_from("<h", recording.pcm, place)[0]
             if value:
                 answer.append((place / 32000, place / 32000 + 0.05, speaker_of[value]))
-        _, owner, alike = v.judge(recording, answer, [1, 2, 3])
+        _, owner, alike = v.judge(recording, answer, [1, 2, 3, 4])
         return owner, {speaker: sorted(voices) for speaker, voices in alike.items()}
 
     # Persons 1 and 2 are Alex and Sam, whose sound so far is under one speaker; whoever 3 is has another.
@@ -1277,6 +1277,14 @@ def a_new_voice_gets_the_name_just_given_and_no_other():
             same((1 in owner, alike), (False, {0: [1, 2], 1: [1, 2]}), "no line moves: somebody talks " + when)
         owner, alike = heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY), (3, 3, 2, 0)], merged)
         same((1 in owner, alike), (False, {0: [1, 2], 1: [1, 2]}), "nor when one label had them all")
+    # Nor with three people or more, also when the first is known well: no line moves and nobody is made up.
+    for samples_of, first in (([], [(1, 1.2, 1, v.LIKELY)]), ([(1, 6, 1, 0)], [])):
+        names = first + [(2, 1.2, 2, v.LIKELY), (2, 1.2, 3, v.LIKELY)]
+        for talk in ([(3, 3, 3, 0)], [(3, 3, 2, 0)]):
+            owner, alike = heard_as(samples_of, names + talk, merged)
+            same((1 in owner, alike), (False, {0: [1, 2, 3], 1: [1, 2, 3]}), "one of three talks on")
+    owner, alike = heard_as([], [(1, 1.2, 1, v.LIKELY), (1, 1.2, 2, v.LIKELY), (2, 1.2, 3, v.LIKELY), (2, 1.2, 4, v.LIKELY), (3, 3, 4, 0)], {1: 0, 2: 1, 3: 2})
+    same((2 in owner, alike), (False, {0: [1, 2], 1: [3, 4], 2: [1, 2, 3, 4]}), "one of two pairs talks on")
     same(heard_as([], [(1, 3, 1, v.LIKELY), (2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "far more is known of Alex")
     same(heard_as([(1, 6, 1, 0)], [(2, 5, 2, v.LIKELY), (3, 3, 3, 0, 1)], merged), ({0: 1, 1: 3}, {0: [1, 2]}), "nor once Sam is known well")
 
