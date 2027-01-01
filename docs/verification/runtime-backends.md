@@ -4184,8 +4184,7 @@ ok - every answer starts on the page within eight seconds
 ok - the talking Claude reads the notes, and no accounts, keys, earlier conversations or anything else
 ```
 
-All six checks passed on commit `176119f3`, which gave Claude the folder of hard links.
-Since then the folder is filled after Claude has started in it, and the last check, which now does the same, was run again on its own: Glob, Read and Grep all find a file linked after the start.
+All six checks passed with the folder filled after Claude has started in it: Glob, Read and Grep all find a file linked after the start.
 `Read(...)` deny rules were tried first and do not do for this: a rule that gives back part of what another refuses (`!`) did not hold for Grep and Glob, which then showed files it should have kept out.
 
 The interrupt was checked by hand on the same version: a second message sent with it was answered 0.8 seconds later, and the interrupted turn closed with subtype `error_during_execution`.

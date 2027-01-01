@@ -81,13 +81,13 @@ The clock runs from the end of speech to the first word of the answer, over 24 q
 
 | | Tries | Median | Slowest |
 | --- | --- | --- | --- |
-| All | 24 | 2.3 s | 4.1 s |
-| Called by name | 18 | 2.3 s | 4.1 s |
-| Called by name, answer looked up in a file | 3 | 2.8 s | 3.2 s |
-| Open question, name not said | 3 | 3.7 s | 4.1 s |
+| All | 24 | 2.3 s | 4.4 s |
+| Called by name | 18 | 2.2 s | 4.0 s |
+| Called by name, answer looked up in a file | 3 | 2.5 s | 3.0 s |
+| Open question, name not said | 3 | 3.8 s | 4.4 s |
 
 - All of them were under the five second target.
-  Three more runs of the whole flow in Chrome, 12 answers, took 1.7 to 3.7 seconds, and the page drew each first word within a few milliseconds of the server having it.
+  In a run of the whole flow in Chrome, four answers took 1.7 to 3.2 seconds, and the page drew each first word within a few milliseconds of the server having it.
 - Of that time, 0.9 seconds is a wait to be sure you have stopped, or 2.5 seconds after an open question.
 - When it looks something up, the first words are often "Let me look", and the answer itself follows a second or two later.
 - It can take longer than five seconds when people keep talking after calling it, when Claude or the connection is slow, or for the first question right after the press.
