@@ -4176,7 +4176,7 @@ FM_FREESTYLE_LIVE=1 tests/fm-freestyle-live-e2e.test.sh
 ```
 
 ```text
-ok - two voices are told apart and name themselves
+ok - two voices that introduce themselves in one breath are told apart, each with its own lines
 ok - an answer comes from the home's notes
 ok - work asked for reaches the main first mate's inbox
 ok - the conversation ends with a summary
@@ -4184,7 +4184,6 @@ ok - every answer starts on the page within eight seconds
 ok - the talking Claude reads the notes, and no accounts, keys, earlier conversations or anything else
 ```
 
-The first check has been stricter since this run: both voices now introduce themselves in one breath, and each line must stand under the right name.
 All six checks passed with the folder filled after Claude has started in it: Glob, Read and Grep all find a file linked after the start.
 `Read(...)` deny rules were tried first and do not do for this: a rule that gives back part of what another refuses (`!`) did not hold for Grep and Glob, which then showed files it should have kept out.
 
