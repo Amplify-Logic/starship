@@ -1277,6 +1277,10 @@ def a_new_voice_gets_the_name_just_given_and_no_other():
             same((1 in owner, alike), (False, {0: [1, 2], 1: [1, 2]}), "no line moves: somebody talks " + when)
         owner, alike = heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY), (3, 3, 2, 0)], merged)
         same((1 in owner, alike), (False, {0: [1, 2], 1: [1, 2]}), "nor when one label had them all")
+    # Nor when Sam, of whom far less is known, came too late to be who talked before.
+    for alex in (1.2, 1.5, 1.8):
+        owner, alike = heard_as([], [(1, alex, 1, v.LIKELY), (3, 3, 1, 0), (2, 0.8, 2, v.LIKELY)], merged)
+        same((1 in owner, alike), (False, {0: [1, 2], 1: [1, 2]}), "somebody talks between the two names")
     # Nor with three people or more, also when the first is known well: no line moves and nobody is made up.
     for samples_of, first in (([], [(1, 1.2, 1, v.LIKELY)]), ([(1, 6, 1, 0)], [])):
         names = first + [(2, 1.2, 2, v.LIKELY), (2, 1.2, 3, v.LIKELY)]

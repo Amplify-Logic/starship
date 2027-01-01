@@ -231,16 +231,17 @@ def who_is_who(known: Dict[int, Dict[int, float]], guessed: Dict[int, Dict[int, 
     merged = [voice for voices in claims.values() if len(voices) > 1 for voice in voices]
     if merged:
         # Several voices lie under one speaker, and one of them may be who talks under a loose one: of two, the one of
-        # whom far less is known. With no such difference, or with more than two, nobody can tell.
+        # whom far less is known. When that picks nobody, it cannot be told.
         more, less = merged[:2]
 
         def fits(voice: int, speaker: int) -> bool:
             return sum(known[voice].values()) < KNOWN_SECONDS and before.get(voice, {}).get(speaker, 0.0) < NEW_VOICE_SECONDS
 
+        picked = None
         if len(merged) == 2 and max(known[more].values()) >= 2 * max(known[less].values()):
-            speaker = next((speaker for speaker in loose if fits(less, speaker)), None)
-            if speaker is not None:
-                owner[speaker], free = less, []
+            picked = next((speaker for speaker in loose if fits(less, speaker)), None)
+        if picked is not None:
+            owner[picked], free = less, []
         else:
             unsure = [speaker for speaker in loose if any(fits(voice, speaker) for voice in merged)]
         loose = [speaker for speaker in loose if speaker not in owner and speaker not in unsure]
