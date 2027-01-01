@@ -7,8 +7,8 @@
 # stream-json output, its interrupt or its permission rules, in Deepgram's live
 # messages or speaker labels, or in Chrome's audio worklets. This guard runs the
 # whole way with speech it makes itself: two macOS voices played into Chrome's
-# fake microphone, never a real one. It checks that the two voices are told
-# apart and name themselves, that an answer comes from the home's notes, that
+# fake microphone, never a real one. It checks that two voices which introduce
+# themselves in one breath each keep their own name and lines, that an answer comes from the home's notes, that
 # work asked for reaches the inbox, and that the talking Claude cannot read
 # what it is refused, and it prints how long each first word took on the page.
 #
@@ -89,7 +89,8 @@ REFUSED=$!
 # Two voices, with quiet after each part, and where each part ends.
 python3 - "$LAB/talk.wav" > "$LAB/ends.json" <<'PY' || fail "the test speech could not be made"
 import array, json, subprocess, sys, wave
-parts = [("daniel", "This is Sam. We are thinking about a short trip to the lake.", 1.2), ("samantha", "My name is Alex. I would love to go in June.", 1.5),
+parts = [("daniel", "This is Sam.", 0.5), ("samantha", "This is Alex.", 1.5),
+         ("daniel", "We are thinking about a short trip to the lake.", 1.2), ("samantha", "I would love to go in June.", 1.5),
          ("daniel", "Starship, what should we pack for three days?", 7), ("samantha", "Starship, where does our boat trip leave from?", 8),
          ("samantha", "Starship, please have someone build us a web page with the packing list.", 8), ("daniel", "How cold is the water in a lake in June?", 7)]
 sound, ends = b"\0\0" * 16000 * 7, []
@@ -156,7 +157,12 @@ done
 KEPT=$(ls "$LIVE_HOME"/data/freestyle/*/session.json) || fail "nothing was kept: $(cat "$LAB/shown.txt")"
 
 assert_equals "Sam,Alex" "$(jq -r '[.voices[].name] | join(",")' "$KEPT")" "two voices are told apart and named"
-pass "two voices are told apart and name themselves"
+jq -r '(.voices | map({(.n | tostring): .name}) | add) as $names | .items[] | select(.kind == "said") | $names[.voice | tostring] + ": " + .text' \
+  "$KEPT" > "$LAB/lines.txt"
+for line in "Sam: .*This is Sam" "Alex: .*This is Alex" "Sam: .*trip to the lake" "Alex: .*go in June" "Sam: .*three days" "Alex: .*leave from" "Sam: .*How cold"; do
+  grep -Eq "^$line" "$LAB/lines.txt" || fail "a line is under the wrong name, wanted '$line' in: $(cat "$LAB/lines.txt")"
+done
+pass "two voices that introduce themselves in one breath are told apart, each with its own lines"
 assert_contains "$(jq -r '[.items[] | select(.kind=="answer").text] | join(" ")' "$KEPT")" "north pier" "an answer comes from the notes"
 pass "an answer comes from the home's notes"
 assert_equals "sent" "$(jq -r '[.items[] | select(.kind=="handover").state] | join(",")' "$KEPT")" "the work is handed over once"
@@ -167,7 +173,7 @@ pass "the conversation ends with a summary"
 
 python3 - "$LAB/ends.json" "$LAB/times.json" <<'PY' || fail "an answer did not come in time"
 import json, sys
-ends, times = json.load(open(sys.argv[1]))[2:], json.load(open(sys.argv[2]))
+ends, times = json.load(open(sys.argv[1]))[4:], json.load(open(sys.argv[2]))
 late = len(times["firsts"]) < len(ends)
 for part, first in zip(ends, times["firsts"]):
     took = (first - times["opened"]) / 1000 - part["end"]

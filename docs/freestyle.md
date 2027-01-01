@@ -34,7 +34,10 @@ Every setting is listed in [configuration](fork-configuration.md#freestyle-confi
   If the connection was down and your last words were not heard, the page says that too.
 - **Keep talking:** if you go on before the first word shows, it starts over once with what you added.
 - **Name the voices:** each voice gets a colour and a number.
-  Click a voice to name it, or let people say "This is Alex" or "My name is Alex".
+  Click a voice to name it, or let people say "This is Alex" or "My name is Alex", one straight after the other if you like.
+- **Give it a moment:** a new line can first show under the wrong name and move, usually within five to ten seconds.
+  If two voices sound the same to it, the page says so and asks each of you for a sentence or two.
+- **Put a line right:** point at it and press the right name beside it, or **Someone else**.
 - **Look at the rest of the page:** press **Back to the page** or a project's tab.
   The microphone stays on, and the red button in the header says so, also when the header is folded.
 
@@ -63,9 +66,11 @@ The page cannot tell whose voice is the owner's, so a request made here never co
 | What | Where it goes |
 | --- | --- |
 | The sound of the microphone | Through this page's own server to Deepgram, while the button is red; asked not to be used for training |
+| The same sound once or a few times more, in short parts | To Deepgram again, to tell who said what; asked not to be used for training |
 | The words, and the records above | To Claude, through your own Claude sign-in |
 | The words and a short summary | `data/freestyle/` on this computer, readable only by you, never committed |
-| The sound afterwards | Nowhere; sound is never kept |
+| The sound meanwhile | In this server's memory only: the last three minutes at most, and a few seconds of each voice |
+| The sound afterwards | Nowhere; it is never written to disk and is gone when the conversation ends |
 | The Deepgram key | Only from this page's server to Deepgram; never to the page, a command line or a file |
 
 Tell everyone in the room before you start.
@@ -96,6 +101,8 @@ The clock runs from the end of speech to the first word of the answer, over 24 q
 
 Deepgram costs about $0.49 an hour at its pay-as-you-go prices of that day ($0.0048 a minute for live Nova-3, $0.0020 for telling voices apart and $0.0013 for name hints), or $0.66 at the regular price it listed beside them.
 It counts the whole time the microphone is open, silence included.
+Hearing the words again to tell who said them comes on top, and only while people talk: about three minutes of recorded sound for each minute of talk.
+That is at most about $1.10 for an hour without a pause, at $0.0043 a minute plus $0.0020 for the voices.
 The answers use your Claude plan.
 
 ## Why one open session
@@ -109,18 +116,36 @@ Two ways to answer were timed with the same model, effort and records, five to e
 
 The second also needs the page's own read of the transcript and types into a terminal, so Freestyle uses the first.
 
+## How voices are told apart
+
+Deepgram's live labels come with the words, but they need some twenty seconds of each person, and two people who sound alike often stay one voice.
+Its labels for recorded sound separate them from the first short sentences.
+So each line shows at once under its live label, and the same sound is heard again as a recording a few seconds later, which decides whose line it is.
+Answers do not wait for that; if Claude was told the wrong name, it hears the right one with the next words.
+
+Measured on 1 January 2027 with eight talks of 40 to 60 seconds between two people, each starting with one or two seconds from each: four with macOS voices, and four with freely licensed recordings of people reading aloud, most of them pairs who sound alike.
+
+| Words under the right person | Live labels only | Heard again |
+| --- | --- | --- |
+| macOS voices | 60% (45 to 97%) | 95% (82 to 100%) |
+| Human readings | 70% (62 to 85%) | 95% (88 to 100%) |
+
+On live labels alone, five of the eight talks stayed one voice to the end; heard again, all eight became two.
+
 ## Limits
 
 - Answers are written, not spoken.
 - English by default; `language` in the settings takes another Deepgram language code, or `multi`.
 - Spellings that `config/stt-vocabulary` rewrites for dictation are not rewritten here; its names are used as hints.
 - A connection that drops or goes silent is opened again, and the last half minute of sound that was not written down yet is sent once more.
-- After a dropped connection every voice counts as new, so nobody is taken for somebody else, and may need its name again.
+- After a dropped connection a voice shows as new until it is heard again, and then gets its name back.
+- Two very similar voices can still swap a line now and then, and a word or two said by somebody new may stay with the last speaker.
+- No voice is remembered for the next conversation.
 - Stopping the page's server during a conversation keeps the words up to the last two seconds, but writes no summary.
 - One conversation at a time, on this computer's own browser.
 
 ## Owners and checks
 
-`bin/fm_freestyle.py`'s header owns the mechanics, the timing rules and what the session may do; `bin/fm_freestyle_page.py` owns what the page shows.
+`bin/fm_freestyle.py`'s header owns the mechanics, the timing rules and what the session may do; `bin/fm_freestyle_voices.py` owns how words get their voice, and `bin/fm_freestyle_page.py` what the page shows.
 Handing work to another system than the main first mate is a class beside `Inbox` in `bin/fm_freestyle.py`.
 `tests/fm-freestyle.test.sh` runs the whole flow against stand-ins, and `FM_FREESTYLE_LIVE=1 tests/fm-freestyle-live-e2e.test.sh` runs it with the real Deepgram, Claude Code and Chrome and prints the times; run that after an upgrade of any of them.

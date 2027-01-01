@@ -4176,7 +4176,7 @@ FM_FREESTYLE_LIVE=1 tests/fm-freestyle-live-e2e.test.sh
 ```
 
 ```text
-ok - two voices are told apart and name themselves
+ok - two voices that introduce themselves in one breath are told apart, each with its own lines
 ok - an answer comes from the home's notes
 ok - work asked for reaches the main first mate's inbox
 ok - the conversation ends with a summary

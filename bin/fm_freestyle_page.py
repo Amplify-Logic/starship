@@ -42,6 +42,12 @@ body.fs-open .main:not(#freestyle),body.fs-open .side-switch,body.fs-open .keyst
 .fs-log>*{max-width:44rem;margin-inline:auto}
 .fs-said{margin-block:.85rem;overflow-wrap:anywhere}
 .fs-who{display:flex;align-items:center;gap:.4rem;font-family:var(--font);font-size:.78rem;color:var(--ink-2);line-height:1.4}
+/* Who else may have said a line: one press puts it right. Beside the name, and quiet until the line is pointed at. */
+.fs-move{display:inline-flex;flex-wrap:wrap;gap:.3rem;margin-left:.4rem;opacity:0}
+.fs-said:hover .fs-move,.fs-move:focus-within{opacity:1}
+@media (hover:none){.fs-move{opacity:1}}
+.fs-move button{border:1px solid var(--line);background:var(--surface);color:var(--ink-2);border-radius:999px;padding:0 .55rem;font-size:.78rem;line-height:1.5}
+.fs-move button:hover,.fs-move button:focus-visible{color:var(--ink);border-color:var(--edge)}
 .fs-answer{margin-block:1.25rem;padding:.8rem 1rem;background:var(--here-bg);border-radius:.25rem 1rem 1rem 1rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .fs-answer .fs-who{color:var(--here);font-weight:600;white-space:normal}
 .fs-hand{margin-block:1rem;padding:.65rem .9rem;border:1px solid var(--line);border-radius:.75rem;font-family:var(--font);font-size:.9rem;line-height:1.45;overflow-wrap:anywhere}
@@ -54,6 +60,7 @@ body.fs-open .main:not(#freestyle),body.fs-open .side-switch,body.fs-open .keyst
 .fs-foot:empty{display:none}
 .fs-note{font-family:var(--font);font-size:.94rem;line-height:1.5;margin-block:.9rem}
 .fs-note.bad{color:var(--you)}
+.fs-note.hint{padding:.5rem .8rem;border:1px solid var(--here);background:var(--here-bg);color:var(--ink);border-radius:.6rem}
 .fs-note li{margin:.4rem 0 .4rem 1.1rem;list-style:disc}
 .fs-note code{background:var(--code);padding:.1em .35em;border-radius:.3em;font-size:.86em;overflow-wrap:anywhere}
 .fs-log h3{font-size:1.5rem;font-weight:500;line-height:1.25;margin-block:.4rem .5rem}
@@ -113,9 +120,9 @@ const STAGES={warming:'Getting ready. You can already talk.',listening:'Listenin
 const HANDED={sending:'Passing this on',sent:'Passed to the main first mate',working:'The main first mate is on it',
   done:'The main first mate is done',failed:'This could not be passed on; nothing was started',
   unsure:'It is not known whether this reached the main first mate. Check there before you ask again'};
-const HOW='Say “Starship”, or ask a question and pause. Click a voice to name it, or say “This is Alex”.';
+const HOW='Say “Starship”, or ask a question and pause. Click a voice to name it, or say “This is Alex”. A name can change a few seconds after a line shows; if one stays wrong, point at the line and press the right name.';
 /* The conversation under way or just ended, the event stream, and this page's own open microphone. */
-let talk=null,events=null,mic=null,starting=false,about=null,nodes=new Map(),liveNode=null,showing='';
+let talk=null,events=null,mic=null,starting=false,about=null,nodes=new Map(),liveNode=null,showing='',hintBack=0;
 
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function put(parent){for(let i=1;i<arguments.length;i++)if(arguments[i])parent.appendChild(arguments[i]);return parent;}
@@ -163,7 +170,7 @@ function drawItem(item,voices){
   let box;
   if(item.kind==='said'){
     box=el('div','fs-said');const who=el('div','fs-who');put(who,dot(item.voice),el('span','name',voiceName(item.voice,voices)));
-    who.dataset.voice=item.voice;put(box,who,el('div','words',item.text));
+    who.dataset.voice=item.voice;who.dataset.item=item.id;drawMoves(who,voices);put(box,who,el('div','words',item.text));
   }else if(item.kind==='answer'){
     box=el('div','fs-answer');put(box,el('div','fs-who','Starship'),el('div','words',item.text));
   }else{
@@ -174,6 +181,16 @@ function drawItem(item,voices){
   box.dataset.kind=item.kind;
   return box;
 }
+/* The other voices beside a line's own, while the conversation is on. */
+function drawMoves(who,voices){
+  const old=who.querySelector('.fs-move');if(old)old.remove();
+  if(!on()||showing!=='talk')return;
+  const others=voices.filter(v=>v.n!==Number(who.dataset.voice)).concat({n:0,name:'Someone else'}),box=el('span','fs-move');
+  others.forEach(v=>{const b=el('button','',v.name);b.type='button';b.title='This line was '+(v.n?v.name:'someone else');
+    b.setAttribute('aria-label','Move this line to '+(v.n?v.name:'someone else'));
+    b.addEventListener('click',async()=>{drawPressed(await ask({do:'move',item:who.dataset.item,voice:v.n}));});put(box,b);});
+  put(who,box);
+}
 function drawVoices(){
   const box=$('fsVoices'),voices=showing==='talk'&&talk?talk.voices:[];
   if(box.querySelector('input'))return;
@@ -181,7 +198,7 @@ function drawVoices(){
     const b=el('button','fs-voice');b.type='button';b.title='Name this voice';put(b,dot(v.n),el('span','',v.name));
     b.addEventListener('click',()=>nameVoice(b,v));return b;}));
   log.querySelectorAll('.fs-who[data-voice]').forEach(w=>{
-    if(talk)w.querySelector('.name').textContent=voiceName(Number(w.dataset.voice),talk.voices);});
+    if(talk&&showing!=='kept'){w.querySelector('.name').textContent=voiceName(Number(w.dataset.voice),talk.voices);drawMoves(w,talk.voices);}});
 }
 function nameVoice(chip,voice){
   const form=el('span','fs-voice'),input=el('input');input.value=voice.named?voice.name:'';input.maxLength=40;
@@ -199,10 +216,13 @@ function drawLive(live){
   following(()=>{liveNode.textContent=live?who+live.text:'';});
 }
 function putItem(item){
-  const at=talk.items.findIndex(x=>x.id===item.id);if(at<0)talk.items.push(item);else talk.items[at]=item;
+  /* A line that two people said is cut in two: the new part comes right after the other. */
+  const at=talk.items.findIndex(x=>x.id===item.id),after=at<0&&item.after?talk.items.findIndex(x=>x.id===item.after):-1;
+  if(at>=0)talk.items[at]=item;else if(after>=0)talk.items.splice(after+1,0,item);else talk.items.push(item);
   if(showing!=='talk')return;
   following(()=>{const box=drawItem(item,talk.voices),old=nodes.get(item.id),was=old&&old.querySelector('details[open]');
-    if(was)box.querySelector('details').open=true;if(old)old.replaceWith(box);else log.insertBefore(box,liveNode);nodes.set(item.id,box);});
+    if(was)box.querySelector('details').open=true;const next=after>=0&&talk.items[after+2];
+    if(old)old.replaceWith(box);else log.insertBefore(box,next&&nodes.get(next.id)||liveNode);nodes.set(item.id,box);});
 }
 function drawTalk(){
   showing='talk';nodes=new Map();liveNode=el('div','fs-live');
@@ -211,11 +231,21 @@ function drawTalk(){
     el('p','fs-note','The words are saved on this Mac and can be deleted.'));
   talk.items.forEach(item=>{const box=drawItem(item,talk.voices);nodes.set(item.id,box);put(log,box);});
   put(log,liveNode);foot.textContent=HOW+' Press Stop Freestyle to end.';
-  drawVoices();drawStage();drawTrouble(talk.trouble);drawLive(talk.live);log.scrollTop=log.scrollHeight;
+  drawVoices();drawStage();drawTrouble(talk.trouble);drawHint(talk.hint);drawLive(talk.live);log.scrollTop=log.scrollHeight;
 }
 function drawTrouble(words){
   const old=$('fsTrouble');if(old)old.remove();
   if(words&&liveNode&&liveNode.parentNode)following(()=>{const p=el('p','fs-note bad',words);p.id='fsTrouble';p.setAttribute('role','alert');log.insertBefore(p,liveNode);});
+}
+/* What would help to tell the voices apart. */
+function drawHint(words){
+  const old=$('fsHint');if(old)old.remove();
+  if(words&&on()&&liveNode&&liveNode.parentNode)following(()=>{const p=el('p','fs-note hint',words);p.id='fsHint';p.setAttribute('role','status');log.insertBefore(p,liveNode);});
+}
+/* A press that failed says so for a moment, in the hint's place. */
+function drawPressed(a){
+  const back=()=>drawHint(talk&&talk.hint);clearTimeout(hintBack);
+  if(a.ok)back();else{drawHint(a.said);hintBack=setTimeout(back,8000);}
 }
 function title(summary){return (summary||'').split('\n')[0].trim();}
 function rest(summary){return (summary||'').split('\n').slice(1).join('\n').trim();}
@@ -252,7 +282,7 @@ function drawSetup(){
   put(row,press('Look again',()=>drawHome()));put(log,row);
 }
 function drawEnded(words,id,summary,kept){
-  showing='ended';drawStage();drawVoices();if(liveNode)liveNode.textContent='';
+  showing='ended';drawStage();drawVoices();drawHint('');if(liveNode)liveNode.textContent='';
   const head=el('div');
   put(head,el('h3','',title(summary)||(kept?'The conversation is saved':'No words were written down, so nothing was kept')),
     rest(summary)?el('div','fs-sum',rest(summary)):null,words?el('p','fs-note bad',words):null);
@@ -292,6 +322,7 @@ function follow(){
   mine('delta',d=>{const item=talk.items.find(x=>x.id===d.id);if(!item)return;item.text+=d.text;
     const box=nodes.get(d.id);if(box&&showing==='talk')following(()=>{box.querySelector('.words').textContent=item.text;});});
   mine('trouble',d=>{talk.trouble=d.trouble;if(showing==='talk')drawTrouble(d.trouble);});
+  mine('hint',d=>{talk.hint=d.hint;if(showing==='talk')drawHint(d.hint);});
   mine('ended',d=>{talk.on=false;closeMic(talk.id);
     if(showing==='talk')drawEnded(talk.trouble,talk.id,d.summary,d.kept);drawButton();
     if(!mic&&!starting){events.close();events=null;}});
