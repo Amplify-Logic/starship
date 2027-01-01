@@ -268,6 +268,7 @@ Ask the first mate to set one up; each owner page lists what it needs.
 | Away and quiet modes (`/afk`, `/quiet`) | Keep routine events off your screen | Nothing extra |
 | Chart room ([chart-room.md](chart-room.md)) | A private local page showing where every project stands | Nothing extra |
 | Desk floater ([Mac](desk-floater.md), [Windows](desk-floater-windows.md)) | Push-to-talk button that types what you say into the first mate | A Deepgram API key, from a paid account at deepgram.com |
+| Freestyle, a free spoken conversation ([guide](freestyle.md)) | Press Freestyle on the web page and talk, alone or with others; Starship answers from your notes and passes work on | A Deepgram key and one press on Turn Freestyle on |
 | Spoken replies ([configuration](fork-configuration.md#desk-voice-out-configspeak)) | The first mate reads the start of each reply aloud | An external speech shaper named in `config/speak`, which this repository does not include |
 | Bridge strip ([bridge-strip.md](bridge-strip.md)) | A strip across the top of the Herdr workspace with the STARSHIP wordmark, the crew's lamps and the battery | Herdr |
 | Desk ([desk.md](desk.md)) | `starship` opens your whole Herdr workspace and its view windows in one go | Herdr and macOS Terminal or Ghostty |

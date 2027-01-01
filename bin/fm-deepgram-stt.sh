@@ -7,6 +7,7 @@
 #   fm-deepgram-stt.sh [--json | --segments] <audio-file>
 #   fm-deepgram-stt.sh --ready
 #   fm-deepgram-stt.sh --check-key
+#   fm-deepgram-stt.sh --live-query
 #   fm-deepgram-stt.sh --help
 #
 # Reads the Deepgram key from the environment (DEEPGRAM_API_KEY), the macOS
@@ -79,6 +80,10 @@
 #
 # --check-key asks Deepgram whether it accepts the key, with one free,
 # read-only request (GET /v1/auth/token) that transcribes nothing.
+#
+# --live-query prints, without a key and without sending anything, the model and
+# vocabulary part of a listen request (`model=nova-3&keyterm=...`), so a live
+# stream (bin/fm_freestyle.py) hears the same names a recorded file does.
 #
 # A TERM or INT stops the request at once and removes the temporary key file
 # and the engine's answer.
@@ -452,6 +457,12 @@ main() {
       --json) output=json; shift ;;
       --segments) output=segments; shift ;;
       --check-key) output=check; shift ;;
+      --live-query)
+        [ "$#" -eq 1 ] || refuse "--live-query takes no other arguments"
+        model=$(fm_deepgram_stt_model)
+        printf 'model=%s%s\n' "$model" "$(vocab_query "$FM_HOME/config/stt-vocabulary" "$model")"
+        exit 0
+        ;;
       --) shift; break ;;
       -*) refuse "unexpected option: $1" ;;
       *) break ;;

@@ -1406,7 +1406,7 @@ test_a_restart_waits_for_a_send_under_way() {
   root=$(make_root "$home" "sent: tmux %1")
   code=$home/code/fm-web.py
   mkdir -p "$home/code"
-  cp "$ENGINE" "$code"
+  cp "$ENGINE" "${ENGINE%/*}"/fm_freestyle*.py "$home/code/"
   : > "$home/web-serve.log"
   HOME="$home" CLAUDE_CONFIG_DIR="$home/claude" FM_WEB_CODE_CHECK_SECONDS=0.2 \
     python3 "$code" serve --home "$home" --root "$root" --port 0 >"$home/web-serve.log" 2>&1 &
@@ -1441,7 +1441,7 @@ test_a_failed_restart_keeps_sends_and_buttons_working() {
   root=$(make_root "$home" "sent: tmux %1")
   code=$home/code/fm-web.py
   mkdir -p "$home/code" "$home/python"
-  cp "$ENGINE" "$code"
+  cp "$ENGINE" "${ENGINE%/*}"/fm_freestyle*.py "$home/code/"
   ln -s "$(python3 -c 'import sys; print(sys.executable)')" "$home/python/python3"
   : > "$home/web-serve.log"
   HOME="$home" CLAUDE_CONFIG_DIR="$home/claude" FM_WEB_CODE_CHECK_SECONDS=0.2 \
@@ -1474,7 +1474,7 @@ test_the_server_restarts_itself_when_its_code_changes() {
   root=$(make_root "$home" "sent: tmux %1")
   code=$home/code/fm-web.py
   mkdir -p "$home/code"
-  cp "$ENGINE" "$code"
+  cp "$ENGINE" "${ENGINE%/*}"/fm_freestyle*.py "$home/code/"
   : > "$home/web-serve.log"
   HOME="$home" CLAUDE_CONFIG_DIR="$home/claude" FM_WEB_CODE_CHECK_SECONDS=0.2 \
     python3 "$code" serve --home "$home" --root "$root" --port 0 >"$home/web-serve.log" 2>&1 &

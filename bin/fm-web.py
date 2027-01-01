@@ -141,6 +141,13 @@ the act of the button it stands for, and when the chat follows its end: only
 while the reader sits at its very end, so a reader scrolled up even a little
 stays put as new words arrive below.
 
+Freestyle, the spoken conversation behind the header's button, is
+bin/fm_freestyle.py, and what the page shows for it bin/fm_freestyle_page.py:
+GET /api/freestyle says whether it can start and what is kept, POST
+/api/freestyle takes the presses, POST /api/freestyle/audio the microphone's
+sound, and GET /api/freestyle/events is the stream the page follows. A
+restart for new code waits until a conversation is over.
+
 While a page is what the owner is looking at (its tab visible and its window
 focused), it says so with POST /api/front {"page": <its own random id>,
 "front": true}, again every FRONT_BEAT_SECONDS, and {"front": false} as it
@@ -172,8 +179,11 @@ import time
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Generator, Iterable, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, unquote, urlparse
+
+import fm_freestyle
+import fm_freestyle_page
 
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 8767
@@ -212,6 +222,7 @@ COMPACT_TTL_SECONDS = 3.0
 COMPACT_TIMEOUT_SECONDS = 20
 # The server's own code: a change on disk restarts it in place (watch_code).
 CODE_PATH = Path(__file__).resolve()
+CODE_PATHS = (CODE_PATH, CODE_PATH.with_name("fm_freestyle.py"), CODE_PATH.with_name("fm_freestyle_page.py"))
 CODE_CHECK_SECONDS = float(os.environ.get("FM_WEB_CODE_CHECK_SECONDS") or 2.0)
 ANSI_RE = re.compile(r"\x1b\[([0-9;]*)m")
 # The status bar's colours as the page's tones (docs/status-bar.md owns what
@@ -2845,10 +2856,12 @@ FILE_SANDBOX_CSP = (
 
 
 def csp(nonce: str) -> str:
+    # An audio worklet cannot carry a nonce, so Freestyle's one file is named.
+    ears = f" http://{STATE.host}/freestyle-ears.js" if STATE else ""
     return (
         "default-src 'none'; "
         f"style-src 'nonce-{nonce}'; "
-        f"script-src 'nonce-{nonce}'; "
+        f"script-src 'nonce-{nonce}'{ears}; "
         "img-src 'self' data: blob:; "
         "manifest-src 'self'; "
         "connect-src 'self'; "
@@ -2922,6 +2935,7 @@ class WebState:
         self.act_lock = threading.Lock()
         self.stop_lock = threading.Lock()
         self.front = Presence(home)
+        self.freestyle = fm_freestyle.Freestyle(home, root)
 
 
 STATE: Optional[WebState] = None
@@ -2934,7 +2948,7 @@ class WebHandler(BaseHTTPRequestHandler):
 
     def log_request(self, code: Any = "-", size: Any = "-") -> None:
         polled = (self.command == "GET" and self.path.startswith("/api/")) or \
-            (self.command == "POST" and self.path == "/api/front")
+            (self.command == "POST" and self.path.split("?", 1)[0] in ("/api/front", "/api/freestyle/audio"))
         if polled and isinstance(code, int) and 200 <= code < 300:
             return
         super().log_request(code, size)
@@ -3025,6 +3039,10 @@ class WebHandler(BaseHTTPRequestHandler):
             self._send(200, VIEW_JS.encode("utf-8"), "text/javascript; charset=utf-8")
         elif path == "/front.js":
             self._send(200, FRONT_JS.encode("utf-8"), "text/javascript; charset=utf-8")
+        elif path == "/freestyle.js":
+            self._send(200, fm_freestyle_page.JS.encode("utf-8"), "text/javascript; charset=utf-8")
+        elif path == "/freestyle-ears.js":
+            self._send(200, fm_freestyle_page.EARS_JS.encode("utf-8"), "text/javascript; charset=utf-8")
         elif path == "/manifest.webmanifest":
             self._send(200, manifest_json().encode("utf-8"), "application/manifest+json")
         elif path == "/icon.svg":
@@ -3121,8 +3139,34 @@ class WebHandler(BaseHTTPRequestHandler):
             self._json(200, voice_state(STATE.home, STATE.root))
         elif parsed.path == "/api/floater":
             self._json(200, {"quiet": starship_quiet(STATE.home)})
+        elif parsed.path == "/api/freestyle":
+            self._json(200, STATE.freestyle.about())
+        elif parsed.path == "/api/freestyle/events":
+            self._events(STATE.freestyle.follow())
+        elif parsed.path == "/api/freestyle/session":
+            kept = STATE.freestyle.kept(query.get("id", [""])[0])
+            if kept is None:
+                self._json(404, {"said": "That conversation is not here any more."})
+            else:
+                self._json(200, kept)
         else:
             self._text(404, "not found")
+
+    def _events(self, events: Generator[bytes, None, None]) -> None:
+        """A stream of server-sent events, until the page goes away."""
+        self.close_connection = True
+        self.send_response(200)
+        for name, value in (("Content-Type", "text/event-stream; charset=utf-8"), ("Cache-Control", "no-store"),
+                            ("X-Content-Type-Options", "nosniff"), ("Connection", "close")):
+            self.send_header(name, value)
+        self.end_headers()
+        try:
+            for event in events if self.command != "HEAD" else ():
+                self.wfile.write(event)
+        except OSError:
+            pass
+        finally:
+            events.close()
 
     def _mate_conversation(self, mate: str, since: str) -> None:
         """A direct-line mate's own conversation, read the way the first mate's is.
@@ -3202,14 +3246,26 @@ class WebHandler(BaseHTTPRequestHandler):
             return
         path = urlparse(self.path).path
         if path not in ("/api/send", "/api/act", "/api/voice", "/api/front", "/api/factories", "/api/floater", "/api/fresh",
-                        "/api/stop", "/api/tour"):
+                        "/api/stop", "/api/tour", "/api/freestyle", "/api/freestyle/audio"):
             self._text(404, "not found", close=True)
             return
-        limit = {"/api/send": SEND_BODY_MAX, "/api/front": FRONT_BODY_MAX}.get(path, ACT_BODY_MAX)
+        limit = {"/api/send": SEND_BODY_MAX, "/api/front": FRONT_BODY_MAX, "/api/freestyle": fm_freestyle.ASK_BODY_MAX,
+                 "/api/freestyle/audio": fm_freestyle.AUDIO_BODY_MAX}.get(path, ACT_BODY_MAX)
         if length < 0 or length > limit:
             self._text(413, "too large", close=True)
             return
         body = self.rfile.read(length)
+        if path == "/api/freestyle/audio":
+            taken = STATE.freestyle.audio(parse_qs(urlparse(self.path).query).get("id", [""])[0], body)
+            self._json(200 if taken else 409, {"ok": taken})
+            return
+        if path == "/api/freestyle":
+            try:
+                ask = json.loads(body.decode("utf-8"))
+            except ValueError:
+                ask = None
+            self._json(*STATE.freestyle.act(ask))
+            return
         if path == "/api/front":
             try:
                 page, front = decode_front_body(body)
@@ -5842,7 +5898,7 @@ def head_html(nonce: str, title: str) -> str:
 <meta name="theme-color" content="#143242">
 <meta name="apple-mobile-web-app-title" content="Starship">
 <meta name="mobile-web-app-capable" content="yes">
-<style nonce="{nonce}">{PAGE_CSS}</style>
+<style nonce="{nonce}">{PAGE_CSS}{fm_freestyle_page.CSS}</style>
 <script nonce="{nonce}" src="/settings.js"></script>
 <script nonce="{nonce}">(function(){{var s=null,d=false;try{{s=window.localStorage;}}catch(e){{}}
 try{{d=window.matchMedia('(prefers-color-scheme: dark)').matches;}}catch(e){{}}
@@ -5895,7 +5951,8 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 <div class="brand"><span>Starship</span></div>
 <nav class="tabs" id="tabs" role="tablist" aria-label="Projects"></nav>
 <div class="band" id="band"><span class="band-note">reading the crew</span></div>
-<div class="tools"><button class="qbtn" id="barBtn" type="button" aria-pressed="false">Hide</button>
+<div class="tools">{fm_freestyle_page.BUTTON_HTML}
+<button class="qbtn" id="barBtn" type="button" aria-pressed="false">Hide</button>
 {weekly_link}<button class="qbtn" id="keysBtn" type="button" aria-expanded="false" aria-controls="keysSheet" aria-label="Keyboard keys" title="Keyboard keys (?)">?</button>
 <button class="gear" id="gear" type="button" aria-expanded="false" aria-controls="settings"><span>Settings</span></button></div>
 </header>
@@ -5938,6 +5995,7 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 <section class="pane" aria-label="Worker's screen"><div class="pp-head" id="wkHead"></div>
 <div class="wk-body"><p class="wk-note" id="wkNote" role="status"></p><pre class="wk-screen" id="wkScreen" tabindex="0" aria-label="The worker's screen, read only"></pre></div></section>
 </main>
+{fm_freestyle_page.VIEW_HTML}
 <footer class="keystrip" id="keystrip" aria-label="Keys"></footer>
 </div>
 <section class="settings" id="settings" aria-label="Settings" hidden>
@@ -5995,7 +6053,8 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 <div class="fresh-ask" id="freshAsk" role="group" aria-label="Fresh session" hidden><span id="freshWords" role="status"></span>
 <button class="btn small primary" id="freshYes" type="button" data-act="freshyes">Start fresh</button>
 <button class="btn small" id="freshNo" type="button" data-act="freshno">Cancel</button></div></div>
-<p class="hint">The voice and the desk floater are kept for this home; everything else in this browser only.</p>
+{fm_freestyle_page.SETTINGS_HTML}
+<p class="hint">The voice, Freestyle and the desk floater are kept for this home; everything else in this browser only.</p>
 </section>
 <section class="sheet" id="keysSheet" role="dialog" aria-modal="true" aria-label="Keyboard keys" hidden>
 <h2>Keyboard keys<button class="btn small plain" id="keysClose" type="button" aria-label="Close the keys"></button></h2>
@@ -6018,6 +6077,7 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 <button class="btn small primary" id="tourNext" type="button">Next</button></div>
 </section>
 <script nonce="{nonce}">{PAGE_JS}</script>
+<script nonce="{nonce}" src="/freestyle.js"></script>
 </body></html>
 """
 
@@ -6027,7 +6087,7 @@ def page_html(nonce: str, csrf: str, weekly: bool = False, facs_hidden: bool = F
 
 def code_digest() -> Optional[str]:
     try:
-        return hashlib.sha256(CODE_PATH.read_bytes()).hexdigest()[:16]
+        return hashlib.sha256(b"".join(path.read_bytes() for path in CODE_PATHS)).hexdigest()[:16]
     except OSError:
         return None
 
@@ -6062,7 +6122,8 @@ def watch_code(port: int) -> None:
     the running server as it is. The restart replaces this process with the
     same command line, keeping its pid for bin/fm-web.sh; the listening socket
     closes with it and the new code binds the same port again, retrying for a
-    few seconds (FM_WEB_RESTARTED)."""
+    few seconds (FM_WEB_RESTARTED). A Freestyle conversation under way, or
+    still being saved, is never cut off: the restart waits for it."""
     seen = BUILD
     refused = None
     while True:
@@ -6071,11 +6132,19 @@ def watch_code(port: int) -> None:
         if now is None or now == BUILD or now != seen or now == refused:
             seen = now
             continue
+        if STATE.freestyle.busy():
+            continue
         try:
-            compile(CODE_PATH.read_bytes(), str(CODE_PATH), "exec")
+            for path in CODE_PATHS:
+                compile(path.read_bytes(), str(path), "exec")
         except Exception as exc:  # any compile failure keeps the running code
             refused = now
-            print(f"not restarting: the changed {CODE_PATH.name} does not compile: {exc}", file=sys.stderr, flush=True)
+            print(f"not restarting: the changed {path.name} does not compile: {exc}", file=sys.stderr, flush=True)
+            continue
+        # Held until the restart, so no conversation starts in between.
+        STATE.freestyle.lock.acquire()
+        if STATE.freestyle.busy():
+            STATE.freestyle.lock.release()
             continue
         print(f"{CODE_PATH.name} changed on disk; restarting", flush=True)
         sys.stderr.flush()
@@ -6087,6 +6156,7 @@ def watch_code(port: int) -> None:
         try:
             os.execv(argv[0], argv)
         except OSError as exc:
+            STATE.freestyle.lock.release()
             STATE.stop_lock.release()
             STATE.act_lock.release()
             STATE.send_lock.release()

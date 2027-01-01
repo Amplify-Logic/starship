@@ -3,11 +3,13 @@
 A calm localhost page that mirrors the terminal workspace for someone who does not want a terminal: the first mate's chat, the Starship band, the projects and each project's own tab.
 `bin/fm-web.sh` and `bin/fm-web.py` own the commands, bind, token, guards, transcript reading, mirror reading and send mechanics; read the script headers before changing them.
 
+**Talk with it out loud:** the **Freestyle** button at the top starts a free spoken conversation with Starship, alone or with others in the room ([freestyle.md](freestyle.md)).
+
 ## What it is
 
 The page is the workspace's regions, in plain words and with buttons where the terminal has keys.
 It shows the same facts as the terminal and may lay them out its own way; [What the page lays out its own way](#what-the-page-lays-out-its-own-way) lists where it does.
-Apart from the weekly page below, it adds nothing the terminal does not show.
+Apart from the weekly page below and [Freestyle](freestyle.md), it adds nothing the terminal does not show.
 
 | In the terminal | On the page |
 | --- | --- |
@@ -25,7 +27,7 @@ In a narrow window Control Centre gets a switch between Firstmate and Factories,
 
 ### A calmer header
 
-The **Hide** button in the header folds it down for a calmer page: only the Starship mark and Control Centre stay, with the laptop's battery and its percentage, Settings and a **Show** button that brings everything back as it was.
+The **Hide** button in the header folds it down for a calmer page: only the Starship mark and Control Centre stay, with the Freestyle button, the laptop's battery and its percentage, Settings and a **Show** button that brings everything back as it was.
 The battery sits right beside Show, keeps its warning color when it runs low, and is not shown on a computer without one.
 Folded down, the project tabs, the band's lamps, alert and night shift, the This week button and the `?` button are hidden.
 Each browser remembers the choice, and the header starts whole.
@@ -249,6 +251,7 @@ The Settings button opens one small panel:
   These belong to the home rather than the browser: they are read and changed through `bin/fm-speak.sh` (`--volume`, `--mute`, `--unmute`, `--history`, `--caption`, `--replay`), so the floater's right-click menu and every browser see the same level ([desk-floater.md](desk-floater.md#controls)).
 - **Desk floater**: **Quiet while I'm on Starship**, on by default, keeps the desk floater's reply bubble quiet while this page or the first mate's chat is in front; off, replies show beside the floater there too.
   It belongs to the home as well: it is the same switch as the floater's right-click menu, kept in the same file ([desk-floater.md](desk-floater.md#reply-bubble)).
+- **Freestyle**: Earlier conversations, the soft sound when Starship hears its name, and whether the sound of new conversations is kept ([freestyle.md](freestyle.md#what-goes-where)).
 - **First mate**: the [Fresh session](#fresh-session) button, which asks first; it sits here rather than on the chat because it is rarely needed, and closing Settings cancels its ask.
 
 Every other setting and the panel size are kept in the browser's own storage, so each browser has its own, and a browser that blocks storage gets the defaults.
@@ -279,6 +282,7 @@ Once in, the browser offers to keep it as an installed app: in Chrome, Install S
 The page carries a web app manifest and the Starship ship as its icon for that.
 
 The server restarts itself when its own code changes on disk, so a Starship update shows on the page without restarting anything by hand: it checks every two seconds, waits until the new code reads the same twice and compiles, and keeps running the old code otherwise. A send or button press under way finishes and gets its answer before the restart.
+A [Freestyle](freestyle.md) conversation holds the restart back until it is over and saved.
 It keeps its process and port, and an open page reloads itself once it sees the new code, unless words or pictures are waiting in its message box.
 
 `start` prints the long-lived sign-in link, `http://127.0.0.1:8767/?token=...`; the first visit swaps the token for a cookie and drops it from the address bar.
@@ -340,7 +344,8 @@ The page lists only the mates `bin/fm-direct-line.sh list` shows with the direct
 - A button reaches the same guards as a send, then only `bin/fm-factory.py act`, with only the fields the pane's keys take; the server writes no note itself.
 - A worker's screen is served only with the cookie, only for a job name the screen marks `live`, and only by a GET that reads through `bin/fm-peek.sh`; nothing on the page can type into a worker.
 - The server never takes the session lock, never drains wakes, and never writes backlog or fleet state.
-  Its only writes are its own `state/web/` files, one-time codes included, the pasted images, `state/desk-voice/web-front`, kept while a page is in front so the desk floater keeps its reply bubble quiet, and `state/desk-voice/bubble-on-starship`, the Quiet while I'm on Starship switch ([desk-floater.md](desk-floater.md#reply-bubble)); a button's note, and the look that pressing it records, are written by `bin/fm-factory.py` as they are for the pane.
+  Its only writes are its own `state/web/` files, one-time codes included, the pasted images, `state/desk-voice/web-front`, kept while a page is in front so the desk floater keeps its reply bubble quiet, `state/desk-voice/bubble-on-starship`, the Quiet while I'm on Starship switch ([desk-floater.md](desk-floater.md#reply-bubble)), and what Freestyle keeps, below; a button's note, and the look that pressing it records, are written by `bin/fm-factory.py` as they are for the pane.
+- Freestyle's sound, presses and events pass the same guards; its sound goes only to Deepgram and only while its button is on, and `data/freestyle/`, `config/freestyle` and a note in the inbox are all it writes ([freestyle.md](freestyle.md#what-goes-where)).
 
 To revoke access, stop the server, delete `state/web/token`, and start it again; old cookies stop working.
 
@@ -351,7 +356,8 @@ To revoke access, stop the server, delete `state/web/token`, and start it again;
   An agy first mate's conversation reads as Claude's does, but Esc, the suggested next message and the context left before compaction work for Claude only, and a message is typed into agy's chat only while that chat is empty and idle, so a draft or a running turn sends it to the mailbox ([desk-floater.md](desk-floater.md#how-transcripts-reach-firstmate)).
 - Local only.
   There is no remote access and no account system; the bridge view is the phone surface.
-- No voice inside the page; the desk floater floats over it and keeps that role, and the talk boxes take typed words.
+- No dictation inside the page; the desk floater floats over it and keeps that role, and the talk boxes take typed words.
+  Freestyle listens, and answers in writing.
 - A worker's screen shows as plain text, without its colours, and only to read.
 - The page shows recent conversation, not the full history of a long session.
 - A permission prompt or question dialog in the terminal is not shown as a control; a message sent meanwhile goes to the mailbox.
@@ -362,3 +368,4 @@ To revoke access, stop the server, delete `state/web/token`, and start it again;
 - [factory-pane.md](factory-pane.md) and [bridge-strip.md](bridge-strip.md): the terminal regions the page mirrors, which own what is shown and what each key sends.
 - [bridge-view.md](bridge-view.md): the phone fleet glance.
 - [desk-floater.md](desk-floater.md): voice, dictation and screenshots into the same chat.
+- [freestyle.md](freestyle.md): the spoken conversation behind the Freestyle button.
