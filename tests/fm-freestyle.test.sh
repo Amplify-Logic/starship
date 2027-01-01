@@ -10,7 +10,7 @@
 # missing; the key stays out of the page, the command line and Claude's
 # environment; two voices told apart and named; the name heard mid-sentence;
 # an answer after a call, after an open question, and the quiet choice; people
-# talking on before and during an answer; work handed over and its outcome
+# talking on before and during an answer, and while Claude gets ready; work handed over and its outcome
 # shown; a call heard just before the end still answered, with its work passed
 # on and its outcome in the summary; last words that were not heard; work whose
 # passing on fails, hangs or cannot be told; what Claude may read, and a home
@@ -74,6 +74,7 @@ while True:
     slow = 0
     if "Write only: ready" in asked:
         say = "ready"
+        stopped.wait(next((int(arg[6:]) for arg in args if arg.startswith("start-")), 0))
         if "penniless" in args:
             out({"type": "result", "subtype": "success", "is_error": True, "result": "Credit balance is too low"})
             continue
@@ -173,6 +174,8 @@ class Ears:
 
     def __init__(self, refuse=0):
         self.refuse, self.asks, self.sound, self.conn, self.dead, self.down = refuse, [], 0, None, False, False
+        self.open = threading.Event()
+        self.open.set()
         self.server = socket.create_server(("127.0.0.1", 0))
         self.url = "ws://127.0.0.1:%d/v1/listen" % self.server.getsockname()[1]
         threading.Thread(target=self.serve, daemon=True).start()
@@ -189,6 +192,7 @@ class Ears:
             lines = head.decode().split("\r\n")
             headers = dict(line.split(": ", 1) for line in lines[1:] if ": " in line)
             self.asks.append((lines[0].split(" ")[1], headers))
+            self.open.wait()
             if self.refuse:
                 conn.sendall(b"HTTP/1.1 %d No\r\nContent-Length: 0\r\n\r\n" % self.refuse)
                 conn.close()
@@ -561,6 +565,56 @@ def last_words_that_were_not_heard_are_said_plainly():
             assert "last words were not heard" in shown and "Nothing was said" not in shown, shown
 
 
+def a_connection_that_is_back_in_time_leaves_no_message():
+    ears = Ears()
+    page = Page("back", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.say((0, "We could go to the lake."))
+    until(lambda: page.items("said"), "the words")
+    ears.open.clear()
+    ears.conn.shutdown(socket.SHUT_RDWR)
+    until(lambda: len(ears.asks) == 2, "it is connecting again")
+    assert "Trying again" in page.troubles()[-1], page.troubles()
+    threading.Timer(1, ears.open.set).start()
+    page.stop()
+    same(page.saw("trouble")[-1]["trouble"], "", "all was heard, so no message is left")
+
+
+def talking_on_while_it_gets_ready_ends_in_one_answer():
+    ears = Ears()
+    page = Page("early", ears, config="enabled = true\nmodel = start-8\n")
+    page.start()
+    until(lambda: os.path.exists(page.home + "/claude.asked") and ears.conn, "it is getting ready")
+    parts = ("Starship, tell me", "about the lake.", "Starship, and the boats,", "Starship, how warm is June?")
+    for count, words in enumerate(parts, 1):
+        ears.say((0, words))
+        until(lambda: len(page.saw("stage", stage="thinking")) == count, "it would answer now", 4)
+        time.sleep(0.4)
+    same(len(page.lines("claude.asked")), 1, "all of it while Claude is still getting ready")
+    same(answers(page, 1)[0]["text"], "It is warm <b>in</b> June.", "the answer")
+    time.sleep(1)
+    same((len(page.items("answer")), len(page.lines("claude.start")), page.troubles()), (1, 1, []), "one answer, from one Claude")
+    asked = page.lines("claude.asked")
+    same(len(asked), 2, "asked once")
+    assert all(words in asked[1] for words in parts), asked
+    page.stop()
+
+
+def ending_while_it_gets_ready_keeps_the_summary():
+    for name, seconds, words in (("early-question", 5, "How warm is the water?"), ("early-limit", 26, "Starship, how warm is June?")):
+        ears = Ears()
+        page = Page(name, ears, config="enabled = true\nmodel = start-%d\n" % seconds)
+        page.start()
+        until(lambda: os.path.exists(page.home + "/claude.asked") and ears.conn, "it is getting ready")
+        ears.say((0, words))
+        until(lambda: page.saw("stage", stage="thinking"), "it would answer now", 4)
+        same(page.stop()["summary"][:11], "A lake trip", "the summary is written")
+        asked = page.lines("claude.asked")
+        same((len(page.lines("claude.start")), len(asked)), (1, 2), "by the same Claude, which got no dropped question")
+        assert words in asked[1], "and knows the words"
+
+
 def with_inbox(name, script):
     """A conversation that asks for work and is ended at once, with <script> run before the real inbox command."""
     root = os.path.join(TMP, name + "-root")
@@ -841,7 +895,8 @@ def a_code_update_waits_for_the_conversation():
 CASES = [off_until_turned_on_and_plain_about_what_is_missing, a_conversation_from_the_first_word_to_the_delete,
          people_talk_on_before_and_during_an_answer, a_call_heard_before_the_end_is_answered_and_its_work_passed_on,
          a_last_call_that_takes_too_long_is_said_plainly, the_end_waits_for_what_became_of_the_work,
-         last_words_that_were_not_heard_are_said_plainly, work_saved_before_the_inbox_hung_counts_as_passed_on,
+         ending_while_it_gets_ready_keeps_the_summary, talking_on_while_it_gets_ready_ends_in_one_answer,
+         a_connection_that_is_back_in_time_leaves_no_message, last_words_that_were_not_heard_are_said_plainly, work_saved_before_the_inbox_hung_counts_as_passed_on,
          work_that_may_or_may_not_have_arrived_is_said_so, a_home_of_many_files_does_not_delay_the_first_answer,
          claude_is_given_only_what_it_may_read, an_answer_that_fails_is_said_or_asked_again,
          a_connection_that_goes_silent_is_opened_again_with_its_sound, a_quiet_room_keeps_its_connection,

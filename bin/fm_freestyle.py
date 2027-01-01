@@ -674,12 +674,14 @@ class Turn:
     def __init__(self, said: Callable[[str], None], over: Callable[[str], None], looking: Callable[[], None]) -> None:
         self.said, self.over, self.looking = said, over, looking
         self.any = False
+        self.text = ""
 
 
 class Companion:
     """One warm Claude process that reads and talks (the module's header owns
     what it may do); <folder> is all it can read. Turns are answered in the
-    order asked; an interrupted one ends early. <broken> is told, in plain
+    order asked, and Claude is sent one only when the one before is over, so
+    dropping a turn never touches another. <broken> is told, in plain
     words, when the process is gone, after every open turn has ended."""
 
     def __init__(self, folder: Path, settings: Settings, prompt: str, broken: Callable[[str], None]) -> None:
@@ -720,14 +722,24 @@ class Companion:
 
     def ask(self, text: str, turn: Turn) -> None:
         with self.lock:
+            turn.text = text
             self.turns.append(turn)
-            self._write({"type": "user", "message": {"role": "user", "content": text}})
+            if len(self.turns) == 1:
+                self._send_first()
 
-    def interrupt(self) -> None:
+    def _send_first(self) -> None:
+        self._write({"type": "user", "message": {"role": "user", "content": self.turns[0].text}})
+
+    def drop(self, turn: Turn) -> bool:
+        """Stops <turn>; True when it was still waiting, so Claude never sees it."""
         with self.lock:
-            if self.turns:
-                self._write({"type": "control_request", "request_id": secrets.token_hex(6),
-                             "request": {"subtype": "interrupt"}})
+            if turn not in self.turns:
+                return False
+            if turn is not self.turns[0]:
+                self.turns.remove(turn)
+                return True
+            self._write({"type": "control_request", "request_id": secrets.token_hex(6), "request": {"subtype": "interrupt"}})
+            return False
 
     def _read(self) -> None:
         for raw in self.process.stdout:
@@ -744,6 +756,8 @@ class Companion:
             elif message.get("type") == "result":
                 with self.lock:
                     self.turns.popleft()
+                    if self.turns:
+                        self._send_first()
                 failed = message.get("is_error") or message.get("subtype") != "success"
                 why = message.get("result") or " ".join(map(str, message.get("errors") or [])) or "Claude could not answer."
                 turn.over(str(why)[:300] if failed else "")
@@ -1211,35 +1225,35 @@ class Session:
             self._stage("called")
 
     def _cut_short(self) -> None:
-        """Stops the answer under way; words already shown stay."""
+        """Stops the answer under way; words already shown stay, and what
+        Claude was not told yet is told with the next one."""
         answer, self.answer = self.answer, None
         answer["dropped"] = True
         if answer["item"]["text"]:
             answer["item"]["done"] = True
             self._put(answer["item"])
             self.notes.append("your last answer was cut short, and nothing was passed on from it.")
-        self.companion.interrupt()
+        if self.companion.drop(answer["turn"]):
+            self.untold, self.notes = answer["untold"] + self.untold, answer["notes"] + self.notes
         self._stage("listening")
 
     def _speak(self, why: str) -> None:
         voices = {voice["n"]: voice["name"] for voice in self.voices}
-        lines = [f"[{voices[voice]}] {text}" for voice, text in self.untold]
         if self.status_new and time.time() - self.status_told > RECORDS_AGAIN_SECONDS:
             self.status_new, self.status_told = False, time.time()
-            lines.append(f"[Note: what is under way has changed since. Now:\n{self.status}]")
-        lines += [f"[Note: {note}]" for note in self.notes]
+            self.notes.append(f"what is under way has changed since. Now:\n{self.status}")
+        lines = [f"[{voices[voice]}] {text}" for voice, text in self.untold] + [f"[Note: {note}]" for note in self.notes]
         lines.append("[Note: you were called by name. Answer.]" if why == "name" else
                      "[Note: a question, then a pause. Nobody said your name. If it was meant for someone else in the room, "
                      "or needs no answer, write only (quiet).]")
-        self.untold, self.notes = [], []
-        answer = {"why": why, "ended": self.moments.ended, "fired": time.time(), "dropped": False, "spoken": Spoken(),
+        answer = {"why": why, "untold": self.untold, "notes": self.notes, "ended": self.moments.ended, "fired": time.time(), "dropped": False, "spoken": Spoken(),
                   "item": self._item("answer", text="", why=why, done=False, seconds=None)}
-        self.answer = answer
+        answer["turn"] = Turn(lambda piece: self._answering(answer, piece), lambda error: self._answered(answer, error),
+                              lambda: self._looking(answer))
+        self.answer, self.untold, self.notes = answer, [], []
         self.moments.reset()
         self._stage("thinking")
-        self.companion.ask("\n".join(lines), Turn(lambda piece: self._answering(answer, piece),
-                                                  lambda error: self._answered(answer, error),
-                                                  lambda: self._looking(answer)))
+        self.companion.ask("\n".join(lines), answer["turn"])
 
     def _looking(self, answer: Dict[str, Any]) -> None:
         with self.lock:
@@ -1470,13 +1484,14 @@ class Session:
         spoken = True
         try:
             heard = self.listener.finish(3.0)
+            if self.trouble.startswith("The connection to Deepgram dropped"):
+                self._say_trouble("")
             self._last_answers()
             with self.lock:
                 self.leaving = True
                 spoken = any(item["kind"] == "said" for item in self.items)
                 if not heard:
-                    before = "" if self.trouble.startswith("The connection to Deepgram dropped") else self.trouble
-                    self._say_trouble(f"{before} The last words were not heard, and nothing was passed on from them.".strip())
+                    self._say_trouble(f"{self.trouble} The last words were not heard, and nothing was passed on from them.".strip())
                     self.notes.append("the last words were not heard, and nothing was passed on from them.")
             until = time.time() + HANDOVER_WAIT_SECONDS
             for handing in self.handing:
