@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 Word = Dict[str, Any]
 Heard = Tuple[float, float, int]  # start, end and speaker of one word
@@ -46,9 +46,9 @@ EDGE_SECONDS = 0.2
 CLIP_GAP_SECONDS = 1.0  # a longer quiet is left out of a recording
 
 NAME = r"(?P<name>[A-Z][\w'’-]{1,30})"
-ENDS = r"(?=\s*(?:[.,!?]|$|speaking\b|here\b|[Aa]nd this is\b))"
 HELLO = r"(?:[Hh](?:i|ello|ey)[.,!]?\s+)"
 OPENS = HELLO + r"*(?:[Aa]nd,?\s+)?" + HELLO + "*"  # said by whoever gives the name after it
+ENDS = r"(?=\s*(?:[.,!?]|$|speaking\b|here\b|" + OPENS + r"(?:[Tt]his is|[Mm]y name(?: is|['’]s))\b))"
 INTRODUCED_RE = re.compile(r"(?:^|[.!?]\s+|\b(?=" + HELLO + r"))(?P<me>" + OPENS + r"[Tt]his is )" + NAME + ENDS
                            + r"|\b(?P<my>" + OPENS + r"[Mm]y name(?: is|['’]s) )" + NAME.replace("name", "own"))
 # Straight after one introduction the next needs no new sentence: "This is Alex, this is Sam."
@@ -197,15 +197,18 @@ class Recording:
 
 
 def who_is_who(known: Dict[int, Dict[int, float]], guessed: Dict[int, Dict[int, float]],
-               spoken: Dict[int, float], before: Dict[int, Dict[int, float]]) -> Tuple[Dict[int, Optional[int]], Dict[int, List[int]]]:
+               spoken: Dict[int, float], before: Dict[int, Dict[int, float]],
+               labels: Dict[int, Set[Any]]) -> Tuple[Dict[int, Optional[int]], Dict[int, List[int]]]:
     """Matches a recording's speakers to voices.
 
     <known> and <guessed> hold, for each voice, its seconds under each speaker:
     in sound known to be that voice's, and in words that only carry its live
     label. <spoken> is each speaker's seconds among the words, and <before>
-    holds, for each voice named in them, each speaker's seconds before that. Returns the voice
-    of each speaker (None: somebody new), and for a speaker under whom several
-    known voices lie, all of those, since this recording does not tell them apart."""
+    holds, for each voice named in them, each speaker's seconds before that in
+    words of other voices. <labels> are the live labels of each voice's words.
+    Returns the voice of each speaker (None: somebody new; left out: it cannot be
+    told), and for a speaker who may be any of several known voices, all of
+    those, since this recording does not tell them apart."""
     claims: Dict[int, List[int]] = {}
     for voice, by in known.items():
         if by:
@@ -226,14 +229,29 @@ def who_is_who(known: Dict[int, Dict[int, float]], guessed: Dict[int, Dict[int, 
             owner[speaker] = voice
         elif spoken[speaker] >= NEW_VOICE_SECONDS:
             loose.append(speaker)
-    # Somebody just introduced is still without a voice of their own, and here is one that nobody had before.
-    if len(free) == 1 and sum(known[free[0]].values()) < KNOWN_SECONDS:
-        for speaker in loose:
-            if before.get(free[0], {}).get(speaker, 0.0) < NEW_VOICE_SECONDS:
-                owner[speaker] = free[0]
-                loose.remove(speaker)
-                free = []
+    unsure: List[int] = []
+    if len(free) == 1:
+        # Two voices lie under one speaker, and one of them may be who talks under a loose one: the one whose live
+        # label those words have, if the two have labels of their own, or else the one of whom far less is known.
+        shared, pair = next((speaker, voices) for speaker, voices in claims.items() if len(voices) > 1)
+        told = {}
+        if all(labels.get(voice) for voice in pair) and not labels[pair[0]] & labels[pair[1]]:
+            for speaker in loose:
+                first, second = (guessed.get(voice, {}).get(speaker, 0.0) for voice in pair)
+                if first != second:
+                    told[speaker] = pair[0] if first > second else pair[1]
+        less = pair[1] if known[pair[0]][shared] >= 2 * known[pair[1]][shared] else None
+        for speaker in sorted(loose, key=lambda speaker: speaker not in told):
+            fits = [voice for voice in pair if sum(known[voice].values()) < KNOWN_SECONDS
+                    and before.get(voice, {}).get(speaker, 0.0) < NEW_VOICE_SECONDS]
+            voice = told.get(speaker, less)
+            if voice in fits:
+                owner[speaker], owner[shared] = voice, pair[0] if voice == pair[1] else pair[1]
+                free, unsure = [], []
                 break
+            if voice is None and fits:
+                unsure.append(speaker)
+        loose = [speaker for speaker in loose if speaker not in owner and speaker not in unsure]
     pairs = sorted(((seconds, voice, speaker) for voice, by in guessed.items() if not known.get(voice)
                     for speaker, seconds in by.items() if speaker in loose), reverse=True)
     for _, voice, speaker in pairs:
@@ -244,6 +262,7 @@ def who_is_who(known: Dict[int, Dict[int, float]], guessed: Dict[int, Dict[int, 
     alike = {speaker: voices for speaker, voices in
              ((speaker, [voice for voice in voices if voice == owner[speaker] or voice in free]) for speaker, voices in claims.items())
              if len(voices) > 1}
+    alike.update((speaker, pair) for speaker in unsure)
     return owner, alike
 
 
@@ -254,7 +273,7 @@ def judge(recording: Recording, answer: List[Heard], voices: Iterable[int]) -> T
     known = {voice: by for voice, by in known.items() if voice in voices}
     guessed: Dict[int, Dict[int, float]] = {}
     spoken: Dict[int, float] = {}
-    found = []
+    found, heard = [], []
     for said in stretches(recording.words):
         under: Dict[int, float] = {}
         for word in said:
@@ -262,6 +281,7 @@ def judge(recording: Recording, answer: List[Heard], voices: Iterable[int]) -> T
                 both = min(end, word["end"]) - max(start, word["start"])
                 if both > 0:
                     under[speaker] = under.get(speaker, 0.0) + both
+                    heard.append((word, speaker, both))
                     by = (known if word["sure"] else guessed).setdefault(word["voice"], {})
                     by[speaker] = by.get(speaker, 0.0) + both
         if under:
@@ -269,11 +289,13 @@ def judge(recording: Recording, answer: List[Heard], voices: Iterable[int]) -> T
             spoken[speaker] = spoken.get(speaker, 0.0) + spoken_seconds(said)
             found.append((said, speaker))
     before: Dict[int, Dict[int, float]] = {}
+    labels: Dict[int, Set[Any]] = {}
     for word in recording.words:
+        labels.setdefault(word["voice"], set()).add(word["live"])
         if word["sure"] and word["voice"] not in before:
             by = before[word["voice"]] = {}
-            for start, end, speaker in places:
-                if end <= word["start"]:
-                    by[speaker] = by.get(speaker, 0.0) + end - start
-    owner, alike = who_is_who(known, guessed, spoken, before)
+            for other, speaker, seconds in heard:
+                if other["start"] < word["start"] and other["voice"] != word["voice"]:
+                    by[speaker] = by.get(speaker, 0.0) + seconds
+    owner, alike = who_is_who(known, guessed, spoken, before, labels)
     return found, owner, alike

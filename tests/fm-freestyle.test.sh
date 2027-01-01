@@ -183,11 +183,12 @@ KEY = "test-deepgram-key-123"
 class Ears:
     """Deepgram: accepts the live sound and says what it is told to. A recording
     gets a speaker for each value its samples have (Page.speak), all of them
-    the same one while <apart> is False, and is refused while it is None."""
+    the same one while <apart> is False, and is refused while it is None. A
+    value in <mixed> is taken for the other one it gives."""
 
     def __init__(self, refuse=0):
         self.refuse, self.asks, self.sound, self.conn, self.dead, self.down = refuse, [], 0, None, False, False
-        self.apart, self.slow, self.again = None, 0, []
+        self.apart, self.slow, self.again, self.mixed = None, 0, [], {}
         self.open = threading.Event()
         self.open.set()
         self.server = socket.create_server(("127.0.0.1", 0))
@@ -228,6 +229,7 @@ class Ears:
         values, words = [], []
         for at in range(0, len(sound) - 1600, 1600):
             value = struct.unpack_from("<h", sound, at)[0]
+            value = self.mixed.get(value, value)
             if value:
                 values += [] if value in values else [value]
                 words.append({"start": at / 32000, "end": at / 32000 + 0.05, "speaker": values.index(value) if self.apart else 0})
@@ -1034,6 +1036,21 @@ def what_it_needs_is_said_when_two_voices_sound_the_same():
     page.stop()
 
 
+def words_that_may_be_either_persons_stay_where_they_are():
+    ears = Ears()
+    page = Page("either", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    # Both introductions sound like one person, and whoever talks on sounds like another.
+    ears.apart, ears.mixed = True, {2000: 1000}
+    page.speak(ears, (1, "This is Alex."), (2, "This is Sam."), (3, "I came by the early train today."))
+    hint = until(lambda: page.saw("hint"), "it says what it needs")[-1]["hint"]
+    assert "Alex" in hint and "Sam" in hint, hint
+    same(page.turns(), [("Alex", "This is Alex."), ("Sam", "This is Sam. I came by the early train today.")], "no line moves")
+    same([v["name"] for v in page.call_state()["voices"]], ["Alex", "Sam"], "and nobody is made up")
+    page.stop_and_forget()
+
+
 def an_introduction_may_begin_with_and():
     ears = Ears()
     page = Page("and", ears)
@@ -1221,12 +1238,12 @@ def a_new_voice_gets_the_name_just_given_and_no_other():
     import fm_freestyle_voices as v
 
     def heard_as(samples_of, words, speaker_of):
-        """judge on sound made of one value a person; words are (person, seconds, voice, sure)."""
+        """judge on sound made of one value a person; words are (person, seconds, voice, sure, live label or else 0)."""
         sound, said = v.Sound(16000), []
         samples, at = v.Samples(sound), 0
-        for person, seconds, voice, sure in samples_of + words:
+        for person, seconds, voice, sure, *live in samples_of + words:
             end = sound.add(struct.pack("<h", person) * int(16000 * seconds))
-            word = dict(text="Words.", start=at, end=end, voice=voice, sure=sure, line=1)
+            word = dict(text="Words.", start=at, end=end, voice=voice, sure=sure, line=1, live=(0, *(live or [0])))
             samples.learn(voice, [word]) if len(said) < len(samples_of) else None
             said.append(word)
             at = end
@@ -1237,17 +1254,27 @@ def a_new_voice_gets_the_name_just_given_and_no_other():
             if value:
                 answer.append((place / 32000, place / 32000 + 0.05, speaker_of[value]))
         _, owner, alike = v.judge(recording, answer, [1, 2, 3])
-        return owner, alike
+        return owner, {speaker: sorted(voices) for speaker, voices in alike.items()}
 
     # Persons 1 and 2 are Alex and Sam, whose sound so far is under one speaker; whoever 3 is has another.
     merged = {1: 0, 2: 0, 3: 1}
     same(heard_as([(1, 6, 1, 0)], [(2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "Sam was just introduced, and then a new voice speaks")
-    same(heard_as([(1, 6, 1, 0)], [(2, 1.2, 2, v.LIKELY), (3, 3, 3, 0)], merged), ({0: 1, 1: 2}, {}), "also under a live label of its own")
-    same(heard_as([(1, 6, 1, 0)], [(3, 3, 3, 0), (2, 1.2, 2, v.LIKELY)], merged), ({0: 1, 1: 3}, {0: [1, 2]}), "but not somebody who was there before Sam")
+    same(heard_as([(1, 6, 1, 0)], [(2, 1.2, 2, v.LIKELY), (3, 3, 3, 0, 1)], merged), ({0: 1, 1: 2}, {}), "also under a live label of its own")
+    same(heard_as([(1, 6, 1, 0)], [(3, 3, 3, 0, 1), (2, 1.2, 2, v.LIKELY)], merged), ({0: 1, 1: 3}, {0: [1, 2]}), "but not somebody who was there before Sam")
     same(heard_as([(1, 6, 1, 0)], [(3, 3, 1, 0), (2, 1.2, 2, v.LIKELY)], merged), ({0: 1, 1: None}, {0: [1, 2]}), "also when the live label was Alex's")
     same(heard_as([(1, 6, 1, 0)], [(3, 0.3, 1, 0), (2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "one short word before it does not count")
-    same(heard_as([], [(1, 1.5, 1, v.LIKELY), (2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "two introductions in a row, and then one talks on")
-    same(heard_as([(1, 6, 1, 0)], [(2, 5, 2, v.LIKELY), (3, 3, 3, 0)], merged), ({0: 1, 1: 3}, {0: [1, 2]}), "nor once Sam is known well")
+    same(heard_as([(1, 6, 1, 0)], [(3, 3, 2, 0, 1), (2, 1.2, 2, v.LIKELY, 1)], merged), ({0: 1, 1: 2}, {}), "what Sam said before giving the name is Sam's")
+
+    # No sample yet: live labels of their own say who of the two is heard under the other speaker.
+    for alex, sam in ((1.5, 1.2), (1.2, 1.5)):
+        same(heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY, 1), (3, 3, 2, 0, 1)], merged), ({0: 1, 1: 2}, {}), "Sam talks on")
+        same(heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY, 1), (3, 3, 1, 0)], merged), ({0: 2, 1: 1}, {}), "Alex talks on")
+        # Under one live label the words after both names prove nothing, whoever of the two it is.
+        same(heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY), (3, 3, 2, 0)], merged)[1], {0: [1, 2], 1: [1, 2]}, "it cannot be told")
+        assert 1 not in heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY), (3, 3, 2, 0)], merged)[0], "so those words stay where they are"
+    same(heard_as([], [(1, 1.2, 1, v.LIKELY), (1, 3, 1, 0), (3, 6, 2, 0, 1), (2, 1.2, 2, v.LIKELY, 1)], merged), ({0: 1, 1: 2}, {}), "both talked, and no name is swapped")
+    same(heard_as([], [(1, 3, 1, v.LIKELY), (2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "far more is known of Alex")
+    same(heard_as([(1, 6, 1, 0)], [(2, 5, 2, v.LIKELY), (3, 3, 3, 0, 1)], merged), ({0: 1, 1: 3}, {0: [1, 2]}), "nor once Sam is known well")
 
 
 def a_voice_is_known_by_its_sample_later_on():
@@ -1255,7 +1282,7 @@ def a_voice_is_known_by_its_sample_later_on():
     import fm_freestyle_voices as v
     sound = v.Sound(16000)
     lay = lambda value, seconds: sound.add(struct.pack("<h", value) * int(16000 * seconds))
-    word = lambda text, start, end, voice, sure=0: dict(text=text, start=start, end=end, voice=voice, sure=sure, line=1)
+    word = lambda text, start, end, voice, sure=0: dict(text=text, start=start, end=end, voice=voice, sure=sure, line=1, live=(0, 0))
     samples = v.Samples(sound)
     lay(1, 5), lay(2, 5)
     samples.learn(1, [word("long", 0, 5, 1)])
@@ -1280,7 +1307,9 @@ def a_voice_is_known_by_its_sample_later_on():
     for said, want in (("This is Alex. This is Sam.", ["Alex", "Sam"]), ("This is Alex, this is Sam.", ["Alex", "Sam"]),
                        ("This is Alex and this is Sam.", ["Alex", "Sam"]), ("Hi, this is Sam speaking.", ["Sam"]),
                        ("This is Alex. And this is Sam, hello.", ["Alex", "Sam"]), ("And this is Sam.", ["Sam"]), ("And hi, this is Sam.", ["Sam"]),
-                       ("It rains. And this is Sam.", ["Sam"]), ("And this is great.", []), ("We went and this is June.", []),
+                       ("It rains. And this is Sam.", ["Sam"]),
+                       ("This is Alex and my name is Sam.", ["Alex", "Sam"]), ("This is Alex and hi, this is Sam.", ["Alex", "Sam"]),
+                       ("This is Alex hi this is Sam.", ["Alex", "Sam"]), ("This is Alex my name's Sam.", ["Alex", "Sam"]), ("And this is great.", []), ("We went and this is June.", []),
                        ("My name's Alex.", ["Alex"]), ("I think this is June. This is great.", [])):
         same([name for _, _, name, _ in v.introductions([{"text": one} for one in said.split()])], want, said)
 
@@ -1387,7 +1416,8 @@ CASES = [off_until_turned_on_and_plain_about_what_is_missing, a_conversation_fro
          claude_is_given_only_what_it_may_read, shared_preferences_still_reach_second_mates_meanwhile, an_answer_that_fails_is_said_or_asked_again,
          a_connection_that_goes_silent_is_opened_again_with_its_sound, a_quiet_room_keeps_its_connection,
          one_conversation_ends_while_the_next_begins, two_people_the_live_labels_take_for_one_are_told_apart,
-         what_it_needs_is_said_when_two_voices_sound_the_same, an_introduction_may_begin_with_and, one_press_puts_a_line_right,
+         what_it_needs_is_said_when_two_voices_sound_the_same, words_that_may_be_either_persons_stay_where_they_are,
+         an_introduction_may_begin_with_and, one_press_puts_a_line_right,
          an_old_line_put_right_leaves_who_is_talking_now, a_press_that_fails_says_so_for_a_moment, a_second_person_heard_late_is_one_new_voice,
          the_last_words_are_heard_again_after_a_listen_under_way, no_sound_is_held_after_the_end,
          a_new_voice_gets_the_name_just_given_and_no_other, a_voice_is_known_by_its_sample_later_on,
