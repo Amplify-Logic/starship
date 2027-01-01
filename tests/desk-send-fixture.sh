@@ -45,7 +45,9 @@
 # started a turn. agy shows a bracketed paste's lines as they are and folds
 # one over 800 characters into `[Pasted text #N M chars]`. The agent file
 # names the harness Herdr's `agent get` reports, and agent-status overrides
-# the status it reports.
+# the status it reports. Claude's box reads a letter typed with a combining
+# mark back as the one precomposed letter, as herdr reads the cell a terminal
+# draws them in (verified live, herdr 0.9.5 with Claude 2.1.345).
 
 desk_fixture_pane_env() {  # <tmux|herdr> <fixture-dir>; sets caller's pane_env
   local dir=$2
@@ -148,6 +150,12 @@ case "${1:-} ${2:-}" in
     else
       draft=$(cat "$dir/draft" 2>/dev/null)
     fi
+    case "$draft" in
+      *[![:ascii:]]*)
+        draft=$(printf '%s' "$draft" | python3 -c 'import sys, unicodedata
+text = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
+sys.stdout.buffer.write(unicodedata.normalize("NFC", text).encode("utf-8", "surrogateescape"))' 2>/dev/null) ;;
+    esac
     row="❯"$'\302\240'"${esc}[0m"
     if [ -n "$draft" ] && [ -e "$dir/wrap" ]; then
       row+="${esc}[38;2;255;255;255m${draft:0:40}"
