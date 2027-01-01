@@ -24,7 +24,8 @@
 # 0.8 seconds follows, or the segment reaches 12 seconds; the vocabulary's
 # rewrites below apply to each segment's text. A response with no words gives
 # an empty list.
-# --segments and --check-key always use Deepgram, whatever config/stt selects.
+# --segments, --check-key and --live-query always use Deepgram, whatever
+# config/stt selects.
 #
 # Provider: `primary = deepgram` (the default) or `primary = elevenlabs` in the
 # home's private config/stt (docs/fork-configuration.md owns the file).

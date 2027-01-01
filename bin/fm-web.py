@@ -10,7 +10,7 @@ visit, or as a ?code= that `fm-web.py signin-code` made and that works once
 within SIGNIN_CODE_SECONDS, either of which sets an HttpOnly SameSite=Strict
 cookie and redirects to a clean URL, and as that cookie afterwards. The only
 exceptions are the files that hold nothing private: the page's look and rules
-(/settings.js, /view.js, /front.js), its icons and its web app manifest, so a browser can
+(/settings.js, /view.js, /front.js, /freestyle.js, /freestyle-ears.js), its icons and its web app manifest, so a browser can
 install the page as its own app; and the address itself, which without the
 cookie shows a page saying what this is and how to get in. The Host header must name this loopback
 port on 127.0.0.1, so a rebound DNS name cannot reach the page.

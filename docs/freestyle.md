@@ -39,6 +39,7 @@ Every setting is listed in [configuration](fork-configuration.md#freestyle-confi
   The microphone stays on, and the red button in the header says so, also when the header is folded.
 
 It ends by itself when the page closes, or after half an hour in which nobody says a word.
+It also ends when Deepgram refuses the connection or Claude cannot be kept running, and the page then says why.
 
 ## What it knows and can do
 

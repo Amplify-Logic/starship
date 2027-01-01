@@ -79,7 +79,7 @@ A question Claude Code shows before the session starts, such as the folder trust
 The page reads that prompt from the first mate's own terminal screen every second or two through `bin/fm-desk-voice.sh prompt`, which types nothing, so the line clears within a couple of seconds of the answer.
 The page only shows the prompt; answer it in the terminal.
 Esc stops the first mate's turn from the page, as Esc does in its terminal; there is no Stop button, and the live line says `esc to stop` while it works.
-Esc stops only while the first mate itself is working and its chat is on screen, and never where typed words would be lost: it does nothing in a message box that holds words, and an open sheet, confirmation or project tab takes Esc first.
+Esc stops only while the first mate itself is working and its chat is on screen, and never where typed words would be lost: it does nothing in a message box that holds words, and an open sheet, confirmation, project tab or Freestyle view takes Esc first.
 The page then says in plain words whether it stopped, or that Esc was pressed but the first mate still shows as working, or why nothing was pressed.
 `POST /api/stop` hands the press to `bin/fm-desk-voice.sh stop`, which presses the interrupt key into the first mate's own pane and types no text, and the page counts it stopped only once the conversation shows the turn ended.
 A message you send while the first mate works, from the page, the terminal or the desk floater, shows at once below that line as a faded bubble marked `Waiting, Firstmate will read it next`.
@@ -339,8 +339,8 @@ The page lists only the mates `bin/fm-direct-line.sh list` shows with the direct
 - Every request must carry a Host of `127.0.0.1:<port>`, so a page using DNS rebinding cannot reach it.
 - Every POST also needs the page's CSRF header, a same-origin Origin when the browser sends one, and no cross-site fetch metadata.
   A custom header cannot be sent cross-origin without a preflight the server never answers.
-- Pages carry a strict Content-Security-Policy with per-response nonces, and all transcript text is escaped before Markdown is applied; only http and https links become links.
-- The request log, `state/web/web.log`, records paths only, never the token or a code, and leaves out the page's successful polls and its in-front beats.
+- Pages carry a strict Content-Security-Policy with per-response nonces, plus the address of Freestyle's one microphone script, which cannot carry a nonce, and all transcript text is escaped before Markdown is applied; only http and https links become links.
+- The request log, `state/web/web.log`, records paths only, never the token or a code, and leaves out the page's successful polls, its in-front beats and the posts that carry Freestyle's sound.
 - A button reaches the same guards as a send, then only `bin/fm-factory.py act`, with only the fields the pane's keys take; the server writes no note itself.
 - A worker's screen is served only with the cookie, only for a job name the screen marks `live`, and only by a GET that reads through `bin/fm-peek.sh`; nothing on the page can type into a worker.
 - The server never takes the session lock, never drains wakes, and never writes backlog or fleet state.

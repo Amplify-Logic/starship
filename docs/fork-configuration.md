@@ -910,6 +910,7 @@ The script's header owns the mechanics, and [`desk-floater.md`](desk-floater.md#
 
 Optional, private, gitignored, and not inherited by secondmate homes.
 It teaches the desk floater's transcription (`bin/fm-deepgram-stt.sh`) the names and addresses this home's captain says, so a spoken email address arrives written correctly.
+[Freestyle](freestyle.md#limits) uses its key terms only, not its rewrites.
 Absent, transcription behaves exactly as without it.
 Lines starting with `#` and blank lines are ignored.
 A plain line is a key term, sent to Deepgram, or to ElevenLabs as its `keyterms`, as a recognition hint for that request.
@@ -928,7 +929,7 @@ The script's header owns the hint parameters, the term caps, and the matching ru
 Optional, private, gitignored, and not inherited by secondmate homes.
 It chooses the engine `bin/fm-deepgram-stt.sh` transcribes with.
 Absent, transcription uses Deepgram.
-The call recorder's Deepgram engine (`--segments`) and `--check-key` always use Deepgram, whatever this file selects.
+The call recorder's Deepgram engine (`--segments`), `--check-key` and [Freestyle](#freestyle-configfreestyle) always use Deepgram, whatever this file selects.
 Each line is `key = value`; `#` comment lines and unknown keys are ignored, and the last assignment wins.
 
 | Key | Values | Default | Effect |
