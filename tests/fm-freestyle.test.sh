@@ -788,8 +788,21 @@ def shared_preferences_still_reach_second_mates_meanwhile():
 
 
 def a_home_of_many_files_does_not_delay_the_first_answer():
-    ears, count = Ears(), 16000
-    page = Page("many", ears)
+    # Each link takes 10 ms here, so on any disk the filling lasts 40 s, longer
+    # than all the waits below together.
+    ears, count = Ears(), 4000
+    slow = os.path.join(TMP, "slow-links.py")
+    with open(slow, "w") as out:
+        out.write("""import os, runpy, sys, time
+link = os.link
+def slow_link(*args, **more):
+    time.sleep(0.01)
+    link(*args, **more)
+os.link = slow_link
+sys.path.insert(0, %r)
+runpy.run_path(%r, run_name="__main__")
+""" % (os.path.join(ROOT, "bin"), os.path.join(ROOT, "bin/fm-web.py")))
+    page = Page("many", ears, code=slow)
     for i in range(count):
         folder = page.home + "/data/old-%d" % (i // 100)
         if i % 100 == 0:

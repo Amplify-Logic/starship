@@ -1160,10 +1160,12 @@ test_the_mirror_shows_the_terminal_status_row() {
   write_screen "$home"
   printf '\033[1m⚓ Opus\033[0m\033[2m·\033[0mhigh \033[2m│\033[0m \033[92m🧠35%%\033[0m \033[91;1m👁 not watching\033[0m \033[95m1 ready to merge\033[0m\n' > "$home/status.row"
   serve_home "$home"
-  page=$(curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/")
+  # Handed over as a file: the page is longer than Linux lets one argument be.
+  page=$home/page.html
+  curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/" > "$page"
   python3 - "$page" <<'PY' || fail "the status row should sit under the message box, after it and not in the header"
 import sys
-page = sys.argv[1]
+page = open(sys.argv[1], encoding="utf-8").read()
 row, box, header = page.find('id="statusrow"'), page.find('id="input"'), page.find('</header>')
 sys.exit(0 if header < box < row else 1)
 PY
