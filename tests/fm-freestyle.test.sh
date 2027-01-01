@@ -1190,7 +1190,7 @@ def reach(*_):
     seen, held = set(), 0
     while left:
         one = left.pop()
-        if id(one) in seen or isinstance(one, (type, types.ModuleType, types.FunctionType, types.FrameType)):
+        if id(one) in seen or isinstance(one, (type, types.ModuleType, type(reach), type(sys._getframe()))):
             continue
         seen.add(id(one))
         if isinstance(one, (bytes, bytearray)):
