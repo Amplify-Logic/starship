@@ -1338,7 +1338,20 @@ def a_voice_is_known_by_its_sample_later_on():
                        ("This is Alex hi Alex this is Sam.", [(0, "Alex"), (3, "Sam")]),
                        ("This is Alex hello Alex my name is Sam.", [(0, "Alex"), (3, "Sam")]),
                        ("This is Alex hi this is Sam.", [(0, "Alex"), (3, "Sam")]),
-                       ("Hi Alex, this is great.", []), ("Hi " * 40, [])):
+                       ("This is Alex. Hi there, this is Sam.", [(0, "Alex"), (3, "Sam")]),
+                       ("This is Alex, hi there, this is Sam.", [(0, "Alex"), (3, "Sam")]),
+                       ("This is Alex hi there this is Sam.", [(0, "Alex"), (3, "Sam")]),
+                       ("Hi there, this is Sam.", [(0, "Sam")]), ("Hey everyone, this is Sam.", [(0, "Sam")]),
+                       ("Hi all, this is Sam.", [(0, "Sam")]), ("Hey guys, this is Sam.", [(0, "Sam")]),
+                       ("Hi both, this is Sam.", [(0, "Sam")]), ("Hi again, this is Sam.", [(0, "Sam")]),
+                       ("Hello everybody, my name is Sam.", [(0, "Sam")]),
+                       ("Hi Alex and Jo, this is Sam.", [(0, "Sam")]), ("Hi Alex Smith, this is Sam.", [(0, "Sam")]),
+                       ("Good morning, this is Sam.", [(0, "Sam")]), ("Good afternoon Alex, this is Sam.", [(0, "Sam")]),
+                       ("This is Alex. Good evening everyone, my name is Sam.", [(0, "Alex"), (3, "Sam")]),
+                       ("This is Alex good morning this is Sam.", [(0, "Alex"), (3, "Sam")]),
+                       ("Hi, I think this is June.", []), ("Hi there, I think this is June.", []), ("Good morning, this is great.", []),
+                       ("Hi Alex, this is great.", []), ("Hi " * 40, []), ("Hi there " * 40, []),
+                       ("Good morning Alex and Jo, " * 40, [])):
         same([(first, name) for first, _, name, _ in v.introductions([{"text": one} for one in said.split()])], want, said)
 
 

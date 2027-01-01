@@ -47,8 +47,10 @@ CLIP_GAP_SECONDS = 1.0  # a longer quiet is left out of a recording
 
 CALLED = r"[A-Z][\w'’-]{1,30}"
 NAME = r"(?P<name>" + CALLED + ")"
-HI = r"[Hh](?:i|ello|ey)\b"
-HELLO = r"(?:" + HI + r"[.,!]?\s+(?:(?!" + HI + ")" + CALLED + r"[.,!]?\s+)?)"  # "Hi," or "Hi Alex,"
+HI = r"(?:[Hh](?:i|ello|ey)|[Gg]ood\s+(?:morning|afternoon|evening))\b"
+GREETED = r"(?!" + HI + r")(?:" + CALLED + r"|(?:there|everyone|everybody|all|guys|both|again)\b)"
+# "Hi," or "Hi Alex," or "Good morning Alex and Jo,"
+HELLO = r"(?:" + HI + r"[.,!]?\s+(?:" + GREETED + r"(?:,?\s+(?:and\s+)?" + GREETED + r")?[.,!]?\s+)?)"
 OPENS = HELLO + r"*(?:[Aa]nd,?\s+)?" + HELLO + "*"  # said by whoever gives the name after it
 ENDS = r"(?=\s*(?:[.,!?]|$|speaking\b|here\b|" + OPENS + r"(?:[Tt]his is|[Mm]y name(?: is|['’]s))\b))"
 INTRODUCED_RE = re.compile(r"(?:^|[.!?]\s+|\b(?=" + HELLO + r"))(?P<me>" + OPENS + r"[Tt]his is )" + NAME + ENDS
