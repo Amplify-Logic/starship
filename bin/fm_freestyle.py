@@ -9,7 +9,7 @@ microphone, and one more ends the conversation. In between:
   Starship's turn -> Companion, one warm Claude process -> words to the page
   the same sound once more, as a recording -> Deepgram -> whose words they were
 
-Nothing is read twice: the sound streams on as it arrives, and the Companion is a
+No answer waits for a recording: the sound streams on as it arrives, and the Companion is a
 single `claude -p` process that stays open from the press to the end, so an
 answer starts without starting anything.
 
@@ -21,7 +21,7 @@ line, a file, or the Companion's environment.
 Deepgram's live labels alone do not tell similar voices apart, so Session has
 the last words heard a second time in the background, and puts each line under
 the right voice a few seconds after it showed; bin/fm_freestyle_voices.py owns
-how. No answer waits for it. Somebody who says a name other than the one their
+how. Somebody who says a name other than the one their
 voice already has gets a voice of their own at once, and while the second
 listen cannot tell the two apart the page says what would help.
 
