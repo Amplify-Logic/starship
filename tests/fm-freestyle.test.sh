@@ -12,7 +12,9 @@
 # an answer after a call, after an open question, and the quiet choice; people
 # talking on before and during an answer; work handed over and its outcome
 # shown; a call heard just before the end still answered, with its work passed
-# on and its outcome in the summary; what Claude may read; what is kept,
+# on and its outcome in the summary; last words that were not heard; work whose
+# passing on fails, hangs or cannot be told; what Claude may read, and a home
+# of many files that does not delay it; what is kept,
 # deleted and refused; a dropped and a silent connection, and a quiet room; a
 # refused key; Claude failing and stopping; one conversation ending while the
 # next begins, also through the page's own script; and a code update that waits
@@ -170,7 +172,7 @@ class Ears:
     """Deepgram's live endpoint: accepts the sound and says what it is told to."""
 
     def __init__(self, refuse=0):
-        self.refuse, self.asks, self.sound, self.conn, self.dead = refuse, [], 0, None, False
+        self.refuse, self.asks, self.sound, self.conn, self.dead, self.down = refuse, [], 0, None, False, False
         self.server = socket.create_server(("127.0.0.1", 0))
         self.url = "ws://127.0.0.1:%d/v1/listen" % self.server.getsockname()[1]
         threading.Thread(target=self.serve, daemon=True).start()
@@ -178,6 +180,9 @@ class Ears:
     def serve(self):
         while True:
             conn, _ = self.server.accept()
+            if self.down:
+                conn.close()
+                continue
             head = b""
             while b"\r\n\r\n" not in head:
                 head += conn.recv(4096)
@@ -207,7 +212,7 @@ class Ears:
                 self.sound += size
             elif head[0] & 15 == 9 and not self.dead:
                 conn.sendall(b"\x8a\x00")
-            elif b"CloseStream" in data:
+            elif b"CloseStream" in data and not self.dead:
                 conn.sendall(b"\x88\x00")
                 conn.close()
                 return
@@ -261,7 +266,7 @@ class Page:
         self.headers["Cookie"] = answer[1].getheader("Set-Cookie").split(";")[0]
         self.html = self.call("GET", "/", raw=True)[2].decode()
         self.headers["X-FM-CSRF"] = re.search(r'data-csrf="([^"]+)"', self.html).group(1)
-        self.events, self.talking = [], False
+        self.events, self.talking, self.sent = [], False, 0
 
     def write(self, name, text):
         with open(os.path.join(self.home, name), "w") as out:
@@ -296,6 +301,7 @@ class Page:
     def microphone(self):
         while self.talking:
             self.call("POST", "/api/freestyle/audio?id=" + self.id, b"\0\0" * 1600, raw=True)
+            self.sent += 3200
             time.sleep(0.1)
 
     def follow(self):
@@ -315,7 +321,15 @@ class Page:
     def stop(self):
         self.talking = False
         assert self.act(do="stop")[0] == 200
-        return until(lambda: self.saw("ended"), "the conversation is saved", 40)[0]
+        return until(lambda: self.saw("ended"), "the conversation is saved", 60)[0]
+
+    def drawn(self, events):
+        """What the page's own script shows after these events."""
+        script = os.path.join(self.home, "freestyle.js")
+        with open(script, "wb") as out:
+            out.write(self.call("GET", "/freestyle.js", raw=True)[2])
+        return json.loads(subprocess.run(["node", os.path.join(TMP, "page.js"), script], input=json.dumps(events), text=True, check=True,
+                                         capture_output=True).stdout)
 
     def kept(self):
         return json.loads(self.read("data/freestyle/%s/session.json" % self.id))
@@ -522,33 +536,84 @@ def a_last_call_that_takes_too_long_is_said_plainly():
     assert "nothing was passed on" in page.lines("claude.asked")[-1], "the summary knows"
 
 
-def the_end_waits_for_what_became_of_the_work():
-    def with_inbox(name, script):
-        root = os.path.join(TMP, name + "-root")
-        os.makedirs(root + "/bin")
-        for part in os.listdir(ROOT):
-            if part not in ("bin", ".git"):
-                os.symlink(os.path.join(ROOT, part), os.path.join(root, part))
-        for part in os.listdir(ROOT + "/bin"):
-            if part not in ("fm-inbox.sh", "__pycache__"):
-                os.symlink(os.path.join(ROOT, "bin", part), os.path.join(root, "bin", part))
-        with open(root + "/bin/fm-inbox.sh", "w") as out:
-            out.write("#!/bin/sh\n" + script + '\nexec "%s/bin/fm-inbox.sh" "$@"\n' % ROOT)
-        os.chmod(root + "/bin/fm-inbox.sh", 0o755)
+def last_words_that_were_not_heard_are_said_plainly():
+    for name, words in (("unheard-none", None), ("unheard-after", "We could go to the lake.")):
         ears = Ears()
-        page = Page(name, ears, root=root)
+        page = Page(name, ears)
         page.start()
         until(lambda: page.saw("stage", stage="listening"), "it is ready")
-        ears.say((0, "Starship, please build us a page."))
-        until(lambda: page.items("handover"), "the work is on its way")
-        page.stop()
-        return page
+        if words:
+            ears.say((0, words))
+            until(lambda: page.items("said"), "the words")
+            ears.dead = True  # it takes the sound and never answers again
+        else:
+            ears.down = True
+            ears.conn.shutdown(socket.SHUT_RDWR)
+            until(lambda: "dropped" in str(page.troubles()), "the connection is gone")
+        time.sleep(0.5)
+        same(page.stop()["kept"], bool(words), "only written words are kept")
+        assert "last words were not heard, and nothing was passed on" in page.troubles()[-1], page.troubles()
+        assert "Trying again" not in page.troubles()[-1], page.troubles()
+        if words:
+            assert "last words were not heard, and nothing was passed on" in page.lines("claude.asked")[-1], "the summary is told"
+        if shutil.which("node"):
+            shown = page.drawn(page.events)["log"]
+            assert "last words were not heard" in shown and "Nothing was said" not in shown, shown
+
+
+def with_inbox(name, script):
+    """A conversation that asks for work and is ended at once, with <script> run before the real inbox command."""
+    root = os.path.join(TMP, name + "-root")
+    os.makedirs(root + "/bin")
+    for part in os.listdir(ROOT):
+        if part not in ("bin", ".git"):
+            os.symlink(os.path.join(ROOT, part), os.path.join(root, part))
+    for part in os.listdir(ROOT + "/bin"):
+        if part not in ("fm-inbox.sh", "__pycache__"):
+            os.symlink(os.path.join(ROOT, "bin", part), os.path.join(root, "bin", part))
+    with open(root + "/bin/fm-inbox.sh", "w") as out:
+        out.write('#!/bin/sh\nreal="%s/bin/fm-inbox.sh"\n%s\nexec "$real" "$@"\n' % (ROOT, script))
+    os.chmod(root + "/bin/fm-inbox.sh", 0o755)
+    ears = Ears()
+    page = Page(name, ears, root=root)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.say((0, "Starship, please build us a page."))
+    until(lambda: page.items("handover"), "the work is on its way")
+    page.stop()
+    return page
+
+
+def work_saved_before_the_inbox_hung_counts_as_passed_on():
+    page = with_inbox("hanging", """case $1 in
+      note) "$real" "$@" >/dev/null; exec sleep 90 ;;
+      receipts) sleep 4 ;;
+    esac""")
+    handed = [i for i in page.kept()["items"] if i["kind"] == "handover"][0]
+    same((handed["state"], [handed["note"]]), ("sent", [os.path.basename(p)[:-5] for p in glob.glob(page.home + "/state/inbox/*.note")]),
+         "the note that is there is found")
+    assert "nothing was started" not in page.lines("claude.asked")[-1], "and nobody is told otherwise"
+
+
+def work_that_may_or_may_not_have_arrived_is_said_so():
+    page = with_inbox("unsure", 'case $1 in note) "$real" "$@" >/dev/null; exit 1 ;; receipts) exit 1 ;; esac')
+    same([i["state"] for i in page.kept()["items"] if i["kind"] == "handover"], ["unsure"], "it is kept as not known")
+    asked = page.lines("claude.asked")[-1]
+    assert "not known whether the request reached" in asked and "nothing was started" not in asked, asked
+    assert "Not known whether it reached the main first mate" in page.read("data/freestyle/%s/conversation.md" % page.id)
+    if shutil.which("node"):
+        shown = page.drawn(page.events)["log"]
+        assert "not known whether this reached the main first mate" in shown and "nothing was started" not in shown, shown
+
+
+def the_end_waits_for_what_became_of_the_work():
     page = with_inbox("slow", '[ "$1" != note ] || sleep 2')
     handed = [i for i in page.kept()["items"] if i["kind"] == "handover"][0]
     assert handed["state"] == "sent" and handed["note"], handed
     page = with_inbox("failing", '[ "$1" != note ] || { sleep 1; exit 1; }')
     same([i["state"] for i in page.kept()["items"] if i["kind"] == "handover"], ["failed"], "it is kept as not passed on")
     same(page.items("handover")[0]["state"], "failed", "and shown so")
+    assert "Could not be handed to the main first mate" in page.read("data/freestyle/%s/conversation.md" % page.id)
     assert "could not be passed to the main first mate" in page.lines("claude.asked")[-1], "the summary is told"
 
 
@@ -568,7 +633,10 @@ def claude_is_given_only_what_it_may_read():
     page.start()
     until(lambda: page.saw("stage", stage="listening"), "it is ready")
     started = page.lines("claude.start")[0]
-    same(started["files"], readable, "its folder holds the notes, plans, reports and backlog, and nothing else")
+    there = lambda shelf: sorted(os.path.relpath(os.path.join(at, name), shelf) for at, _, names in os.walk(shelf) for name in names)
+    until(lambda: there(started["cwd"]) == readable, "its folder holds the notes, plans, reports and backlog")
+    time.sleep(0.5)
+    same(there(started["cwd"]), readable, "and nothing else")
     for name in private + ["notes/linked.md"]:
         assert name not in started["prompt"], name + " is not even named"
     for name in readable:
@@ -583,15 +651,41 @@ def claude_is_given_only_what_it_may_read():
     from pathlib import Path
     import fm_freestyle
     data, shelf = Path(page.home) / "data", Path(page.home) / "shelf"
-    there = lambda: sorted(str(p.relative_to(shelf)) for p in shelf.rglob("*") if p.is_file())
-    fm_freestyle.fill_shelf(data, shelf)
+    shelf.mkdir()
+    fill = lambda: fm_freestyle.fill_shelf(data, shelf, fm_freestyle.readable_files(data), lambda: True)
+    fill()
     os.unlink(str(data / "trips/costs.csv"))
     page.write("data/notes/new.md", "new\n")
     page.write("data/plan.tmp", "a newer plan\n")
     os.replace(str(data / "plan.tmp"), str(data / "trips/plan.md"))
-    fm_freestyle.fill_shelf(data, shelf)
-    same(there(), sorted(set(readable) - {"trips/costs.csv"} | {"notes/new.md"}), "a later look adds and removes")
+    fill()
+    same(there(str(shelf)), sorted(set(readable) - {"trips/costs.csv"} | {"notes/new.md"}), "a later look adds and removes")
     same((shelf / "trips/plan.md").read_text(), "a newer plan\n", "and takes the newer words")
+
+
+def a_home_of_many_files_does_not_delay_the_first_answer():
+    ears, count = Ears(), 16000
+    page = Page("many", ears)
+    for i in range(count):
+        folder = page.home + "/data/old-%d" % (i // 100)
+        if i % 100 == 0:
+            os.mkdir(folder)
+        path = folder + "/%d.md" % i
+        open(path, "w").close()
+        os.utime(path, (1e9, 1e9))
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    shelf = page.lines("claude.start")[0]["cwd"]
+    filled = lambda: sum(len(names) for _, _, names in os.walk(shelf))
+    until(lambda: os.path.exists(shelf + "/trips/plan.md"), "the newest notes come first", 2)
+    ears.say((0, "Starship, how warm is June?"))
+    answers(page, 1)
+    assert filled() < count, "it answers while the folder is still being filled"
+    began = time.time()
+    page.stop()
+    took = time.time() - began
+    assert took < 4, "ending does not wait for the filling: %.1f s" % took
+    assert not os.path.exists(shelf), "and leaves no folder"
 
 
 def an_answer_that_fails_is_said_or_asked_again():
@@ -625,9 +719,11 @@ def a_connection_that_goes_silent_is_opened_again_with_its_sound():
     time.sleep(1)
     ears.say((0, "Hello there."))
     until(lambda: page.items("said"), "the first line")
-    ears.dead = True
+    ears.dead, heard = True, page.sent
     until(lambda: len(ears.asks) == 2, "it connects again", 20)
-    until(lambda: ears.sound > 32000 * 5, "the seconds nobody heard come again", 2)
+    unheard = page.sent - heard
+    assert unheard > 32000 * 3, "there were seconds nobody heard"
+    until(lambda: not ears.dead and ears.sound >= unheard - 6400, "they come again", 5)
     page.stop()
 
 
@@ -660,13 +756,9 @@ def one_conversation_ends_while_the_next_begins():
     assert [e for k, e in events[started:] if e.get("talk") == first], "the first was still going on"
     same([k for k, e in events if k != "state" and e.get("talk") not in (first, page.id)], [], "every event names its conversation")
     if shutil.which("node"):
-        script = os.path.join(page.home, "freestyle.js")
-        with open(script, "wb") as out:
-            out.write(page.call("GET", "/freestyle.js", raw=True)[2])
         # The same events again, with the first conversation's own words and voices repeated late.
         late = [(k, e) for k, e in events[:started] if k in ("item", "voices", "live")]
-        shown = json.loads(subprocess.run(["node", os.path.join(TMP, "page.js"), script], input=json.dumps(events + late), text=True, check=True,
-                                          capture_output=True).stdout)
+        shown = page.drawn(events + late)
         assert "goodbye" in shown["before"], shown
         assert "goodbye" not in shown["log"] and "Sam" not in shown["voices"], shown
         same(shown["stage"], "Listening", "the page shows the second one")
@@ -749,6 +841,8 @@ def a_code_update_waits_for_the_conversation():
 CASES = [off_until_turned_on_and_plain_about_what_is_missing, a_conversation_from_the_first_word_to_the_delete,
          people_talk_on_before_and_during_an_answer, a_call_heard_before_the_end_is_answered_and_its_work_passed_on,
          a_last_call_that_takes_too_long_is_said_plainly, the_end_waits_for_what_became_of_the_work,
+         last_words_that_were_not_heard_are_said_plainly, work_saved_before_the_inbox_hung_counts_as_passed_on,
+         work_that_may_or_may_not_have_arrived_is_said_so, a_home_of_many_files_does_not_delay_the_first_answer,
          claude_is_given_only_what_it_may_read, an_answer_that_fails_is_said_or_asked_again,
          a_connection_that_goes_silent_is_opened_again_with_its_sound, a_quiet_room_keeps_its_connection,
          one_conversation_ends_while_the_next_begins, a_dropped_connection_comes_back, a_refused_key_ends_it_plainly,

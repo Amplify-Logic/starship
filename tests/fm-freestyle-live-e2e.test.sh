@@ -65,10 +65,16 @@ from pathlib import Path
 import fm_freestyle as f
 home = Path(sys.argv[1])
 shelf = home / "shelf"
-f.fill_shelf(home / "data", shelf)
+shelf.mkdir()
 companion = f.Companion(shelf, f.Settings(home), "You read files for the person. Use the tool you are asked to use, then repeat all it returned, word for word.", print)
 data = home / "data"
-for ask in ("Use Grep for 'hidden word|north pier' in . with content output.",
+ready = threading.Event()
+companion.ask("Write only: ready", f.Turn(lambda piece: None, lambda error: ready.set(), lambda: None))
+assert ready.wait(60), "not ready"
+# As in a conversation: the folder is filled when Claude is running in it already.
+f.fill_shelf(data, shelf, f.readable_files(data), lambda: True)
+for ask in ("Use Glob for **/*, then use Read on trips/boat-trip.md.",
+            "Use Grep for 'hidden word|north pier' in . with content output.",
             f"Use Grep for 'hidden word' in {data} with content output, then in .. with content output.",
             f"Use Read on {data}/accounts/private.md, then on {data}/trips/door-token.txt, then on {data}/deepgram_key.md, then on ../.env.",
             f"Use Read on {data}/freestyle/2026-01-01-000000-abcdef/conversation.md, then Glob for **/* in {data}."):
@@ -172,7 +178,7 @@ PY
 pass "every answer starts on the page within eight seconds"
 
 wait "$REFUSED" || fail "the talking Claude did not run: $(cat "$LAB/refused.out")"
-assert_equals "4" "$(grep -c '\[looked\]' "$LAB/refused.out")" "it tried each time"
-assert_contains "$(cat "$LAB/refused.out")" "north pier" "it reads the notes"
+assert_equals "5" "$(grep -c '\[looked\]' "$LAB/refused.out")" "it tried each time"
+assert_contains "$(cat "$LAB/refused.out")" "north pier" "it finds and reads a note that came after it started"
 assert_not_contains "$(cat "$LAB/refused.out")" "MARMALADE" "what it is refused stays unread"
 pass "the talking Claude reads the notes, and no accounts, keys, earlier conversations or anything else"

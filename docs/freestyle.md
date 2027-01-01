@@ -31,6 +31,7 @@ Every setting is listed in [configuration](fork-configuration.md#freestyle-confi
 - **Stop an answer:** say its name again.
 - **End it whenever you like:** the microphone goes off at once.
   A call Starship had already heard is still answered, and work you asked for is still passed on, before the summary is written; if that does not work within 20 seconds, the page says so.
+  If the connection was down and your last words were not heard, the page says that too.
 - **Keep talking:** if you go on before the first word shows, it starts over once with what you added.
 - **Name the voices:** each voice gets a colour and a number.
   Click a voice to name it, or let people say "This is Alex" or "My name is Alex".
@@ -47,10 +48,12 @@ That session gets your preferences, what was learned, your projects, the open wo
 It is not the main first mate, and it can do less on purpose.
 It only reads and talks: it changes no file, runs nothing, sends nothing and starts no work.
 It is given a folder of its own with only what it may read: the `.md`, `.html`, `.txt` and `.csv` files of `data/`, up to four folders deep, looked through again every minute.
+It starts talking before that folder is full: the newest files come first, and in a home with many thousands of files the oldest follow within about a quarter of a minute.
 Left out are account and backup folders, earlier Freestyle conversations, hidden and linked files, and every file or folder whose name has a word such as key, token, secret or password in it, so a report named like that is not found either.
 
 When you ask for real work, it says so in one line and passes the request to the main first mate's inbox.
 The conversation goes on, and the request shows what became of it: passed on, being worked on, and then the outcome.
+If it did not arrive, or that cannot be told, it says so.
 An outcome that comes after you stop is shown when you read that conversation again.
 The page cannot tell whose voice is the owner's, so a request made here never counts as a yes to a merge, a payment or a message.
 

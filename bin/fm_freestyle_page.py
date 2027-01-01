@@ -111,7 +111,8 @@ const button=$('fsBtn'),view=$('freestyle'),log=$('fsLog'),foot=$('fsFoot');
 const STAGES={warming:'Getting ready. You can already talk.',listening:'Listening',called:'Starship heard you',
   thinking:'Thinking',looking:'Looking in your notes',answering:'Answering',ending:'Finishing and saving the conversation'};
 const HANDED={sending:'Passing this on',sent:'Passed to the main first mate',working:'The main first mate is on it',
-  done:'The main first mate is done',failed:'This could not be passed on; nothing was started'};
+  done:'The main first mate is done',failed:'This could not be passed on; nothing was started',
+  unsure:'It is not known whether this reached the main first mate. Check there before you ask again'};
 const HOW='Say “Starship”, or ask a question and pause. Click a voice to name it, or say “This is Alex”.';
 /* The conversation under way or just ended, the event stream, and this page's own open microphone. */
 let talk=null,events=null,mic=null,starting=false,about=null,nodes=new Map(),liveNode=null,showing='';
@@ -253,7 +254,7 @@ function drawSetup(){
 function drawEnded(words,id,summary,kept){
   showing='ended';drawStage();drawVoices();if(liveNode)liveNode.textContent='';
   const head=el('div');
-  put(head,el('h3','',title(summary)||(kept?'The conversation is saved':'Nothing was said, so nothing was kept')),
+  put(head,el('h3','',title(summary)||(kept?'The conversation is saved':'No words were written down, so nothing was kept')),
     rest(summary)?el('div','fs-sum',rest(summary)):null,words?el('p','fs-note bad',words):null);
   const row=el('div','fs-row');
   if(kept)put(row,press('Delete this conversation',()=>remove(id)));

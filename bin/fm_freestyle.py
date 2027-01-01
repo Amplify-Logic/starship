@@ -32,8 +32,10 @@ Companion reads and talks, nothing more. It has the Read, Grep and Glob tools
 only, with no settings, hooks, skills or MCP servers loaded, and Claude Code
 refuses it everything outside the folder it runs in. That folder is the
 conversation's shelf: hard links to the files it may read and nothing else
-(readable_files owns which), filled at the start, brought up to date every
-RECORDS_REFRESH_SECONDS and removed at the end. So it cannot read accounts,
+(readable_files owns which). Claude starts in it while it is still empty, so a
+large home does not delay the first answer; it is filled newest files first,
+brought up to date every RECORDS_REFRESH_SECONDS, kept when Claude is started
+again and removed at the end. So it cannot read accounts,
 keys or past conversations, hold the session lock, run fleet work, change a
 file or act outward. Work it is asked for is written as
 <handover>...</handover>, which never shows: the server takes it out and hands
@@ -95,8 +97,11 @@ ENDPOINTING_MS = 500
 ANSWER_LIMIT_SECONDS = 60
 # Once the conversation is ended, a call already heard has this long to be answered.
 LAST_ANSWER_SECONDS = 20
-# Passing work on takes no longer than this, and the summary waits for it.
+# Passing work on, and looking up what became of it, take no longer than this.
 HANDOVER_LIMIT_SECONDS = 30
+LOOKUP_LIMIT_SECONDS = 15
+# The summary waits this long for work being passed on: longer than both.
+HANDOVER_WAIT_SECONDS = HANDOVER_LIMIT_SECONDS + LOOKUP_LIMIT_SECONDS + 5
 SUMMARY_LIMIT_SECONDS = 45
 # With no sound from the page for this long, it is gone and the conversation ends.
 SILENT_PAGE_SECONDS = 30
@@ -150,7 +155,7 @@ How you talk:
 - You may be called in the middle of their conversation. Answer what was asked, then leave them room. Do not end every answer with a question.
 
 What you know:
-- The home's records are below, and the folder you are in holds its notes, plans and reports, which you can read with Read, Grep and Glob. Look before you say you do not know.
+- The home's records are below, and the folder you are in holds its notes, plans and reports, which you can read with Read, Grep and Glob. In the first seconds of a conversation the older ones may not be in it yet. Look before you say you do not know.
 - Say so plainly when you do not know something. Never invent a fact, a date or a result.
 - Several people may be in the room. Do not bring up private matters from the records unasked.
 
@@ -395,7 +400,7 @@ class Listener:
         self.heard, self.trouble = heard, trouble
         self.waiting: collections.deque[Tuple[bytes, float]] = collections.deque()
         self.ready = threading.Condition()
-        self.closing = False
+        self.closing = self.told = False
         self.done = threading.Event()
 
     def start(self) -> None:
@@ -412,12 +417,16 @@ class Listener:
         while held > self.BACKLOG_SECONDS * self.rate * 2:
             held -= len(self.waiting.popleft()[0])
 
-    def finish(self, wait: float) -> None:
-        """Sends what is left, lets Deepgram say its last words, and closes."""
+    def finish(self, wait: float) -> bool:
+        """Sends what is left, lets Deepgram say its last words, and closes.
+        False when some of the sound was not heard; nothing more comes then."""
         with self.ready:
             self.closing = True
             self.ready.notify()
-        self.done.wait(wait)
+        heard = self.done.wait(wait) and (self.told or not self.waiting)
+        if not heard:
+            self.heard = lambda message, connection, clock: None
+        return heard
 
     def _run(self) -> None:
         number, tries = 0, 0
@@ -487,11 +496,13 @@ class Listener:
                         marks.append((sent / (self.rate * 2), chunk[1]))
                         sock.send(chunk[0], 0x2)
                     elif closing:
+                        self.told = True
                         sock.send_text('{"type":"CloseStream"}')
                         return
                     else:
                         sock.send_text('{"type":"KeepAlive"}')
             except OSError:
+                self.told = False
                 sock.close()
 
         sender = threading.Thread(target=send, daemon=True)
@@ -507,8 +518,10 @@ class Listener:
                         while unheard and unheard[0][0] <= finished:
                             unheard.popleft()
                 self.heard(message, number, clock)
-        except (OSError, Hangup, ValueError):
-            pass
+        except Hangup:
+            pass  # after CloseStream, this is Deepgram done with all it was sent
+        except (OSError, ValueError):
+            self.told = False
         finally:
             with self.ready:
                 alive[0] = False
@@ -804,49 +817,54 @@ def open_backlog(path: Path) -> str:
 
 
 def readable_files(data: Path) -> Dict[str, os.stat_result]:
-    """The files of the data folder that may be read, by their path in it:
-    written words, and nothing hidden, private, named like a key or a
-    password, or linked from elsewhere."""
-    found = {}
+    """The files of the data folder that may be read, by their path in it and
+    newest first: written words, and nothing hidden, private, named like a key
+    or a password, or linked from elsewhere."""
+    found = []
     for folder, dirs, files in os.walk(data):
-        depth = len(Path(folder).relative_to(data).parts)
+        inside = os.path.relpath(folder, data)
+        depth = 0 if inside == "." else inside.count(os.sep) + 1
         dirs[:] = [] if depth >= READABLE_DEPTH else [
             name for name in dirs if not name.startswith(".") and name.lower() not in PRIVATE_DIRS and not KEY_NAME_RE.search(name)]
         for name in files:
             if name.lower().endswith(READABLE_SUFFIXES) and not name.startswith(".") and not KEY_NAME_RE.search(name):
-                path = Path(folder) / name
                 try:
-                    about = path.lstat()
+                    about = os.lstat(os.path.join(folder, name))
                 except OSError:
                     continue
                 if stat.S_ISREG(about.st_mode):
-                    found[str(path.relative_to(data))] = about
-    return found
+                    found.append((name if depth == 0 else os.path.join(inside, name), about))
+    return dict(sorted(found, key=lambda each: each[1].st_mtime, reverse=True))
 
 
-def fill_shelf(data: Path, shelf: Path) -> None:
-    """Makes <shelf> hold a hard link to each readable file and nothing else."""
-    wanted = readable_files(data)
-    shelf.mkdir(mode=0o700, parents=True, exist_ok=True)
+def fill_shelf(data: Path, shelf: Path, files: Dict[str, os.stat_result], wanted: Callable[[], bool]) -> None:
+    """Makes the folder <shelf> hold a hard link to each of <files> and nothing
+    else, in their order, for as long as it is <wanted>."""
+    there = set()
     for path in list(shelf.rglob("*")):
+        if not wanted():
+            return
         if not path.is_dir():
-            about = wanted.get(str(path.relative_to(shelf)))
-            if about is not None and os.path.samestat(about, path.lstat()):
-                del wanted[str(path.relative_to(shelf))]
+            name = str(path.relative_to(shelf))
+            if name in files and os.path.samestat(files[name], path.lstat()):
+                there.add(name)
             else:
                 path.unlink()
-    for name in wanted:
-        try:
-            (shelf / name).parent.mkdir(parents=True, exist_ok=True)
-            os.link(data / name, shelf / name, follow_symlinks=False)
-        except OSError:
-            pass  # it went away meanwhile; the next round looks again
+    for name in files:
+        if not wanted():
+            return
+        if name not in there:
+            try:
+                (shelf / name).parent.mkdir(parents=True, exist_ok=True)
+                os.link(data / name, shelf / name, follow_symlinks=False)
+            except OSError:
+                pass  # it went away meanwhile; the next round looks again
 
 
-def newest_files(data: Path) -> str:
+def newest_files(files: Dict[str, os.stat_result]) -> str:
     """The names of the newest notes, plans and reports, for the Companion to open."""
-    found = sorted(((about.st_mtime, name) for name, about in readable_files(data).items()), reverse=True)
-    return "\n".join(f"{time.strftime('%Y-%m-%d', time.localtime(at))} {name}" for at, name in found[:INDEX_FILES])
+    return "\n".join(f"{time.strftime('%Y-%m-%d', time.localtime(about.st_mtime))} {name}"
+                     for name, about in list(files.items())[:INDEX_FILES])
 
 
 def status_now(home: Path, root: Path) -> str:
@@ -859,7 +877,7 @@ def status_now(home: Path, root: Path) -> str:
     return done.stdout.strip()[:12000] if done.returncode == 0 else ""
 
 
-def system_prompt(home: Path, status: str) -> str:
+def system_prompt(home: Path, status: str, files: Dict[str, os.stat_result]) -> str:
     data = home / "data"
     parts = [SYSTEM_PROMPT, f"Today is {time.strftime('%A %d %B %Y')}."]
     for name, limit in RECORD_FILES:
@@ -867,7 +885,7 @@ def system_prompt(home: Path, status: str) -> str:
         if text:
             parts.append(f"<record file=\"{name}\">\n{text}\n</record>")
     for name, text in (("open work, from backlog.md", open_backlog(data / "backlog.md")),
-                       ("what is under way now", status), ("the newest files in this folder", newest_files(data))):
+                       ("what is under way now", status), ("the newest files in this folder", newest_files(files))):
         if text.strip():
             parts.append(f"<record of=\"{name}\">\n{text.strip()}\n</record>")
     return "\n\n".join(parts)
@@ -885,17 +903,26 @@ class Inbox:
     def __init__(self, home: Path, root: Path) -> None:
         self.command, self.env = str(root / "bin" / "fm-inbox.sh"), script_env(home, root)
 
-    def _run(self, args: List[str], body: str = "") -> Tuple[int, Dict[str, Any]]:
+    def _run(self, args: List[str], limit: float, body: str = "") -> Tuple[int, Dict[str, Any]]:
         done = subprocess.run([self.command] + args, env=self.env, input=body, capture_output=True, text=True,
-                              timeout=HANDOVER_LIMIT_SECONDS)
+                              timeout=limit)
         try:
             answer = json.loads(done.stdout)
         except ValueError:
             answer = {}
         return done.returncode, answer if isinstance(answer, dict) else {}
 
-    def send(self, request: str, ask: str, voices: List[str]) -> str:
-        """Files <ask> once under <request>; returns its id, or '' when it was not saved."""
+    def _notes(self) -> Optional[List[Dict[str, Any]]]:
+        """Every note of the inbox with what became of it, or None when it cannot be read."""
+        try:
+            code, answer = self._run(["receipts", "--all-pending", "--all-handled"], LOOKUP_LIMIT_SECONDS)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return answer["pending"] + answer["handled"] if code == 0 and "pending" in answer and "handled" in answer else None
+
+    def send(self, request: str, ask: str, voices: List[str]) -> Tuple[str, str]:
+        """Files <ask> once under <request>. Returns "sent" and the note's id,
+        or "failed" when there is no such note, or "unsure" when that cannot be told."""
         body = ("Asked for in a spoken Freestyle conversation on the web page:\n\n"
                 f"{ask}\n\n"
                 f"Voices in the conversation: {', '.join(voices) or 'unknown'}. The page cannot tell whose voice is the "
@@ -903,20 +930,23 @@ class Inbox:
                 "Put short progress on this note with `bin/fm-inbox.sh progress <this note's id>` and the outcome, in plain "
                 "words, with `bin/fm-inbox.sh reply <this note's id>`; both show in the conversation.")
         try:
-            code, answer = self._run(["note", "--request-id", request, "--json", "-"], body)
+            code, answer = self._run(["note", "--request-id", request, "--json", "-"], HANDOVER_LIMIT_SECONDS, body)
         except (OSError, subprocess.SubprocessError):
-            return ""
+            code, answer = 1, {}
         # 3 is saved but not announced: the note is there and is read at the next look.
-        return str(answer.get("id") or "") if code in (0, 3) else ""
+        if code in (0, 3) and answer.get("id"):
+            return "sent", str(answer["id"])
+        # The note is saved before it is announced, so a failure may have come after the saving.
+        notes = self._notes()
+        if notes is None:
+            return "unsure", ""
+        note = next((str(note["id"]) for note in notes if note.get("request_id") == request), "")
+        return ("sent" if note else "failed"), note
 
     def outcomes(self, ids: List[str]) -> Dict[str, Dict[str, Any]]:
         """For each id known: {"seen", "progress": [words], "reply": words or ''}."""
-        try:
-            _, answer = self._run(["receipts", "--all-pending", "--all-handled"])
-        except (OSError, subprocess.SubprocessError):
-            return {}
         found = {}
-        for note in (answer.get("pending") or []) + (answer.get("handled") or []):
+        for note in self._notes() or []:
             if note.get("id") in ids:
                 found[note["id"]] = {"seen": bool(note.get("acknowledged")),
                                      "progress": [str(line.get("body") or "") for line in note.get("progress") or []],
@@ -985,7 +1015,8 @@ def as_markdown(kept: Dict[str, Any]) -> str:
         elif item["kind"] == "answer":
             out.append(f"**Starship**: {item['text']}")
         elif item["kind"] == "handover":
-            out.append(f"*Handed to {item['to']}*: {item['ask']}")
+            how = {"failed": "Could not be handed to", "unsure": "Not known whether it reached"}.get(item["state"], "Handed to")
+            out.append(f"*{how} {item['to']}*: {item['ask']}")
             if item["reply"]:
                 out.append(f"*The outcome*: {item['reply']}")
         out.append("")
@@ -1030,6 +1061,8 @@ class Session:
         os.chmod(store(home), 0o700)
         self.folder.mkdir(mode=0o700)
         self.shelf, self.shelf_lock = self.folder / "shelf", threading.Lock()
+        self.shelf.mkdir(mode=0o700)
+        self.files: Dict[str, os.stat_result] = {}
         self.companion: Optional[Companion] = None
         self.companion_up = threading.Event()
         self.listener = Listener(listen_address(home, root, settings, rate), key, rate, self._heard, self._listen_trouble)
@@ -1265,11 +1298,13 @@ class Session:
     def _hand_over(self, item: Dict[str, Any]) -> None:
         with self.lock:
             voices = [voice["name"] for voice in self.voices]
-        note = self.desk.send(f"freestyle-{self.id}-{item['id']}", item["ask"], voices)
+        state, note = self.desk.send(f"freestyle-{self.id}-{item['id']}", item["ask"], voices)
         with self.lock:
-            item.update(note=note, state="sent" if note else "failed")
-            if not note:
+            item.update(note=note, state=state)
+            if state == "failed":
                 self.notes.append(f"the request could not be passed to {self.desk.LABEL}; nothing was started.")
+            elif state == "unsure":
+                self.notes.append(f"it is not known whether the request reached {self.desk.LABEL}; it may or may not be worked on.")
             self._put(item)
 
     def _follow_handovers(self) -> None:
@@ -1293,12 +1328,15 @@ class Session:
     def _warm(self) -> None:
         """Starts the Companion and has it read its records once, so the first answer is as quick as the rest."""
         status = status_now(self.home, self.root)
+        self.files = readable_files(self.home / "data")
         with self.lock:
             self.status, self.status_at, self.status_told = status, time.time(), time.time()
         try:
             self._start_companion()
         except OSError as exc:
             self._not_started(exc)
+            return
+        self._fill_shelf()
 
     def _not_started(self, why: OSError) -> None:
         self._say_trouble(f"Starship could not start: {why}")
@@ -1306,8 +1344,7 @@ class Session:
         self.end()
 
     def _start_companion(self, earlier: str = "") -> None:
-        prompt = system_prompt(self.home, self.status)
-        self._fill_shelf()
+        prompt = system_prompt(self.home, self.status, self.files)
         # Started under the lock, so one that stops at once is known before _companion_gone hears of it.
         with self.lock:
             if self.leaving:
@@ -1319,8 +1356,10 @@ class Session:
 
     def _fill_shelf(self) -> None:
         with self.shelf_lock:
-            if not self.leaving:
-                fill_shelf(self.home / "data", self.shelf)
+            try:
+                fill_shelf(self.home / "data", self.shelf, self.files, lambda: not self.leaving)
+            except OSError:
+                pass  # what is on the shelf already stays readable
 
     def _warmed(self, error: str) -> None:
         with self.lock:
@@ -1395,10 +1434,8 @@ class Session:
                 self.end()
 
     def _refresh_records(self) -> None:
-        try:
-            self._fill_shelf()
-        except OSError:
-            pass  # what is on the shelf already stays readable
+        self.files = readable_files(self.home / "data")
+        self._fill_shelf()
         status = status_now(self.home, self.root)
         plain = [re.sub(r"\d+", "", text) for text in (status, self.status)]
         with self.lock:
@@ -1432,12 +1469,16 @@ class Session:
     def _wind_down(self) -> None:
         spoken = True
         try:
-            self.listener.finish(3.0)
+            heard = self.listener.finish(3.0)
             self._last_answers()
             with self.lock:
                 self.leaving = True
                 spoken = any(item["kind"] == "said" for item in self.items)
-            until = time.time() + HANDOVER_LIMIT_SECONDS
+                if not heard:
+                    before = "" if self.trouble.startswith("The connection to Deepgram dropped") else self.trouble
+                    self._say_trouble(f"{before} The last words were not heard, and nothing was passed on from them.".strip())
+                    self.notes.append("the last words were not heard, and nothing was passed on from them.")
+            until = time.time() + HANDOVER_WAIT_SECONDS
             for handing in self.handing:
                 handing.join(max(0.0, until - time.time()))
             if spoken and self.companion_up.is_set():
