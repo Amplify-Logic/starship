@@ -20,6 +20,7 @@ Each setting section keeps the heading it had in configuration.md, so its title 
 | Starter settings for a new home: which model does which job, transcription words, and how hard the first mate thinks | [Starter settings](#starter-settings-first-launch), [crew dispatch profiles](configuration.md#crew-dispatch-profiles-configcrew-dispatchjson), [speech-to-text vocabulary](#speech-to-text-vocabulary-configstt-vocabulary), and [primary effort](#primary-effort-configprimary-effort) |
 | Whether the first mate runs in auto mode or skips permission checks | [Primary permission mode](#primary-permission-mode-configprimary-permission-mode) |
 | Spoken replies | [Desk voice-out](#desk-voice-out-configspeak) |
+| The spoken conversation on the web page | [Freestyle](#freestyle-configfreestyle) |
 | Speech transcription engine | [Speech-to-text provider](#speech-to-text-provider-configstt) |
 | The call recorder | [Call recorder](#call-recorder-configcall-companion) |
 | The meeting intake | [Meeting intake](#meeting-intake-configmeetings) |
@@ -71,6 +72,7 @@ In [operational home layout and state](configuration.md#operational-home-layout-
 This fork's `data/` also holds:
 
 - The captain ledger `data/captain-ledger.jsonl`, every captain prompt recorded before the primary answers in a home opted in through `config/captain-ledger` (`bin/fm-captain-ledger.sh`).
+- Kept Freestyle conversations under `data/freestyle/`: the words and the summary, never the sound (`bin/fm_freestyle.py`; [freestyle.md](freestyle.md)).
 - Call recordings under `data/calls/`: the transcript, live desk, end-of-call notes and archive (`bin/fm-call-lib.sh`; [call-companion.md](call-companion.md)).
 - The meeting intake's record of each meeting taken in under `data/meetings/` (`bin/fm-meetings.sh`; [meetings.md](meetings.md)).
 
@@ -908,6 +910,7 @@ The script's header owns the mechanics, and [`desk-floater.md`](desk-floater.md#
 
 Optional, private, gitignored, and not inherited by secondmate homes.
 It teaches the desk floater's transcription (`bin/fm-deepgram-stt.sh`) the names and addresses this home's captain says, so a spoken email address arrives written correctly.
+[Freestyle](freestyle.md#limits) uses its key terms only, not its rewrites.
 Absent, transcription behaves exactly as without it.
 Lines starting with `#` and blank lines are ignored.
 A plain line is a key term, sent to Deepgram, or to ElevenLabs as its `keyterms`, as a recognition hint for that request.
@@ -926,7 +929,7 @@ The script's header owns the hint parameters, the term caps, and the matching ru
 Optional, private, gitignored, and not inherited by secondmate homes.
 It chooses the engine `bin/fm-deepgram-stt.sh` transcribes with.
 Absent, transcription uses Deepgram.
-The call recorder's Deepgram engine (`--segments`) and `--check-key` always use Deepgram, whatever this file selects.
+The call recorder's Deepgram engine (`--segments`), `--check-key` and [Freestyle](#freestyle-configfreestyle) always use Deepgram, whatever this file selects.
 Each line is `key = value`; `#` comment lines and unknown keys are ignored, and the last assignment wins.
 
 | Key | Values | Default | Effect |
@@ -936,6 +939,22 @@ Each line is `key = value`; `#` comment lines and unknown keys are ignored, and 
 
 With `primary = elevenlabs`, `bin/fm-elevenlabs-stt.sh` transcribes with `ELEVENLABS_API_KEY` from the environment or this home's gitignored `.env`, the same vocabulary rewrites apply, and a missing key is refused exactly as a missing Deepgram key is, keeping the recording for a retry rather than switching engines.
 `bin/fm-deepgram-stt.sh --ready` prints the selected engine and `ready`, or `no-key` with exit 2 when that engine's key is absent, without sending any audio.
+
+## Freestyle (config/freestyle)
+
+Optional, private, gitignored, and not inherited by secondmate homes.
+It switches on the spoken conversation behind the web page's Freestyle button, which stays off and opens no microphone until the file holds `enabled = true`; the page's Turn Freestyle on button writes that line for you.
+Each line is `key = value`; `#` comment lines and blank lines are ignored, and a line it does not know stops Freestyle from starting and is named on the page.
+
+| Key | Values | Default | Effect |
+| --- | --- | --- | --- |
+| `enabled` | `true`, `false` | `false` | Whether Freestyle may start in this home. |
+| `model` | Claude model id | `claude-opus-5-6` | The Claude model that answers. |
+| `effort` | `low`, `medium`, `high`, `xhigh`, `max` | `low` | How long it thinks; more effort makes the first word later. |
+| `language` | Deepgram language code, or `multi` | `en` | The language people speak. |
+
+It uses the desk floater's Deepgram key and model, and the names in [`config/stt-vocabulary`](#speech-to-text-vocabulary-configstt-vocabulary) as hints.
+[freestyle.md](freestyle.md) covers setup, what goes where, speed and cost, and `bin/fm_freestyle.py`'s header owns the mechanics.
 
 ## Call recorder (config/call-companion)
 

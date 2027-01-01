@@ -4164,6 +4164,32 @@ The interactive turn ended at once and the hook then found the lock-holding sess
 The guard runs in the checkout it is started from, which must already be trusted, and fails rather than answering a trust prompt.
 Rerun it after every Claude Code upgrade; it submits two short prompts.
 
+## Claude Code as Freestyle's talking session
+
+Verified on 2027-01-01 with Claude Code 2.1.358, Chrome 159, macOS 26.5 and Deepgram's live Nova-3.
+[`../freestyle.md`](../freestyle.md) owns what Freestyle does, and `bin/fm_freestyle.py`'s header owns how it uses the session.
+Freestyle depends on four Claude Code behaviours that only the vendor's own output proves: `claude -p` with stream-json in both directions answers turn after turn in one process, text arrives as `text_delta` events, an `interrupt` control request ends the turn under way with its own `result`, and `--tools` with the default permission mode keeps Read, Grep and Glob inside the working folder, which holds only the files Freestyle lets it read, as hard links or private copies.
+The guard runs the first two and the last with real speech in a real Chrome, and prints the time to each first word:
+
+```sh
+FM_FREESTYLE_LIVE=1 tests/fm-freestyle-live-e2e.test.sh
+```
+
+```text
+ok - two voices are told apart and name themselves
+ok - an answer comes from the home's notes
+ok - work asked for reaches the main first mate's inbox
+ok - the conversation ends with a summary
+ok - every answer starts on the page within eight seconds
+ok - the talking Claude reads the notes, and no accounts, keys, earlier conversations or anything else
+```
+
+All six checks passed with the folder filled after Claude has started in it: Glob, Read and Grep all find a file linked after the start.
+`Read(...)` deny rules were tried first and do not do for this: a rule that gives back part of what another refuses (`!`) did not hold for Grep and Glob, which then showed files it should have kept out.
+
+The interrupt was checked by hand on the same version: a second message sent with it was answered 0.8 seconds later, and the interrupted turn closed with subtype `error_during_execution`.
+`tests/fm-freestyle.test.sh` pins Freestyle's own side of all four against a stand-in.
+
 ## Busy inbox escalation
 
 Verified at `2026-10-03T19:20:07Z` on commit `23b0232908a5adc7fbf7339ef48c34a091a7a799` with Claude Code `2.1.288 (Claude Code)` on Herdr `0.9.1`, protocol `22`, in a named isolated lab session through `bin/fm-herdr-lab.sh`.

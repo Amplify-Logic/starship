@@ -826,6 +826,10 @@
       "audience": "operator-current"
     },
     {
+      "path": "docs/freestyle.md",
+      "audience": "operator-current"
+    },
+    {
       "path": "docs/fork-scripts.md",
       "audience": "operator-current"
     },

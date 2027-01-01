@@ -1160,10 +1160,12 @@ test_the_mirror_shows_the_terminal_status_row() {
   write_screen "$home"
   printf '\033[1m⚓ Opus\033[0m\033[2m·\033[0mhigh \033[2m│\033[0m \033[92m🧠35%%\033[0m \033[91;1m👁 not watching\033[0m \033[95m1 ready to merge\033[0m\n' > "$home/status.row"
   serve_home "$home"
-  page=$(curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/")
+  # Handed over as a file: the page is longer than Linux lets one argument be.
+  page=$home/page.html
+  curl -sS --cookie "$(cat "$home/web.test-cookie")" "http://127.0.0.1:$(cat "$home/web.test-port")/" > "$page"
   python3 - "$page" <<'PY' || fail "the status row should sit under the message box, after it and not in the header"
 import sys
-page = sys.argv[1]
+page = open(sys.argv[1], encoding="utf-8").read()
 row, box, header = page.find('id="statusrow"'), page.find('id="input"'), page.find('</header>')
 sys.exit(0 if header < box < row else 1)
 PY
@@ -1406,7 +1408,7 @@ test_a_restart_waits_for_a_send_under_way() {
   root=$(make_root "$home" "sent: tmux %1")
   code=$home/code/fm-web.py
   mkdir -p "$home/code"
-  cp "$ENGINE" "$code"
+  cp "$ENGINE" "${ENGINE%/*}"/fm_freestyle*.py "$home/code/"
   : > "$home/web-serve.log"
   HOME="$home" CLAUDE_CONFIG_DIR="$home/claude" FM_WEB_CODE_CHECK_SECONDS=0.2 \
     python3 "$code" serve --home "$home" --root "$root" --port 0 >"$home/web-serve.log" 2>&1 &
@@ -1441,7 +1443,7 @@ test_a_failed_restart_keeps_sends_and_buttons_working() {
   root=$(make_root "$home" "sent: tmux %1")
   code=$home/code/fm-web.py
   mkdir -p "$home/code" "$home/python"
-  cp "$ENGINE" "$code"
+  cp "$ENGINE" "${ENGINE%/*}"/fm_freestyle*.py "$home/code/"
   ln -s "$(python3 -c 'import sys; print(sys.executable)')" "$home/python/python3"
   : > "$home/web-serve.log"
   HOME="$home" CLAUDE_CONFIG_DIR="$home/claude" FM_WEB_CODE_CHECK_SECONDS=0.2 \
@@ -1474,7 +1476,7 @@ test_the_server_restarts_itself_when_its_code_changes() {
   root=$(make_root "$home" "sent: tmux %1")
   code=$home/code/fm-web.py
   mkdir -p "$home/code"
-  cp "$ENGINE" "$code"
+  cp "$ENGINE" "${ENGINE%/*}"/fm_freestyle*.py "$home/code/"
   : > "$home/web-serve.log"
   HOME="$home" CLAUDE_CONFIG_DIR="$home/claude" FM_WEB_CODE_CHECK_SECONDS=0.2 \
     python3 "$code" serve --home "$home" --root "$root" --port 0 >"$home/web-serve.log" 2>&1 &

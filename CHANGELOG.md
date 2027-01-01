@@ -9,6 +9,8 @@ A release's notes are exactly its own section here, and a home on the [release c
 
 ## Unreleased
 
+- **You can talk freely with Starship from the web page.** A new Freestyle button at the top starts a spoken conversation, alone or with others in the room: Starship tells the voices apart, answers on the screen within a few seconds from your notes, and passes real work to your first mate.
+  It is off until you turn it on: press the button and the page says what is missing, usually a Deepgram key ([docs/freestyle.md](docs/freestyle.md)).
 - **Your first mate no longer asks about tool versions at session start.** The notice that Claude Code is newer than the version Starship was checked with now shows only in a maintainer's home, and small updates of the helper tools (no-mistakes and the AXI tools) come along when you say "update starship", with no separate yes for each ([configuration](docs/fork-configuration.md#standing-upstream-watch-configupstream-watch)).
   A Herdr or treehouse upgrade is still raised and booked with you, because it needs a moment with no workers running.
   Nothing to do: the next "update starship" brings the helper tools up to date.
