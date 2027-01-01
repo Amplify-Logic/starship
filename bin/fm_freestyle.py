@@ -7,6 +7,7 @@ microphone, and one more ends the conversation. In between:
   page microphone -> POST /api/freestyle/audio -> Listener -> Deepgram live
   Deepgram words  -> Session (who said what, and is it Starship's turn?)
   Starship's turn -> Companion, one warm Claude process -> words to the page
+  the same sound once more, as a recording -> Deepgram -> whose words they were
 
 Nothing is read twice: the sound streams on as it arrives, and the Companion is a
 single `claude -p` process that stays open from the press to the end, so an
@@ -16,6 +17,13 @@ Listener is a small WebSocket client (Python's standard library has none). The
 Deepgram key comes from bin/fm-deepgram-lib.sh, the owner of where it is kept,
 over a pipe; it stays in this process, and never reaches the page, a command
 line, a file, or the Companion's environment.
+
+Deepgram's live labels alone do not tell similar voices apart, so Session has
+the last words heard a second time in the background, and puts each line under
+the right voice a few seconds after it showed; bin/fm_freestyle_voices.py owns
+how. No answer waits for it. Somebody who says a name other than the one their
+voice already has gets a voice of their own at once, and while the second
+listen cannot tell the two apart the page says what would help.
 
 Moments decides when Starship speaks. Its name, said anywhere, is a call: the
 answer starts CALL_PAUSE seconds after the words end, or ALONE_PAUSE when the
@@ -46,14 +54,15 @@ another class with Inbox's `send` and `outcomes`.
 
 A conversation is kept in data/freestyle/<id>/, owner-only: session.json, and
 conversation.md with the summary and the words, and its shelf while it lasts.
-Sound is never kept. Deleting removes the folder.
+Sound is held in memory only, until the end. Deleting removes the folder.
 
 Settings are `key = value` lines in the home's private config/freestyle
 (Settings below owns the keys). Absent, or without `enabled = true`, Freestyle
 is off: the button explains how to turn it on and no microphone opens.
 
 Environment, for tests only: FM_FREESTYLE_CLAUDE (the claude command) and
-FM_FREESTYLE_LISTEN_URL (a ws:// or wss:// address in place of Deepgram's).
+FM_FREESTYLE_LISTEN_URL (a ws:// or wss:// address in place of Deepgram's; the
+second listen goes to the same address over http or https).
 """
 
 from __future__ import annotations
@@ -62,6 +71,7 @@ import base64
 import collections
 import contextlib
 import datetime
+import http.client
 import json
 import os
 import queue
@@ -78,7 +88,10 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
+
+import fm_freestyle_voices as voices_of
+from fm_freestyle_voices import Word
 
 LISTEN_URL = "wss://api.deepgram.com/v1/listen"
 DEFAULT_MODEL = "claude-opus-5-6"
@@ -109,6 +122,14 @@ SILENT_PAGE_SECONDS = 30
 # With no word said for this long, nobody is there, and the microphone is not left open.
 EMPTY_ROOM_SECONDS = 1800
 OUTCOME_POLL_SECONDS = 5
+# The second listen: how long after the last one the next may start, in the first half minute of speech and
+# later, and when somebody was just introduced; and how much is gathered when nobody pauses.
+AGAIN_EARLY_SECONDS, AGAIN_SECONDS, AGAIN_SOON_SECONDS = 4, 12, 1
+AGAIN_SPEECH_SECONDS = 12
+AGAIN_LIMIT_SECONDS = 15
+LAST_JUDGING_SECONDS = 6
+# Words are heard again together with all before them until this much is said, or this much at most.
+OPENING_SECONDS, OPEN_MAX_SECONDS = 25, 45
 SAVE_SECONDS = 2
 RECORDS_REFRESH_SECONDS = 60
 RECORDS_AGAIN_SECONDS = 300
@@ -123,9 +144,6 @@ LISTED_MAX = 50
 
 NAME_RE = re.compile(r"\bstar[ -]?ships?\b|\bstarshi\w*|\b(?:hey|ok|okay),? ship\b|\bfirst[ -]?mate\b", re.I)
 WORD_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)?")
-# "This is Alex." or "My name is Alex" names the voice that says it.
-THIS_IS_RE = re.compile(r"(?:^|[.!?]\s+|\b[Hh]i,? |\b[Hh]ello,? )[Tt]his is ([A-Z][\w'’-]{1,30})(?=\s*(?:[.,!?]|$|speaking\b|here\b))")
-MY_NAME_RE = re.compile(r"\b[Mm]y name(?: is|['’]s) ([A-Z][\w'’-]{1,30})")
 
 # What the Companion is given of the home's records, and how much of each.
 RECORD_FILES = (
@@ -381,11 +399,16 @@ class WebSocket:
         self.sock.close()
 
 
+Clock = Callable[[float], Tuple[float, float]]
+Chunk = Tuple[bytes, float, float]  # sound, when it arrived, and the place where it ends
+
+
 class Listener:
     """Streams the page's sound to Deepgram and hands each answer back.
 
     <heard> gets (message, connection number, clock), where clock turns a time
-    in that connection's sound into the moment it was spoken. A lost
+    in that connection's sound into the moment it was spoken and its place in
+    the whole conversation's sound. A lost
     connection is opened again and the sound waits meanwhile, up to
     BACKLOG_SECONDS of it, as does sound already sent that Deepgram had not
     finished with. A ping every PING_SECONDS has a live connection answer also
@@ -397,11 +420,11 @@ class Listener:
     QUIET_SECONDS = 4
     PING_SECONDS = 3
 
-    def __init__(self, url: str, key: str, rate: int, heard: Callable[[Dict[str, Any], int, Callable[[float], float]], None],
+    def __init__(self, url: str, key: str, rate: int, heard: Callable[[Dict[str, Any], int, "Clock"], None],
                  trouble: Callable[[str, bool], None]) -> None:
         self.url, self.key, self.rate = url, key, rate
         self.heard, self.trouble = heard, trouble
-        self.waiting: collections.deque[Tuple[bytes, float]] = collections.deque()
+        self.waiting: collections.deque[Chunk] = collections.deque()
         self.ready = threading.Condition()
         self.closing = self.told = False
         self.done = threading.Event()
@@ -409,14 +432,14 @@ class Listener:
     def start(self) -> None:
         threading.Thread(target=self._run, daemon=True).start()
 
-    def feed(self, pcm: bytes) -> None:
+    def feed(self, pcm: bytes, place: float) -> None:
         with self.ready:
-            self.waiting.append((pcm, time.time()))
+            self.waiting.append((pcm, time.time(), place))
             self._trim()
             self.ready.notify()
 
     def _trim(self) -> None:
-        held = sum(len(chunk) for chunk, _ in self.waiting)
+        held = sum(len(chunk[0]) for chunk in self.waiting)
         while held > self.BACKLOG_SECONDS * self.rate * 2:
             held -= len(self.waiting.popleft()[0])
 
@@ -462,19 +485,19 @@ class Listener:
             self.done.set()
 
     def _stream(self, sock: WebSocket, number: int) -> None:
-        marks: collections.deque[Tuple[float, float]] = collections.deque(maxlen=3000)
+        marks: collections.deque[Tuple[float, float, float]] = collections.deque(maxlen=3000)
         # What was sent and not finished with yet: where it ends in this connection's sound, and the chunk.
-        unheard: collections.deque[Tuple[float, Tuple[bytes, float]]] = collections.deque()
+        unheard: collections.deque[Tuple[float, Chunk]] = collections.deque()
         alive, finished = [True], 0.0
 
-        def clock(at: float) -> float:
-            """When the sound <at> seconds into this connection was spoken."""
-            when = time.time()
-            for end, arrived in reversed(list(marks)):
+        def clock(at: float) -> Tuple[float, float]:
+            """When the sound <at> seconds into this connection was spoken, and its place in the conversation."""
+            when, where = time.time(), at
+            for end, arrived, place in reversed(list(marks)):
                 if end < at:
                     break
-                when = arrived - (end - at)
-            return when
+                when, where = arrived - (end - at), place - (end - at)
+            return when, where
 
         def send() -> None:
             sent, pinged = 0, time.time()
@@ -496,7 +519,7 @@ class Listener:
                         pinged = time.time()
                         sock.send(b"", 0x9)
                     if chunk is not None:
-                        marks.append((sent / (self.rate * 2), chunk[1]))
+                        marks.append((sent / (self.rate * 2), chunk[1], chunk[2]))
                         sock.send(chunk[0], 0x2)
                     elif closing:
                         self.told = True
@@ -528,10 +551,10 @@ class Listener:
         finally:
             with self.ready:
                 alive[0] = False
-                for end, (pcm, arrived) in reversed(unheard):
+                for end, (pcm, arrived, place) in reversed(unheard):
                     left = min(len(pcm), max(0, int((end - finished) * self.rate)) * 2)
                     if left:
-                        self.waiting.appendleft((pcm[len(pcm) - left:], arrived))
+                        self.waiting.appendleft((pcm[len(pcm) - left:], arrived, place))
                 self._trim()
                 self.ready.notify_all()
             sock.close()
@@ -581,24 +604,21 @@ class Moments:
         return ""
 
 
-def speaker_runs(words: List[Dict[str, Any]]) -> List[Tuple[int, str, float, float]]:
-    """Deepgram's words as (speaker, text, start, end), one per change of
-    voice. A single word given to another voice inside one voice's run is a
-    slip of the labelling, so it stays with the run."""
+def speaker_runs(words: List[Dict[str, Any]]) -> List[Tuple[int, List[Dict[str, Any]]]]:
+    """Deepgram's words as (speaker, their words), one per change of voice. A
+    single word given to another voice inside one voice's run is a slip of the
+    labelling, so it stays with the run."""
     speakers = [int(word.get("speaker") or 0) for word in words]
     for i in range(1, len(speakers) - 1):
         if speakers[i - 1] == speakers[i + 1] != speakers[i]:
             speakers[i] = speakers[i - 1]
-    runs: List[Tuple[int, str, float, float]] = []
+    runs: List[Tuple[int, List[Dict[str, Any]]]] = []
     for word, speaker in zip(words, speakers):
-        text = str(word.get("punctuated_word") or word.get("word") or "").strip()
-        start, end = float(word.get("start") or 0), float(word.get("end") or 0)
-        if not text:
+        if not str(word.get("punctuated_word") or word.get("word") or "").strip():
             continue
-        if runs and runs[-1][0] == speaker:
-            runs[-1] = (speaker, runs[-1][1] + " " + text, runs[-1][2], end)
-        else:
-            runs.append((speaker, text, start, end))
+        if not runs or runs[-1][0] != speaker:
+            runs.append((speaker, []))
+        runs[-1][1].append(word)
     return runs
 
 
@@ -1083,7 +1103,16 @@ class Session:
         self.voices: List[Dict[str, Any]] = []
         self.voice_of: Dict[Tuple[int, int], int] = {}
         self.moments = Moments()
-        self.untold: List[Tuple[int, str]] = []
+        self.untold: List[Word] = []
+        # Whose words they are: every word by its line, those the second listen may still move, and the sound of both.
+        self.sound = voices_of.Sound(rate)
+        self.samples = voices_of.Samples(self.sound)
+        self.words: Dict[str, List[Word]] = {}
+        self.open: List[Word] = []
+        self.line_count = 0
+        self.hint, self.parted, self.soon, self.settled = "", False, False, False
+        self.judging: Optional[threading.Thread] = None
+        self.judged_at = 0.0
         self.notes: List[str] = []
         self.answer: Optional[Dict[str, Any]] = None
         self.again = False
@@ -1107,7 +1136,9 @@ class Session:
         self.files: Dict[str, os.stat_result] = {}
         self.companion: Optional[Companion] = None
         self.companion_up = threading.Event()
-        self.listener = Listener(listen_address(home, root, settings, rate), key, rate, self._heard, self._listen_trouble)
+        address = listen_address(home, root, settings, rate)
+        self.recorded = (again_address(address), key)
+        self.listener = Listener(address, key, rate, self._heard, self._listen_trouble)
         self.listener.start()
         threading.Thread(target=self._warm, daemon=True).start()
         threading.Thread(target=self._tick, daemon=True).start()
@@ -1123,7 +1154,7 @@ class Session:
         with self.lock:
             return {"id": self.id, "started": now_iso(self.began), "on": not self.ending, "stage": self.stage,
                     "trouble": self.trouble, "voices": [dict(voice) for voice in self.voices],
-                    "items": [dict(item) for item in self.items], "live": self.live, "summary": self.summary,
+                    "items": [dict(item) for item in self.items], "live": self.live, "summary": self.summary, "hint": self.hint,
                     "seconds": round(self._length())}
 
     def _length(self) -> float:
@@ -1164,18 +1195,37 @@ class Session:
             if self.ending:
                 return False
             self.heard_at = time.time()
-        self.listener.feed(pcm)
+            self.listener.feed(pcm, self.sound.add(pcm))
         return True
 
     def _voice(self, connection: int, speaker: int) -> int:
         """A connection tells voices apart on its own, so after a dropped one
-        every voice is new rather than taken for somebody else."""
+        every voice is new until the second listen knows it again."""
         known = self.voice_of.get((connection, speaker))
         if known is None:
-            known = self.voice_of[(connection, speaker)] = len(self.voices) + 1
-            self.voices.append({"n": known, "name": f"Voice {known}", "named": False})
-            self.tell("voices", {"voices": [dict(voice) for voice in self.voices]})
+            known = self.voice_of[(connection, speaker)] = self._new_voice()
+            self.soon = True
         return known
+
+    def _new_voice(self, name: str = "") -> int:
+        taken = {voice["n"] for voice in self.voices}
+        number = next(n for n in range(1, len(taken) + 2) if n not in taken)
+        self.voices.append({"n": number, "name": name or f"Voice {number}", "named": bool(name)})
+        self._tell_voices()
+        return number
+
+    def _tell_voices(self) -> None:
+        self.dirty = True
+        self.tell("voices", {"voices": [dict(voice) for voice in self.voices]})
+
+    def _names(self) -> Dict[int, str]:
+        return {voice["n"]: voice["name"] for voice in self.voices}
+
+    def _hint(self, words: str) -> None:
+        """What would help to tell the voices apart, or '' when nothing is needed."""
+        if words != self.hint:
+            self.hint = words
+            self.tell("hint", {"hint": words})
 
     def name_voice(self, number: int, name: str) -> bool:
         name = " ".join(name.split())[:NAME_MAX]
@@ -1186,15 +1236,14 @@ class Session:
             if name != voice["name"]:
                 self.notes.append(f"{voice['name']} is {name}.")
                 voice.update(name=name, named=True)
-                self.dirty = True
-                self.tell("voices", {"voices": [dict(each) for each in self.voices]})
+                self._tell_voices()
             return True
 
-    def _heard(self, message: Dict[str, Any], connection: int, clock: Callable[[float], float]) -> None:
+    def _heard(self, message: Dict[str, Any], connection: int, clock: Clock) -> None:
         with self.lock:
             if "last_word_end" in message:
                 # No word for a second: the pause a noisy room may hide from speech_final.
-                if clock(float(message["last_word_end"] or 0)) + 0.3 >= self.moments.ended:
+                if clock(float(message["last_word_end"] or 0))[0] + 0.3 >= self.moments.ended:
                     self.moments.pause()
                 return
             if message.get("type") != "Results":
@@ -1203,7 +1252,7 @@ class Session:
             text, words = str(best.get("transcript") or "").strip(), best.get("words") or []
             final = bool(message.get("is_final"))
             if text and words:
-                ended = clock(float(words[-1].get("end") or 0))
+                ended = clock(float(words[-1].get("end") or 0))[0]
                 self._talked_on(ended)
                 if self.moments.words(text, final, ended) and not self.ending:
                     self.tell("called", {})
@@ -1211,8 +1260,12 @@ class Session:
                         self._cut_short()
                     self._stage("called")
                 if final:
-                    for speaker, said, _, _ in speaker_runs(words):
-                        self._line(self._voice(connection, speaker), said)
+                    for speaker, run in speaker_runs(words):
+                        voice = self._voice(connection, speaker)
+                        self._said([{"text": str(word.get("punctuated_word") or word.get("word")).strip(),
+                                     "start": clock(float(word.get("start") or 0))[1], "end": clock(float(word.get("end") or 0))[1],
+                                     "voice": voice, "live": (connection, speaker), "sure": 0, "told": False, "votes": {}, "agreed": 0}
+                                    for word in run])
             if final:
                 self.live = None
             elif text:
@@ -1222,20 +1275,211 @@ class Session:
             if message.get("speech_final"):
                 self.moments.pause()
 
-    def _line(self, voice: int, text: str) -> None:
+    def _said(self, words: List[Word]) -> None:
+        """Words under one live label. Whoever says a name has that voice from
+        there on: the one of that name, this one if it has no name yet, or else
+        a new one, since this voice already is somebody else."""
+        for first, last, name, sure in voices_of.introductions(words):
+            if NAME_RE.search(name):
+                continue
+            voice = next((voice for voice in self.voices if voice["named"] and voice["name"].casefold() == name.casefold()), None)
+            now = next(voice for voice in self.voices if voice["n"] == words[first]["voice"])
+            if voice is not None:
+                number = voice["n"]
+            elif now["named"]:
+                number, self.parted = self._new_voice(name), True
+            else:
+                number = now["n"]
+                self.name_voice(number, name)
+            for word in words[first:]:
+                word["voice"] = number
+            for word in words[first:last]:
+                word["sure"] = sure
+            self.voice_of[words[first]["live"]] = number
+            self.soon, self.judged_at = True, min(self.judged_at, time.time())
+        for run in self._runs(words):
+            self._line(run)
+        self.open += words
+
+    @staticmethod
+    def _runs(words: List[Word]) -> List[List[Word]]:
+        runs: List[List[Word]] = []
+        for word in words:
+            if not runs or runs[-1][-1]["voice"] != word["voice"]:
+                runs.append([])
+            runs[-1].append(word)
+        return runs
+
+    def _line(self, words: List[Word]) -> None:
+        self.line_count += 1
+        for word in words:
+            word["line"] = self.line_count
+        voice, text = words[0]["voice"], " ".join(word["text"] for word in words)
         last = self.items[-1] if self.items else None
         if last and last["kind"] == "said" and last["voice"] == voice and len(last["text"]) < 600 \
                 and time.time() - self.last_line < 6:
             last["text"] += " " + text
             self._put(last)
         else:
-            self._put(self._item("said", voice=voice, text=text))
+            last = self._item("said", voice=voice, text=text)
+            self._put(last)
+        self.words.setdefault(last["id"], []).extend(words)
         self.last_line = time.time()
-        self.untold.append((voice, text))
-        mine = self.voices[voice - 1]
-        named = MY_NAME_RE.search(text) or (None if mine["named"] else THIS_IS_RE.search(text))
-        if named and not NAME_RE.search(named.group(1)):
-            self.name_voice(voice, named.group(1).rstrip("'’-"))
+        self.untold += words
+
+    def _lines_for_claude(self, words: List[Word]) -> List[str]:
+        names, lines, last = self._names(), [], None
+        for word in words:
+            if last is not None and (word["line"], word["voice"]) == (last["line"], last["voice"]):
+                lines[-1] += " " + word["text"]
+            else:
+                lines.append(f"[{names[word['voice']]}] {word['text']}")
+            last = word
+        return lines
+
+    # the second listen
+
+    def _judge_due(self, now: float) -> bool:
+        if self.judging is not None or self.live is not None or not self.open or now - self.last_line < 0.2:
+            return False
+        fresh = [word for word in self.open if not word["agreed"]]
+        wait = AGAIN_SOON_SECONDS if self.soon else AGAIN_SECONDS if self.settled else AGAIN_EARLY_SECONDS
+        return bool(fresh) and now - self.judged_at >= wait \
+            and (now - self.last_line > 0.6 or voices_of.spoken_seconds(fresh) >= AGAIN_SPEECH_SECONDS)
+
+    def _start_judging(self) -> None:
+        """Has the open words heard once more, in the background."""
+        said = self.open
+        while voices_of.spoken_seconds(said) > OPEN_MAX_SECONDS:
+            said = said[max(1, len(said) // 10):]
+        self.open, self.soon, self.judged_at = list(said), False, time.time()
+        recording = voices_of.Recording(self.sound, self.samples, self.open[:])
+        self.judging = threading.Thread(target=self._judge, args=(recording,), daemon=True)
+        self.judging.start()
+
+    def _judge(self, recording: voices_of.Recording) -> None:
+        answer = None
+        try:
+            answer = listen_again(*self.recorded, bytes(recording.pcm))
+        except (OSError, ValueError, Refused, http.client.HTTPException):
+            pass  # the next listen takes these words along
+        with self.lock:
+            self.judging, self.judged_at = None, time.time() + (AGAIN_LIMIT_SECONDS if answer is None else 0)
+            if self.leaving:
+                return
+            if answer is not None:
+                self._judged(recording, answer)
+            elif self.parted:
+                self._hint("Starship cannot check right now who is speaking. If a line has the wrong name, press the right one beside it.")
+
+    def _judged(self, recording: voices_of.Recording, answer: List[voices_of.Heard]) -> None:
+        """Puts each stretch of words under the voice that most of its listens
+        so far heard, a listen with more speech in it counting for more."""
+        found, owner, alike = voices_of.judge(recording, answer, self._names())
+        before = {id(word): word["voice"] for word in recording.words}
+        weight = voices_of.spoken_seconds(recording.words)
+        for said, speaker in found:
+            if speaker not in owner or any(word["sure"] == voices_of.CERTAIN for word in said):
+                continue
+            if speaker in alike and said[0]["voice"] in alike[speaker]:
+                continue
+            voice = owner[speaker]
+            # "This is Alex" stays with Alex, unless it is the sound of somebody known well already.
+            if any(word["sure"] for word in said) and self.samples.seconds(voice or 0) < voices_of.KNOWN_SECONDS:
+                continue
+            if voice is None:
+                voice = owner[speaker] = self._new_voice()
+            votes = said[0]["votes"]
+            votes[voice] = votes.get(voice, 0.0) + weight
+            best = max(votes, key=lambda each: votes[each])
+            for word in said:
+                word.update(voice=best, votes=dict(votes))
+        newer = {word["live"] for word in self.open[len(recording.words):] if word["sure"]}
+        for word in recording.words:
+            word["agreed"] = word["agreed"] + 1 if word["voice"] == before[id(word)] else 1
+            if word["live"] not in newer:
+                self.voice_of[word["live"]] = word["voice"]
+        self._moved([(word, before[id(word)]) for word in recording.words if word["voice"] != before[id(word)]])
+        self._settle(recording.words, found, alike)
+        names = self._names()
+        pairs = [[names[voice] for voice in voices if voice in names] for voices in alike.values()]
+        pair = next((pair for pair in pairs if len(pair) > 1), None)
+        self.parted = pair is not None
+        self._hint("" if pair is None else f"Starship cannot tell {' and '.join(pair[:3])} apart yet. Each of you, say a sentence or two. "
+                   "If a line has the wrong name, press the right one beside it.")
+
+    def _settle(self, words: List[Word], found: List[Tuple[List[Word], int]], alike: Dict[int, List[int]]) -> None:
+        """Once every voice in <words> is known, keeps a sample of each and lets
+        the words be that two listens in a row agreed on."""
+        seconds = voices_of.spoken_seconds(words)
+        full = seconds >= OPEN_MAX_SECONDS * 0.9
+        known = self.settled and all(self.samples.seconds(voice) >= voices_of.KNOWN_SECONDS for voice in {word["voice"] for word in words})
+        if not full and (alike or (seconds < OPENING_SECONDS and not known)):
+            return
+        done = len(words) if full else next((i for i, word in enumerate(words) if word["agreed"] < 2), len(words))
+        over = {id(word) for word in words[:done]}
+        for said, speaker in found:
+            if id(said[-1]) in over and (any(word["sure"] for word in said) or (speaker not in alike and said[-1]["agreed"] > 1)):
+                self.samples.learn(said[0]["voice"], said)
+        self.open, self.settled = self.open[done:], True
+
+    def _moved(self, moved: List[Tuple[Word, int]]) -> None:
+        """Brings the lines on the page, what Claude was told and the voices in step with words that changed voice."""
+        if not moved:
+            return
+        names, changed = self._names(), {id(word) for word, _ in moved}
+        for run in self._runs([word for word, _ in moved if word["told"]]):
+            old = next(was for word, was in moved if word is run[0])
+            self.notes.append(f"“{' '.join(word['text'] for word in run)[:80]}” was said by {names[run[0]['voice']]}, not {names[old]}.")
+        for item in [item for item in self.items if item["kind"] == "said"]:
+            words = self.words.get(item["id"], [])
+            if not any(id(word) in changed for word in words):
+                continue
+            first, *others = self._runs(words)
+            self.words[item["id"]] = first
+            item.update(voice=first[0]["voice"], text=" ".join(word["text"] for word in first))
+            self._put(item)
+            for run in others:
+                after, item = item, dict(item, id=secrets.token_hex(6), voice=run[0]["voice"], text=" ".join(word["text"] for word in run))
+                self.items.insert(next(i for i, known in enumerate(self.items) if known is after) + 1, item)
+                self.words[item["id"]] = run
+                self.tell("item", dict(item, after=after["id"]))
+        self._drop_empty_voices()
+
+    def _drop_empty_voices(self) -> None:
+        """A voice nobody turned out to have."""
+        used = {item["voice"] for item in self.items if item["kind"] == "said"}
+        if all(voice["n"] in used for voice in self.voices):
+            return
+        self.voices = [voice for voice in self.voices if voice["n"] in used]
+        self.voice_of = {live: voice for live, voice in self.voice_of.items() if voice in used}
+        for word in self.open:
+            word["votes"] = {voice: votes for voice, votes in word["votes"].items() if voice in used}
+        for voice in set(self.samples.of) - used:
+            del self.samples.of[voice]
+        if self.live and self.live["voice"] not in used:
+            self.live["voice"] = None
+        self._tell_voices()
+
+    def move_line(self, name: str, voice: int) -> bool:
+        """A press on the page: this line was said by <voice>, or for 0 by somebody who has no voice yet."""
+        with self.lock:
+            item = next((item for item in self.items if item["id"] == name and item["kind"] == "said"), None)
+            if item is None or self.ending or (voice and voice not in self._names()):
+                return False
+            if voice == item["voice"]:
+                return True
+            voice = voice or self._new_voice()
+            words, old = self.words[name], item["voice"]
+            self.samples.unlearn(words[0]["start"], words[-1]["end"])
+            for word in words:
+                word.update(voice=voice, sure=voices_of.CERTAIN)
+            for said in voices_of.stretches(words):
+                self.samples.learn(voice, said)
+            self.voice_of[words[-1]["live"]] = voice
+            self._moved([(word, old) for word in words])
+            self._hint("")
+            return True
 
     # Starship's turn
 
@@ -1262,15 +1506,16 @@ class Session:
             self._put(answer["item"])
             self.notes.append("your last answer was cut short, and nothing was passed on from it.")
         if self.companion.drop(answer["turn"]):
+            for word in answer["untold"]:
+                word["told"] = False
             self.untold, self.notes = answer["untold"] + self.untold, answer["notes"] + self.notes
         self._stage("listening")
 
     def _speak(self, why: str) -> None:
-        voices = {voice["n"]: voice["name"] for voice in self.voices}
         if self.status_new and time.time() - self.status_told > RECORDS_AGAIN_SECONDS:
             self.status_new, self.status_told = False, time.time()
             self.notes.append(f"what is under way has changed since. Now:\n{self.status}")
-        lines = [f"[{voices[voice]}] {text}" for voice, text in self.untold] + [f"[Note: {note}]" for note in self.notes]
+        lines = self._lines_for_claude(self.untold) + [f"[Note: {note}]" for note in self.notes]
         lines.append("[Note: you were called by name. Answer.]" if why == "name" else
                      "[Note: a question, then a pause. Nobody said your name. If it was meant for someone else in the room, "
                      "or needs no answer, write only (quiet).]")
@@ -1278,6 +1523,8 @@ class Session:
                   "item": self._item("answer", text="", why=why, done=False, seconds=None)}
         answer["turn"] = Turn(lambda piece: self._answering(answer, piece), lambda error: self._answered(answer, error),
                               lambda: self._looking(answer))
+        for word in self.untold:
+            word["told"] = True
         self.answer, self.untold, self.notes = answer, [], []
         self.moments.reset()
         self._stage("thinking")
@@ -1434,8 +1681,7 @@ class Session:
                     self.moments.ended = max(self.moments.ended, answer["ended"])
             self._say_trouble(f"Starship stopped: {words}")
             self._stage("warming")
-            names = {voice["n"]: voice["name"] for voice in self.voices}
-            lines = []
+            names, lines = self._names(), []
             for item in self.items:
                 if item["kind"] == "handover":
                     news = item["reply"] or "".join(item["progress"][-1:])
@@ -1443,6 +1689,8 @@ class Session:
                 else:
                     lines.append(f"[{names[item['voice']] if item['kind'] == 'said' else 'You'}] {item['text']}")
             earlier = ("you were restarted. So far in this conversation:\n" + "\n".join(lines)[-30000:] + "\n") if lines else ""
+            for word in self.untold:
+                word["told"] = True
             self.untold = []
             old, soon = self.companion, time.time() - self.restarted < 60
             self.restarted = time.time()
@@ -1471,6 +1719,8 @@ class Session:
                         and now - self.answer["fired"] > ANSWER_LIMIT_SECONDS:
                     self._cut_short()
                     self._say_trouble("Starship did not answer. Say its name to ask again.")
+                if self._judge_due(now):
+                    self._start_judging()
                 if self.dirty and now - self.saved_at > SAVE_SECONDS:
                     self._save()
                 gone = now - self.heard_at > SILENT_PAGE_SECONDS or now - (self.last_line or self.began) > EMPTY_ROOM_SECONDS
@@ -1521,7 +1771,13 @@ class Session:
             heard = self.listener.finish(3.0)
             if self.trouble.startswith("The connection to Deepgram dropped"):
                 self._say_trouble("")
+            with self.lock:
+                if any(not word["agreed"] for word in self.open) and self.judging is None:
+                    self._start_judging()
+                judging = self.judging
             self._last_answers()
+            if judging is not None:
+                judging.join(LAST_JUDGING_SECONDS)
             with self.lock:
                 self.leaving = True
                 spoken = any(item["kind"] == "said" for item in self.items)
@@ -1576,8 +1832,7 @@ class Session:
             over.set()
 
         with self.lock:
-            names = {voice["n"]: voice["name"] for voice in self.voices}
-            rest = "\n".join([f"[{names[voice]}] {text}" for voice, text in self.untold] + [f"[Note: {note}]" for note in self.notes])
+            rest = "\n".join(self._lines_for_claude(self.untold) + [f"[Note: {note}]" for note in self.notes])
         self.companion.ask(f"{rest}\n[Note: the conversation is over. Write its summary for the people who were in it, in plain "
                         "words: first a title of at most eight words on a line of its own, then an empty line, then two to five "
                         "short sentences: what it was about, what was decided, and anything passed on.]",
@@ -1604,6 +1859,39 @@ def listen_address(home: Path, root: Path, settings: Settings, rate: int) -> str
     return (f"{os.environ.get('FM_FREESTYLE_LISTEN_URL') or LISTEN_URL}?{query}&language={settings.language}"
             f"&encoding=linear16&sample_rate={rate}&channels=1&interim_results=true&smart_format=true&diarize=true"
             f"&endpointing={ENDPOINTING_MS}&utterance_end_ms=1000&mip_opt_out=true")
+
+
+def again_address(address: str) -> str:
+    """Where the same sound goes as a recording: the same place and model, with the labels that need no long warm-up."""
+    parts = urlparse(address)
+    asked = {name: values[0] for name, values in parse_qs(parts.query).items()}
+    query = urlencode({"model": asked["model"], "language": asked["language"], "encoding": "linear16", "sample_rate": asked["sample_rate"],
+                       "channels": 1, "diarize_model": "latest", "mip_opt_out": "true"})
+    return f"{'https' if parts.scheme == 'wss' else 'http'}://{parts.netloc}{parts.path}?{query}"
+
+
+def listen_again(address: str, key: str, pcm: bytes) -> List[voices_of.Heard]:
+    """Start, end and speaker of each word in a recording. Raises OSError, ValueError, HTTPException or Refused."""
+    parts = urlparse(address)
+    if parts.scheme == "https":
+        conn: http.client.HTTPConnection = http.client.HTTPSConnection(parts.netloc, timeout=AGAIN_LIMIT_SECONDS,
+                                                                       context=ssl.create_default_context())
+    else:
+        conn = http.client.HTTPConnection(parts.netloc, timeout=AGAIN_LIMIT_SECONDS)
+    try:
+        conn.request("POST", f"{parts.path}?{parts.query}", pcm,
+                     {"Authorization": f"Token {key}", "Content-Type": "application/octet-stream"})
+        answer = conn.getresponse()
+        if answer.status != 200:
+            raise Refused(answer.status)
+        heard = json.loads(answer.read())
+    finally:
+        conn.close()
+    try:
+        return [(float(word["start"]), float(word["end"]), int(word.get("speaker") or 0))
+                for word in heard["results"]["channels"][0]["alternatives"][0]["words"]]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ValueError("no words in the answer") from exc
 
 
 # --- what the web server calls --------------------------------------------------------
@@ -1703,6 +1991,9 @@ class Freestyle:
         if action == "name" and isinstance(ask.get("voice"), int) and isinstance(ask.get("name"), str):
             named = self.session is not None and self.session.name_voice(ask["voice"], ask["name"])
             return (200, {"ok": True}) if named else (400, {"ok": False, "said": "That voice could not be named."})
+        if action == "move" and isinstance(ask.get("item"), str) and type(ask.get("voice")) is int:
+            moved = self.session is not None and self.session.move_line(ask["item"], ask["voice"])
+            return (200, {"ok": True}) if moved else (400, {"ok": False, "said": "That line could not be moved."})
         if action == "delete" and isinstance(ask.get("id"), str):
             return self._delete(ask["id"])
         return 400, {"ok": False, "said": "That is not something Freestyle can do."}

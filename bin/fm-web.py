@@ -142,7 +142,8 @@ while the reader sits at its very end, so a reader scrolled up even a little
 stays put as new words arrive below.
 
 Freestyle, the spoken conversation behind the header's button, is
-bin/fm_freestyle.py, and what the page shows for it bin/fm_freestyle_page.py:
+bin/fm_freestyle.py, whose words they are bin/fm_freestyle_voices.py, and what
+the page shows for it bin/fm_freestyle_page.py:
 GET /api/freestyle says whether it can start and what is kept, POST
 /api/freestyle takes the presses, POST /api/freestyle/audio the microphone's
 sound, and GET /api/freestyle/events is the stream the page follows. A
@@ -222,7 +223,8 @@ COMPACT_TTL_SECONDS = 3.0
 COMPACT_TIMEOUT_SECONDS = 20
 # The server's own code: a change on disk restarts it in place (watch_code).
 CODE_PATH = Path(__file__).resolve()
-CODE_PATHS = (CODE_PATH, CODE_PATH.with_name("fm_freestyle.py"), CODE_PATH.with_name("fm_freestyle_page.py"))
+CODE_PATHS = (CODE_PATH, CODE_PATH.with_name("fm_freestyle.py"), CODE_PATH.with_name("fm_freestyle_page.py"),
+              CODE_PATH.with_name("fm_freestyle_voices.py"))
 CODE_CHECK_SECONDS = float(os.environ.get("FM_WEB_CODE_CHECK_SECONDS") or 2.0)
 ANSI_RE = re.compile(r"\x1b\[([0-9;]*)m")
 # The status bar's colours as the page's tones (docs/status-bar.md owns what

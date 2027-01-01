@@ -8,7 +8,9 @@
 # command that speaks Claude Code's stream-json. Notes go through the real
 # bin/fm-inbox.sh. Covered: off until turned on and plain about what is
 # missing; the key stays out of the page, the command line and Claude's
-# environment; two voices told apart and named; the name heard mid-sentence;
+# environment; two voices told apart and named, also when the live labels do not
+# tell them apart, with what the page says when nothing does, and a line moved
+# by a press; the name heard mid-sentence;
 # an answer after a call, after an open question, and the quiet choice; people
 # talking on before and during an answer, and while Claude gets ready; work handed over and its outcome
 # shown; a call heard just before the end still answered, with its work passed
@@ -142,7 +144,7 @@ class El {
 const byId = {}, get = id => byId[id] || (byId[id] = new El('div'));
 ['w'].forEach(c => { const e = new El('span'); e.className = c; get('fsBtn').appendChild(e); });
 const body = new El('body'); body.dataset.csrf = 'x';
-global.document = { getElementById: id => id === 'fsTrouble' ? null : get(id), createElement: t => new El(t), body, title: 'Starship' };
+global.document = { getElementById: id => id === 'fsTrouble' || id === 'fsHint' ? null : get(id), createElement: t => new El(t), body, title: 'Starship' };
 global.window = { addEventListener() {} };
 global.localStorage = { getItem: () => null, setItem() {} };
 global.setInterval = () => 0;
@@ -171,10 +173,13 @@ KEY = "test-deepgram-key-123"
 
 
 class Ears:
-    """Deepgram's live endpoint: accepts the sound and says what it is told to."""
+    """Deepgram: accepts the live sound and says what it is told to. A recording
+    gets a speaker for each value its samples have (Page.speak), all of them
+    the same one while <apart> is False, and is refused while it is None."""
 
     def __init__(self, refuse=0):
         self.refuse, self.asks, self.sound, self.conn, self.dead, self.down = refuse, [], 0, None, False, False
+        self.apart, self.slow, self.again = None, 0, []
         self.open = threading.Event()
         self.open.set()
         self.server = socket.create_server(("127.0.0.1", 0))
@@ -190,8 +195,11 @@ class Ears:
             head = b""
             while b"\r\n\r\n" not in head:
                 head += conn.recv(4096)
-            lines = head.decode().split("\r\n")
+            lines = head.partition(b"\r\n\r\n")[0].decode().split("\r\n")
             headers = dict(line.split(": ", 1) for line in lines[1:] if ": " in line)
+            if lines[0].startswith("POST"):
+                threading.Thread(target=self.recorded, args=(conn, lines[0].split(" ")[1], headers, head), daemon=True).start()
+                continue
             self.asks.append((lines[0].split(" ")[1], headers))
             self.open.wait()
             if self.refuse:
@@ -201,7 +209,23 @@ class Ears:
             accept = base64.b64encode(hashlib.sha1((headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
             conn.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n\r\n")
             self.sound, self.conn, self.dead = 0, conn, False
-            self.hear(conn)
+            threading.Thread(target=self.hear, args=(conn,), daemon=True).start()
+
+    def recorded(self, conn, path, headers, head):
+        sound = head.partition(b"\r\n\r\n")[2]
+        while len(sound) < int(headers["Content-Length"]):
+            sound += conn.recv(65536)
+        self.again.append((path, headers))
+        time.sleep(self.slow)
+        values, words = [], []
+        for at in range(0, len(sound) - 1600, 1600):
+            value = struct.unpack_from("<h", sound, at)[0]
+            if value:
+                values += [] if value in values else [value]
+                words.append({"start": at / 32000, "end": at / 32000 + 0.05, "speaker": values.index(value) if self.apart else 0})
+        answer = json.dumps({"results": {"channels": [{"alternatives": [{"words": words}]}]}}).encode()
+        conn.sendall(b"HTTP/1.1 %s\r\nContent-Length: %d\r\n\r\n" % (b"500 No" if self.apart is None else b"200 OK", len(answer)) + answer)
+        conn.close()
 
     def hear(self, conn):
         stream = conn.makefile("rb")
@@ -226,12 +250,12 @@ class Ears:
         data = json.dumps(message).encode()
         self.conn.sendall(b"\x81" + (bytes([len(data)]) if len(data) < 126 else b"\x7e" + struct.pack(">H", len(data))) + data)
 
-    def say(self, *parts, final=True, done=True):
-        """Each part is (speaker, words); the last word ends now."""
+    def say(self, *parts, final=True, done=True, each=0.1):
+        """Each part is (speaker, words); the last word ends now, and each took <each> seconds."""
         words = [(who, word) for who, said in parts for word in said.split()]
         end = self.sound / 32000
-        timed = [{"word": w.lower(), "punctuated_word": w, "speaker": who, "start": max(0, end - 0.1 * (len(words) - i)),
-                  "end": max(0, end - 0.1 * (len(words) - i - 1))} for i, (who, w) in enumerate(words)]
+        timed = [{"word": w.lower(), "punctuated_word": w, "speaker": who, "start": max(0, end - each * (len(words) - i)),
+                  "end": max(0, end - each * (len(words) - i - 1))} for i, (who, w) in enumerate(words)]
         self.send({"type": "Results", "start": 0, "duration": end, "is_final": final, "speech_final": final and done,
                    "channel": {"alternatives": [{"transcript": " ".join(w for _, w in words), "words": timed}]}})
 
@@ -271,7 +295,7 @@ class Page:
         self.headers["Cookie"] = answer[1].getheader("Set-Cookie").split(";")[0]
         self.html = self.call("GET", "/", raw=True)[2].decode()
         self.headers["X-FM-CSRF"] = re.search(r'data-csrf="([^"]+)"', self.html).group(1)
-        self.events, self.talking, self.sent = [], False, 0
+        self.events, self.talking, self.sent, self.voice = [], False, 0, 0
 
     def write(self, name, text):
         with open(os.path.join(self.home, name), "w") as out:
@@ -305,9 +329,33 @@ class Page:
 
     def microphone(self):
         while self.talking:
-            self.call("POST", "/api/freestyle/audio?id=" + self.id, b"\0\0" * 1600, raw=True)
+            self.call("POST", "/api/freestyle/audio?id=" + self.id, struct.pack("<h", self.voice) * 1600, raw=True)
             self.sent += 3200
             time.sleep(0.1)
+
+    def speak(self, ears, *parts, live=0):
+        """People talk one after another, each as (person, words); the live labels give all of it to <live>."""
+        for person, said in parts:
+            self.voice, until_ = person * 1000, ears.sound + 9600 * len(said.split())
+            until(lambda: ears.sound >= until_, "the sound of it")
+        self.voice = 0
+        ears.say((live, " ".join(said for _, said in parts)), each=0.3)
+
+    def lines_said(self):
+        """(name, words) of each line, as the page's state has it."""
+        events = self.call_state()
+        names = {voice["n"]: voice["name"] for voice in events["voices"]}
+        return [(names[item["voice"]], item["text"]) for item in events["items"] if item["kind"] == "said"]
+
+    def call_state(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", "/api/freestyle/events", headers=self.headers)
+        answer = conn.getresponse()
+        line = b""
+        while not line.startswith(b"data: "):
+            line = answer.readline()
+        conn.close()
+        return json.loads(line[6:])["session"]
 
     def follow(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port)
@@ -904,6 +952,144 @@ def one_conversation_ends_while_the_next_begins():
     page.stop_and_forget()
 
 
+def two_people_the_live_labels_take_for_one_are_told_apart():
+    ears = Ears()
+    page = Page("apart", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.apart = True
+    page.speak(ears, (1, "This is Alex."), (2, "This is Sam."))
+    until(lambda: page.lines_said() == [("Alex", "This is Alex."), ("Sam", "This is Sam.")], "two introductions in one breath are two people", 1)
+    until(lambda: ears.again, "the sound is heard again")
+    path, headers = ears.again[0]
+    query = parse_qs(urlparse(path).query)
+    same((query["diarize_model"], query["sample_rate"], query["mip_opt_out"], headers["Authorization"]),
+         (["latest"], ["16000"], ["true"], "Token " + KEY), "what Deepgram is asked for")
+    page.speak(ears, (2, "I came by bike."), (1, "I took the train today."), (2, "It was fast."))
+    want = [("Alex", "This is Alex."), ("Sam", "This is Sam. I came by bike."), ("Alex", "I took the train today."), ("Sam", "It was fast.")]
+    until(lambda: page.lines_said() == want, "a line that three people said is cut where the voice changes")
+    same(len(page.call_state()["voices"]), 2, "and nobody is made up")
+    same(page.saw("hint"), [], "there is nothing to ask for")
+    if shutil.which("node"):
+        shown = page.drawn(list(page.events))["log"]
+        places = [shown.index(said) for said in ("This is Alex.", "I came by bike.", "I took the train today.", "It was fast.")]
+        same(places, sorted(places), "the page keeps the order")
+        assert "three" not in shown and shown.count("I took the train today.") == 1, shown
+
+    # What Claude was told under the wrong name is put right with the next words.
+    ears.slow = 3
+    page.speak(ears, (1, "Starship, how warm is June?"))
+    answers(page, 1)
+    until(lambda: page.lines_said()[-1] == ("Alex", "Starship, how warm is June?"), "the line moves")
+    page.speak(ears, (1, "Starship, and in July?"))
+    answers(page, 2)
+    asked = page.lines("claude.asked")[1:]
+    assert "[Sam] Starship, how warm is June?" in asked[0], asked
+    assert "“Starship, how warm is June?” was said by Alex, not Sam." in asked[1], asked
+    page.stop()
+    same([v["name"] for v in page.kept()["voices"]], ["Alex", "Sam"], "both are kept")
+
+
+def what_it_needs_is_said_when_two_voices_sound_the_same():
+    ears = Ears()
+    page = Page("alike", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.apart = False
+    page.speak(ears, (1, "This is Alex."))
+    until(lambda: ears.again, "one voice so far")
+    page.speak(ears, (2, "Hi. This is Sam."))
+    hint = until(lambda: page.saw("hint"), "it says what it needs")[0]["hint"]
+    assert "Alex" in hint and "Sam" in hint and "Each of you, say a sentence or two." in hint, hint
+    same(page.lines_said()[0], ("Alex", "This is Alex."), "the first name stays")
+    same(page.lines_said()[1:], [("Sam", "Hi. This is Sam.")], "and the second has a line of its own")
+    if shutil.which("node"):
+        assert "Each of you, say a sentence or two." in page.drawn(list(page.events))["log"], "the page shows it"
+    ears.apart = True
+    page.speak(ears, (1, "I came in by train this morning."), (2, "And I live around the corner."))
+    until(lambda: page.saw("hint")[-1]["hint"] == "", "and takes it back once it can tell")
+    same([(name, said) for name, said in page.lines_said() if "I " in said],
+         [("Alex", "I came in by train this morning."), ("Sam", "And I live around the corner.")], "with every line under the right name")
+    page.stop()
+
+
+def one_press_puts_a_line_right():
+    ears = Ears()
+    page = Page("press", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    page.speak(ears, (1, "This is Alex."))
+    until(lambda: page.items("said"), "the first line")
+    page.speak(ears, (2, "My name is Sam."))
+    assert "cannot check right now" in until(lambda: page.saw("hint"), "a listen that fails is not silent")[0]["hint"]
+    time.sleep(6)
+    page.speak(ears, (1, "I like boats."))
+    wrong = until(lambda: [i for i in page.items("said") if i["text"] == "I like boats."], "a line under the last name")[0]
+    same(page.lines_said()[-1][0], "Sam", "which is the wrong one")
+    ears.apart = True
+    same(page.act(do="move", item=wrong["id"], voice=1)[0], 200, "one press")
+    same(page.lines_said()[-1], ("Alex", "I like boats."), "moves it")
+    same(page.act(do="move", item=wrong["id"], voice=0)[0], 200, "or to somebody new")
+    same(page.lines_said()[-1], ("Voice 3", "I like boats."), "with a voice of their own")
+    same(page.act(do="move", item=wrong["id"], voice=1)[0], 200, "and back")
+    same([v["name"] for v in page.call_state()["voices"]], ["Alex", "Sam"], "a voice nobody has is gone")
+    for ask in ({"item": wrong["id"], "voice": 7}, {"item": "nothing", "voice": 1}, {"item": wrong["id"], "voice": True}, {"item": 3, "voice": 1}):
+        same(page.act(do="move", **ask)[0], 400, "not %r" % ask)
+    page.stop()
+    same(page.act(do="move", item=wrong["id"], voice=2)[0], 400, "nor after the end")
+    same(page.kept()["items"][-1]["voice"], 1, "it is kept as moved")
+
+
+def a_voice_is_known_by_its_sample_later_on():
+    sys.path.insert(0, os.path.join(ROOT, "bin"))
+    import fm_freestyle_voices as v
+    sound = v.Sound(16000)
+    lay = lambda value, seconds: sound.add(struct.pack("<h", value) * int(16000 * seconds))
+    word = lambda text, start, end, voice, sure=0: dict(text=text, start=start, end=end, voice=voice, sure=sure, line=1)
+    samples = v.Samples(sound)
+    lay(1, 5), lay(2, 5)
+    samples.learn(1, [word("long", 0, 5, 1)])
+    samples.learn(2, [word("long", 5, 10, 2)])
+    for _ in range(20):
+        lay(0, 10)
+    same((len(sound.held) <= (v.KEEP_SECONDS + 21) * 32000, sound.cut(0, 5)), (True, b""), "only the last minutes of sound are held")
+    lay(2, 2), lay(1, 2)
+    words = [word("Good.", 210.1, 211.9, 3), word("Yes.", 212.1, 213.9, 3)]
+    recording = v.Recording(sound, samples, words)
+    heard = []
+    for at in range(0, len(recording.pcm) - 1600, 1600):
+        value = struct.unpack_from("<h", recording.pcm, at)[0]
+        if value:
+            heard.append((at / 32000, at / 32000 + 0.05, {1: 7, 2: 4}[value]))
+    found, owner, alike = v.judge(recording, heard, [1, 2, 3])
+    same([(said[0]["text"], owner[speaker]) for said, speaker in found], [("Good.", 2), ("Yes.", 1)], "each is known again")
+    same(alike, {}, "and not mixed up")
+    same(samples.seconds(1), 5, "a voice keeps its sample")
+    samples.unlearn(0, 1)
+    same((samples.seconds(1), samples.seconds(2)), (0, 5), "until its words turn out to be somebody else's")
+    for said, want in (("This is Alex. This is Sam.", ["Alex", "Sam"]), ("This is Alex, this is Sam.", ["Alex", "Sam"]),
+                       ("This is Alex and this is Sam.", ["Alex", "Sam"]), ("Hi, this is Sam speaking.", ["Sam"]),
+                       ("My name's Alex.", ["Alex"]), ("I think this is June. This is great.", [])):
+        same([name for _, _, name, _ in v.introductions([{"text": one} for one in said.split()])], want, said)
+
+
+def a_name_survives_a_dropped_connection():
+    ears = Ears()
+    page = Page("survives", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.apart = True
+    page.speak(ears, (1, "This is Alex."), (2, "This is Sam."))
+    until(lambda: ears.again, "both are known")
+    ears.conn.shutdown(socket.SHUT_RDWR)
+    until(lambda: len(ears.asks) == 2, "it connects again")
+    until(lambda: ears.sound > 3200, "sound flows again")
+    page.speak(ears, (1, "Here I am again."))
+    until(lambda: page.lines_said()[-1] == ("Alex", "Here I am again."), "the voice is known again")
+    same([v["name"] for v in page.call_state()["voices"]], ["Alex", "Sam"], "and nobody is added")
+    page.stop()
+
+
 def a_dropped_connection_comes_back():
     ears = Ears()
     page = Page("dropped", ears)
@@ -960,7 +1146,7 @@ def only_the_signed_in_page_can_listen_in():
 def a_code_update_waits_for_the_conversation():
     code = os.path.join(TMP, "code")
     os.makedirs(code)
-    for name in ("fm-web.py", "fm_freestyle.py", "fm_freestyle_page.py"):
+    for name in ("fm-web.py", "fm_freestyle.py", "fm_freestyle_page.py", "fm_freestyle_voices.py"):
         shutil.copy(os.path.join(ROOT, "bin", name), code)
     ears = Ears()
     page = Page("update", ears, code=code + "/fm-web.py")
@@ -985,13 +1171,15 @@ CASES = [off_until_turned_on_and_plain_about_what_is_missing, a_conversation_fro
          work_that_may_or_may_not_have_arrived_is_said_so, a_home_of_many_files_does_not_delay_the_first_answer,
          claude_is_given_only_what_it_may_read, shared_preferences_still_reach_second_mates_meanwhile, an_answer_that_fails_is_said_or_asked_again,
          a_connection_that_goes_silent_is_opened_again_with_its_sound, a_quiet_room_keeps_its_connection,
-         one_conversation_ends_while_the_next_begins, a_dropped_connection_comes_back, a_refused_key_ends_it_plainly,
+         one_conversation_ends_while_the_next_begins, two_people_the_live_labels_take_for_one_are_told_apart,
+         what_it_needs_is_said_when_two_voices_sound_the_same, one_press_puts_a_line_right, a_voice_is_known_by_its_sample_later_on,
+         a_name_survives_a_dropped_connection, a_dropped_connection_comes_back, a_refused_key_ends_it_plainly,
          a_claude_that_cannot_start_ends_it_plainly,
          only_the_signed_in_page_can_listen_in, a_code_update_waits_for_the_conversation]
 failed = 0
 try:
     # The cases mostly wait, so a few run side by side, each on its own home and port.
-    with concurrent.futures.ThreadPoolExecutor(5) as pool:
+    with concurrent.futures.ThreadPoolExecutor(7) as pool:
         for case, run in [(case, pool.submit(case)) for case in CASES]:
             words = case.__name__.replace("_", " ")
             try:
