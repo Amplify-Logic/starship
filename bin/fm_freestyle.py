@@ -1138,7 +1138,7 @@ class Session:
         self.companion_up = threading.Event()
         address = listen_address(home, root, settings, rate)
         self.recorded = (again_address(address), key)
-        self.listener = Listener(address, key, rate, self._heard, self._listen_trouble)
+        self.listener: Optional[Listener] = Listener(address, key, rate, self._heard, self._listen_trouble)
         self.listener.start()
         threading.Thread(target=self._warm, daemon=True).start()
         threading.Thread(target=self._tick, daemon=True).start()
@@ -1300,6 +1300,7 @@ class Session:
         for run in self._runs(words):
             self._line(run)
         self.open += words
+        self._drop_empty_voices()
 
     @staticmethod
     def _runs(words: List[Word]) -> List[List[Word]]:
@@ -1377,7 +1378,7 @@ class Session:
         so far heard, a listen with more speech in it counting for more."""
         found, owner, alike = voices_of.judge(recording, answer, self._names())
         before = {id(word): word["voice"] for word in recording.words}
-        weight = voices_of.spoken_seconds(recording.words)
+        weight, outvoted = voices_of.spoken_seconds(recording.words), set()
         for said, speaker in found:
             if speaker not in owner or any(word["sure"] == voices_of.CERTAIN for word in said):
                 continue
@@ -1387,16 +1388,19 @@ class Session:
             # "This is Alex" stays with Alex, unless it is the sound of somebody known well already.
             if any(word["sure"] for word in said) and self.samples.seconds(voice or 0) < voices_of.KNOWN_SECONDS:
                 continue
-            if voice is None:
-                voice = owner[speaker] = self._new_voice()
             votes = said[0]["votes"]
-            votes[voice] = votes.get(voice, 0.0) + weight
+            votes[voice] = (votes[voice] if voice in votes else votes.pop(None, 0.0)) + weight
             best = max(votes, key=lambda each: votes[each])
+            if best is None:
+                best = voice = owner[speaker] = self._new_voice()
+                votes[best] = votes.pop(None)
+            if best != voice:
+                outvoted.update(id(word) for word in said)
             for word in said:
                 word.update(voice=best, votes=dict(votes))
         newer = {word["live"] for word in self.open[len(recording.words):] if word["sure"]}
         for word in recording.words:
-            word["agreed"] = word["agreed"] + 1 if word["voice"] == before[id(word)] else 1
+            word["agreed"] = word["agreed"] + 1 if word["voice"] == before[id(word)] and id(word) not in outvoted else 1
             if word["live"] not in newer:
                 self.voice_of[word["live"]] = word["voice"]
         self._moved([(word, before[id(word)]) for word in recording.words if word["voice"] != before[id(word)]])
@@ -1454,7 +1458,7 @@ class Session:
         self.voices = [voice for voice in self.voices if voice["n"] in used]
         self.voice_of = {live: voice for live, voice in self.voice_of.items() if voice in used}
         for word in self.open:
-            word["votes"] = {voice: votes for voice, votes in word["votes"].items() if voice in used}
+            word["votes"] = {voice: votes for voice, votes in word["votes"].items() if voice is None or voice in used}
         for voice in set(self.samples.of) - used:
             del self.samples.of[voice]
         if self.live and self.live["voice"] not in used:
@@ -1476,7 +1480,10 @@ class Session:
                 word.update(voice=voice, sure=voices_of.CERTAIN)
             for said in voices_of.stretches(words):
                 self.samples.learn(voice, said)
-            self.voice_of[words[-1]["live"]] = voice
+            latest = {word["live"]: word for known in self.items for word in self.words.get(known["id"], [])}
+            for live, last in latest.items():
+                if any(word is last for word in words):
+                    self.voice_of[live] = voice
             self._moved([(word, old) for word in words])
             self._hint("")
             return True
@@ -1771,13 +1778,10 @@ class Session:
             heard = self.listener.finish(3.0)
             if self.trouble.startswith("The connection to Deepgram dropped"):
                 self._say_trouble("")
-            with self.lock:
-                if any(not word["agreed"] for word in self.open) and self.judging is None:
-                    self._start_judging()
-                judging = self.judging
+            judging = threading.Thread(target=self._judge_last_words, daemon=True)
+            judging.start()
             self._last_answers()
-            if judging is not None:
-                judging.join(LAST_JUDGING_SECONDS)
+            judging.join(LAST_JUDGING_SECONDS)
             with self.lock:
                 self.leaving = True
                 spoken = any(item["kind"] == "said" for item in self.items)
@@ -1793,7 +1797,10 @@ class Session:
                 with self.lock:
                     self._save()
         finally:
-            self.leaving = True
+            with self.lock:
+                self.leaving, self.listener = True, None
+                self.sound.held.clear()
+                self.samples.of.clear()
             if self.companion is not None:
                 self.companion.close()
             with self.shelf_lock:
@@ -1802,6 +1809,18 @@ class Session:
             with self.lock:
                 self._stage("ended")
             self.tell("ended", {"summary": self.summary, "kept": self.folder.is_dir()})
+
+    def _judge_last_words(self) -> None:
+        """Has the last words heard again, after a listen already under way, which is without them."""
+        judging = self.judging
+        if judging is not None:
+            judging.join()
+        with self.lock:
+            if self.leaving or all(word["agreed"] for word in self.open):
+                return
+            self._start_judging()
+            judging = self.judging
+        judging.join()
 
     def _last_answers(self) -> None:
         """Sees a call already heard through to its answer, or says on the page that it got none."""

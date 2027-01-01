@@ -122,7 +122,7 @@ const HANDED={sending:'Passing this on',sent:'Passed to the main first mate',wor
   unsure:'It is not known whether this reached the main first mate. Check there before you ask again'};
 const HOW='Say “Starship”, or ask a question and pause. Click a voice to name it, or say “This is Alex”. A name can change a few seconds after a line shows; if one stays wrong, point at the line and press the right name.';
 /* The conversation under way or just ended, the event stream, and this page's own open microphone. */
-let talk=null,events=null,mic=null,starting=false,about=null,nodes=new Map(),liveNode=null,showing='';
+let talk=null,events=null,mic=null,starting=false,about=null,nodes=new Map(),liveNode=null,showing='',hintBack=0;
 
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function put(parent){for(let i=1;i<arguments.length;i++)if(arguments[i])parent.appendChild(arguments[i]);return parent;}
@@ -188,7 +188,7 @@ function drawMoves(who,voices){
   const others=voices.filter(v=>v.n!==Number(who.dataset.voice)).concat({n:0,name:'Someone else'}),box=el('span','fs-move');
   others.forEach(v=>{const b=el('button','',v.name);b.type='button';b.title='This line was '+(v.n?v.name:'someone else');
     b.setAttribute('aria-label','Move this line to '+(v.n?v.name:'someone else'));
-    b.addEventListener('click',async()=>{const a=await ask({do:'move',item:who.dataset.item,voice:v.n});if(!a.ok)drawHint(a.said);});put(box,b);});
+    b.addEventListener('click',async()=>{drawPressed(await ask({do:'move',item:who.dataset.item,voice:v.n}));});put(box,b);});
   put(who,box);
 }
 function drawVoices(){
@@ -241,6 +241,11 @@ function drawTrouble(words){
 function drawHint(words){
   const old=$('fsHint');if(old)old.remove();
   if(words&&on()&&liveNode&&liveNode.parentNode)following(()=>{const p=el('p','fs-note hint',words);p.id='fsHint';p.setAttribute('role','status');log.insertBefore(p,liveNode);});
+}
+/* A press that failed says so for a moment, in the hint's place. */
+function drawPressed(a){
+  const back=()=>drawHint(talk&&talk.hint);clearTimeout(hintBack);
+  if(a.ok)back();else{drawHint(a.said);hintBack=setTimeout(back,8000);}
 }
 function title(summary){return (summary||'').split('\n')[0].trim();}
 function rest(summary){return (summary||'').split('\n').slice(1).join('\n').trim();}

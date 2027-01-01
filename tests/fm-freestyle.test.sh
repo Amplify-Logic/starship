@@ -9,8 +9,8 @@
 # bin/fm-inbox.sh. Covered: off until turned on and plain about what is
 # missing; the key stays out of the page, the command line and Claude's
 # environment; two voices told apart and named, also when the live labels do not
-# tell them apart, with what the page says when nothing does, and a line moved
-# by a press; the name heard mid-sentence;
+# tell them apart, with what the page says when nothing does, a line moved
+# by a press and a press that fails; no sound held after the end; the name heard mid-sentence;
 # an answer after a call, after an open question, and the quiet choice; people
 # talking on before and during an answer, and while Claude gets ready; work handed over and its outcome
 # shown; a call heard just before the end still answered, with its work passed
@@ -139,33 +139,41 @@ class El {
   is(sel) { const [, tag, cls, attr] = sel.match(/^([a-z]*)(?:\.([\w-]+))?(?:\[([\w-]+)\])?$/);
     return (!tag || tag === this.tag) && (!cls || this.cls.has(cls)) && (!attr || this.dataset[attr.replace('data-', '')] !== undefined || this[attr] === true); }
   querySelectorAll(sel) { return this.kids.flatMap(k => (k.is(sel) ? [k] : []).concat(k.querySelectorAll(sel))); }
+  byId(id) { return this.kids.map(k => k.id === id ? k : k.byId(id)).find(Boolean) || null; }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
 }
 const byId = {}, get = id => byId[id] || (byId[id] = new El('div'));
 ['w'].forEach(c => { const e = new El('span'); e.className = c; get('fsBtn').appendChild(e); });
 const body = new El('body'); body.dataset.csrf = 'x';
-global.document = { getElementById: id => id === 'fsTrouble' || id === 'fsHint' ? null : get(id), createElement: t => new El(t), body, title: 'Starship' };
+global.document = { getElementById: id => id === 'fsTrouble' || id === 'fsHint' ? get('fsLog').byId(id) : get(id), createElement: t => new El(t), body, title: 'Starship' };
 global.window = { addEventListener() {} };
 global.localStorage = { getItem: () => null, setItem() {} };
 global.setInterval = () => 0;
-global.fetch = async () => ({ ok: true, json: async () => ({ on: true, ready: true, sessions: [] }) });
+let reply = { on: true, ready: true, sessions: [] };
+global.fetch = async () => ({ ok: true, json: async () => reply });
 let stream;
 global.EventSource = class { constructor() { this.acts = {}; stream = this; } addEventListener(k, act) { this.acts[k] = act; } close() {} };
 (0, eval)(fs.readFileSync(process.argv[2], 'utf8'));
-setTimeout(() => {
-  let before = '';
-  JSON.parse(fs.readFileSync(0, 'utf8')).forEach(([kind, what], i) => {
+setTimeout(async () => {
+  let before = '', timers = new Map(), count = 0;
+  const logs = [], settle = () => new Promise(go => setImmediate(go));
+  global.setTimeout = act => { timers.set(++count, act); return count; };
+  global.clearTimeout = id => timers.delete(id);
+  for (const [i, [kind, what]] of JSON.parse(fs.readFileSync(0, 'utf8')).entries()) {
     if (kind === 'state') before = get('fsLog').textContent;
-    stream.acts[kind]({ data: JSON.stringify(what) });
+    if (kind === 'press move') { reply = what; get('fsLog').querySelector('.fs-move').kids[0].acts.click(); await settle(); await settle(); }
+    else if (kind === 'time passes') { const due = [...timers.values()]; timers.clear(); due.forEach(act => act()); }
+    else stream.acts[kind]({ data: JSON.stringify(what) });
     if (i === 0) get('fsShow').acts.click();
-  });
-  console.log(JSON.stringify({ before, log: get('fsLog').textContent, voices: get('fsVoices').textContent, stage: get('fsStage').textContent }));
+    logs.push(get('fsLog').textContent);
+  }
+  console.log(JSON.stringify({ before, logs, log: get('fsLog').textContent, voices: get('fsVoices').textContent, stage: get('fsStage').textContent }));
   process.exit(0);
 }, 50);
 JS
 
 cat > "$TMP_ROOT/drive.py" <<'PY'
-import base64, concurrent.futures, glob, hashlib, http.client, json, os, re, shutil, socket, stat, struct, subprocess, sys, threading, time
+import base64, concurrent.futures, glob, hashlib, http.client, json, os, re, shutil, signal, socket, stat, struct, subprocess, sys, threading, time
 from urllib.parse import parse_qs, urlparse
 
 ROOT, TMP = sys.argv[1], sys.argv[2]
@@ -295,7 +303,7 @@ class Page:
         self.headers["Cookie"] = answer[1].getheader("Set-Cookie").split(";")[0]
         self.html = self.call("GET", "/", raw=True)[2].decode()
         self.headers["X-FM-CSRF"] = re.search(r'data-csrf="([^"]+)"', self.html).group(1)
-        self.events, self.talking, self.sent, self.voice = [], False, 0, 0
+        self.events, self.talking, self.sent, self.voice, self.pace = [], False, 0, 0, 1
 
     def write(self, name, text):
         with open(os.path.join(self.home, name), "w") as out:
@@ -329,23 +337,27 @@ class Page:
 
     def microphone(self):
         while self.talking:
-            self.call("POST", "/api/freestyle/audio?id=" + self.id, struct.pack("<h", self.voice) * 1600, raw=True)
-            self.sent += 3200
+            self.call("POST", "/api/freestyle/audio?id=" + self.id, struct.pack("<h", self.voice) * 1600 * self.pace, raw=True)
+            self.sent += 3200 * self.pace
             time.sleep(0.1)
 
     def speak(self, ears, *parts, live=0):
         """People talk one after another, each as (person, words); the live labels give all of it to <live>."""
         for person, said in parts:
-            self.voice, until_ = person * 1000, ears.sound + 9600 * len(said.split())
+            self.voice, until_ = person * 1000, ears.sound + 9600 * self.pace * len(said.split())
             until(lambda: ears.sound >= until_, "the sound of it")
         self.voice = 0
-        ears.say((live, " ".join(said for _, said in parts)), each=0.3)
+        ears.say((live, " ".join(said for _, said in parts)), each=0.3 * self.pace)
 
     def lines_said(self):
         """(name, words) of each line, as the page's state has it."""
         events = self.call_state()
         names = {voice["n"]: voice["name"] for voice in events["voices"]}
         return [(names[item["voice"]], item["text"]) for item in events["items"] if item["kind"] == "said"]
+
+    def turns(self):
+        """lines_said, with what one person said in a row taken together: where a line ends also depends on the clock."""
+        return in_turns(self.lines_said())
 
     def call_state(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -416,6 +428,15 @@ def until(check, what, limit=15):
             return found
         time.sleep(0.03)
     raise AssertionError("never happened: " + what)
+
+
+def in_turns(lines):
+    turns = []
+    for name, said in lines:
+        if turns and turns[-1][0] == name:
+            said = turns.pop()[1] + " " + said
+        turns.append((name, said))
+    return turns
 
 
 def same(got, want, what):
@@ -967,7 +988,7 @@ def two_people_the_live_labels_take_for_one_are_told_apart():
          (["latest"], ["16000"], ["true"], "Token " + KEY), "what Deepgram is asked for")
     page.speak(ears, (2, "I came by bike."), (1, "I took the train today."), (2, "It was fast."))
     want = [("Alex", "This is Alex."), ("Sam", "This is Sam. I came by bike."), ("Alex", "I took the train today."), ("Sam", "It was fast.")]
-    until(lambda: page.lines_said() == want, "a line that three people said is cut where the voice changes")
+    until(lambda: page.turns() == want, "a line that three people said is cut where the voice changes")
     same(len(page.call_state()["voices"]), 2, "and nobody is made up")
     same(page.saw("hint"), [], "there is nothing to ask for")
     if shutil.which("node"):
@@ -1040,6 +1061,175 @@ def one_press_puts_a_line_right():
     same(page.kept()["items"][-1]["voice"], 1, "it is kept as moved")
 
 
+def an_old_line_put_right_leaves_who_is_talking_now():
+    ears = Ears()
+    page = Page("oldline", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    page.speak(ears, (1, "This is Alex."))
+    page.speak(ears, (2, "My name is Sam."))
+    time.sleep(6)
+    page.speak(ears, (1, "I like boats."))
+    wrong = until(lambda: [i for i in page.items("said") if i["text"] == "I like boats."], "Alex's line under Sam")[0]
+    time.sleep(6)
+    page.speak(ears, (2, "We sail on Sunday."))
+    until(lambda: "We sail on Sunday." in page.turns()[-1][1], "Sam talks on")
+    same(page.act(do="move", item=wrong["id"], voice=1)[0], 200, "the old line is put right")
+    page.speak(ears, (2, "Bring a coat."))
+    until(lambda: "Bring a coat." in page.turns()[-1][1], "Sam talks on after it")
+    same(page.turns()[-2:], [("Alex", "I like boats."), ("Sam", "We sail on Sunday. Bring a coat.")], "and is still Sam")
+    page.stop_and_forget()
+
+
+def a_press_that_fails_says_so_for_a_moment():
+    if not shutil.which("node"):
+        return
+    ears = Ears()
+    page = Page("failedpress", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.say((0, "This is Alex."))
+    until(lambda: page.items("said"), "a line")
+    refused = page.act(do="move", item="nothing", voice=0)[1]
+    state = {"session": dict(page.call_state(), hint="Say a sentence or two.")}
+    first, failed, later, again, moved = page.drawn([("state", state), ("press move", refused), ("time passes", None),
+                                                     ("press move", refused), ("press move", {"ok": True})])["logs"]
+    for shown, hint, error, when in ((first, 1, 0, "at first"), (failed, 0, 1, "after a failed press"), (later, 1, 0, "a moment later"),
+                                     (again, 0, 1, "after another"), (moved, 1, 0, "after one that worked")):
+        same((shown.count("Say a sentence or two."), shown.count(refused["said"])), (hint, error), "the hint and the error " + when)
+    page.stop_and_forget()
+
+
+def a_second_person_heard_late_is_one_new_voice():
+    ears = Ears()
+    page = Page("late", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    page.pace, ears.apart = 3, False
+    alex, sam = "We could take the early train to the lake.", "I would rather drive there."
+    page.speak(ears, (1, alex), (2, sam))
+    until(lambda: len(ears.again) == 1, "one voice in the first listen")
+    page.speak(ears, (1, "The train is cheaper."))
+    until(lambda: len(ears.again) == 2, "and in the second")
+    time.sleep(0.5)
+    ears.apart = True
+    page.speak(ears, (1, "It also leaves from just around the corner here."))
+    until(lambda: len(ears.again) == 3, "the third tells them apart, and is outvoted")
+    time.sleep(0.5)
+    same([v["name"] for v in page.call_state()["voices"]], ["Voice 1"], "nobody without a word is shown")
+    page.speak(ears, (1, "And it is quiet."))
+    until(lambda: page.turns()[:2] == [("Voice 1", alex), ("Voice 2", sam)], "the fourth settles it")
+    same(len(page.turns()), 3, "the rest stays with the first")
+    same({v["name"] for e in page.saw("voices") for v in e["voices"]}, {"Voice 1", "Voice 2"}, "nobody else ever showed")
+    page.stop_and_forget()
+
+
+def the_last_words_are_heard_again_after_a_listen_under_way():
+    ears = Ears()
+    page = Page("lastwords", ears)
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    ears.apart = True
+    page.speak(ears, (1, "This is Alex."), (2, "This is Sam."))
+    until(lambda: len(ears.again) == 1, "both are known")
+    time.sleep(0.5)
+    ears.slow = 5
+    page.speak(ears, (2, "I came by bike today."))
+    until(lambda: len(ears.again) == 2, "a listen is under way")
+    ears.slow = 0
+    page.speak(ears, (1, "We leave on Sunday."))
+    until(lambda: "We leave on Sunday." in page.turns()[-1][1], "the last words")
+    same(page.turns()[-1][0], "Sam", "under the live label at first")
+    page.stop()
+    kept = page.kept()
+    names = {voice["n"]: voice["name"] for voice in kept["voices"]}
+    same(in_turns((names[item["voice"]], item["text"]) for item in kept["items"])[-1], ("Alex", "We leave on Sunday."), "kept under the right name")
+
+
+# The real server, which on a signal writes down how much of the microphone's sound can be reached from its conversation.
+REACHES = """
+import gc, os, runpy, signal, struct, sys, types
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+def reach(*_):
+    import fm_freestyle
+    left = [o for o in gc.get_objects() if isinstance(o, fm_freestyle.Session)]
+    seen, held = set(), 0
+    while left:
+        one = left.pop()
+        if id(one) in seen or isinstance(one, (type, types.ModuleType, types.FunctionType, types.FrameType)):
+            continue
+        seen.add(id(one))
+        if isinstance(one, (bytes, bytearray)):
+            held += len(one) if struct.pack("<h", 1000) * 100 in one else 0
+        left += gc.get_referents(one)
+    with open(sys.argv[2] + ".part", "w") as out:
+        out.write(str(held))
+    os.replace(sys.argv[2] + ".part", sys.argv[2])
+signal.signal(signal.SIGUSR1, reach)
+code = sys.argv[1]
+sys.argv = [code] + sys.argv[3:]
+runpy.run_path(code, run_name="__main__")
+"""
+
+
+def no_sound_is_held_after_the_end():
+    told = os.path.join(TMP, "reached")
+    wrapper = os.path.join(TMP, "reaches.py")
+    with open(wrapper, "w") as out:
+        out.write(REACHES.replace("sys.argv[1]", repr(os.path.join(ROOT, "bin/fm-web.py"))).replace("sys.argv[2]", repr(told))
+                  .replace("sys.argv[3:]", "sys.argv[1:]"))
+    ears = Ears()
+    page = Page("released", ears, code=wrapper)
+
+    def reached():
+        if os.path.exists(told):
+            os.remove(told)
+        page.server.send_signal(signal.SIGUSR1)
+        until(lambda: os.path.exists(told), "the server looks")
+        with open(told) as handle:
+            return int(handle.read())
+
+    page.start()
+    until(lambda: page.saw("stage", stage="listening"), "it is ready")
+    page.speak(ears, (1, "We could take the train."))
+    line = until(lambda: page.items("said"), "a line")[0]
+    same(page.act(do="move", item=line["id"], voice=0)[0], 200, "a voice with a sample")
+    assert reached() > 32000, "the sound is held meanwhile"
+    page.stop()
+    same(reached(), 0, "none of it after the end")
+
+
+def a_new_voice_gets_the_name_just_given_and_no_other():
+    sys.path.insert(0, os.path.join(ROOT, "bin"))
+    import fm_freestyle_voices as v
+
+    def heard_as(samples_of, words, speaker_of):
+        """judge on sound made of one value a person; words are (person, seconds, voice, sure)."""
+        sound, said = v.Sound(16000), []
+        samples, at = v.Samples(sound), 0
+        for person, seconds, voice, sure in samples_of + words:
+            end = sound.add(struct.pack("<h", person) * int(16000 * seconds))
+            word = dict(text="Words.", start=at, end=end, voice=voice, sure=sure, line=1)
+            samples.learn(voice, [word]) if len(said) < len(samples_of) else None
+            said.append(word)
+            at = end
+        recording = v.Recording(sound, samples, said[len(samples_of):])
+        answer = []
+        for place in range(0, len(recording.pcm) - 1600, 1600):
+            value = struct.unpack_from("<h", recording.pcm, place)[0]
+            if value:
+                answer.append((place / 32000, place / 32000 + 0.05, speaker_of[value]))
+        _, owner, alike = v.judge(recording, answer, [1, 2, 3])
+        return owner, alike
+
+    # Persons 1 and 2 are Alex and Sam, whose sound so far is under one speaker; whoever 3 is has another.
+    merged = {1: 0, 2: 0, 3: 1}
+    same(heard_as([(1, 6, 1, 0)], [(2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "Sam was just introduced, and then a new voice speaks")
+    same(heard_as([(1, 6, 1, 0)], [(2, 1.2, 2, v.LIKELY), (3, 3, 3, 0)], merged), ({0: 1, 1: 2}, {}), "also under a live label of its own")
+    same(heard_as([(1, 6, 1, 0)], [(3, 3, 3, 0), (2, 1.2, 2, v.LIKELY)], merged), ({0: 1, 1: 3}, {0: [1, 2]}), "but not somebody who was there before Sam")
+    same(heard_as([(1, 6, 1, 0)], [(2, 5, 2, v.LIKELY), (3, 3, 3, 0)], merged), ({0: 1, 1: 3}, {0: [1, 2]}), "nor once Sam is known well")
+
+
 def a_voice_is_known_by_its_sample_later_on():
     sys.path.insert(0, os.path.join(ROOT, "bin"))
     import fm_freestyle_voices as v
@@ -1104,6 +1294,9 @@ def a_dropped_connection_comes_back():
     ears.say((0, "Starship, how warm is June?"))
     answers(page, 1)
     same([v["name"] for v in page.saw("voices")[-1]["voices"]], ["Sam", "Voice 2"], "nobody is taken for somebody else")
+    ears.say((1, "This is Sam. Here I am."))
+    until(lambda: "Here I am." in page.lines_said()[-1][1], "Sam under a new live label")
+    same([v["name"] for v in page.call_state()["voices"]], ["Sam", "Voice 2"], "a label that turns out to be Sam is no voice of its own")
     ears.say((0, "Starship, crash now."))
     until(lambda: len(page.lines("claude.start")) == 2, "Claude is started again when it stops")
     until(lambda: "signed out" in str(page.saw("trouble")), "with its own words on the page")
@@ -1172,7 +1365,10 @@ CASES = [off_until_turned_on_and_plain_about_what_is_missing, a_conversation_fro
          claude_is_given_only_what_it_may_read, shared_preferences_still_reach_second_mates_meanwhile, an_answer_that_fails_is_said_or_asked_again,
          a_connection_that_goes_silent_is_opened_again_with_its_sound, a_quiet_room_keeps_its_connection,
          one_conversation_ends_while_the_next_begins, two_people_the_live_labels_take_for_one_are_told_apart,
-         what_it_needs_is_said_when_two_voices_sound_the_same, one_press_puts_a_line_right, a_voice_is_known_by_its_sample_later_on,
+         what_it_needs_is_said_when_two_voices_sound_the_same, one_press_puts_a_line_right,
+         an_old_line_put_right_leaves_who_is_talking_now, a_press_that_fails_says_so_for_a_moment, a_second_person_heard_late_is_one_new_voice,
+         the_last_words_are_heard_again_after_a_listen_under_way, no_sound_is_held_after_the_end,
+         a_new_voice_gets_the_name_just_given_and_no_other, a_voice_is_known_by_its_sample_later_on,
          a_name_survives_a_dropped_connection, a_dropped_connection_comes_back, a_refused_key_ends_it_plainly,
          a_claude_that_cannot_start_ends_it_plainly,
          only_the_signed_in_page_can_listen_in, a_code_update_waits_for_the_conversation]

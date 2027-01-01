@@ -15,8 +15,9 @@ same sound is heard once more as a recording:
 
 A word is a dict the conversation keeps: text, start and end (its place, in
 seconds of this conversation's sound), voice, live (connection and live
-speaker), sure, votes (the listens so far, by voice) and agreed (how many of
-the last in a row said the same, 0 before the first). `sure` is
+speaker), sure, votes (the listens so far, by voice, None for somebody who has
+no voice yet) and agreed (how many of the last in a row said the voice it has,
+0 before the first). `sure` is
 LIKELY for "This is Alex", which ties words to a name but may also be said
 about somebody else, and CERTAIN for "My name is Alex" or a line a person
 moved, which no second listen changes.
@@ -195,12 +196,13 @@ class Recording:
 
 
 def who_is_who(known: Dict[int, Dict[int, float]], guessed: Dict[int, Dict[int, float]],
-               spoken: Dict[int, float]) -> Tuple[Dict[int, Optional[int]], Dict[int, List[int]]]:
+               spoken: Dict[int, float], began: Dict[int, float]) -> Tuple[Dict[int, Optional[int]], Dict[int, List[int]]]:
     """Matches a recording's speakers to voices.
 
     <known> and <guessed> hold, for each voice, its seconds under each speaker:
     in sound known to be that voice's, and in words that only carry its live
-    label. <spoken> is each speaker's seconds among the words. Returns the voice
+    label. <spoken> is each speaker's seconds among the words, and <began> where
+    each voice was named, or else first heard, in them. Returns the voice
     of each speaker (None: somebody new), and for a speaker under whom several
     known voices lie, all of those, since this recording does not tell them apart."""
     claims: Dict[int, List[int]] = {}
@@ -223,10 +225,15 @@ def who_is_who(known: Dict[int, Dict[int, float]], guessed: Dict[int, Dict[int, 
             owner[speaker] = voice
         elif spoken[speaker] >= NEW_VOICE_SECONDS:
             loose.append(speaker)
-    # One name is still without a voice of its own, and here is a voice without a name.
-    if len(free) == 1 and loose:
-        owner[loose.pop(0)] = free[0]
-        free = []
+    # Somebody just introduced is still without a voice of their own, and here is one that nobody had before.
+    if len(free) == 1 and sum(known[free[0]].values()) < KNOWN_SECONDS:
+        for speaker in loose:
+            voice = max(guessed, key=lambda voice: guessed[voice].get(speaker, 0.0), default=None)
+            if voice is None or known.get(voice) or began.get(voice, 0.0) >= began.get(free[0], 0.0):
+                owner[speaker] = free[0]
+                loose.remove(speaker)
+                free = []
+                break
     pairs = sorted(((seconds, voice, speaker) for voice, by in guessed.items() if not known.get(voice)
                     for speaker, seconds in by.items() if speaker in loose), reverse=True)
     for _, voice, speaker in pairs:
@@ -261,5 +268,8 @@ def judge(recording: Recording, answer: List[Heard], voices: Iterable[int]) -> T
             speaker = max(under, key=lambda speaker: under[speaker])
             spoken[speaker] = spoken.get(speaker, 0.0) + spoken_seconds(said)
             found.append((said, speaker))
-    owner, alike = who_is_who(known, guessed, spoken)
+    began: Dict[int, float] = {}
+    for word in sorted(recording.words, key=lambda word: not word["sure"]):
+        began.setdefault(word["voice"], word["start"])
+    owner, alike = who_is_who(known, guessed, spoken, began)
     return found, owner, alike
