@@ -15,7 +15,8 @@ same sound is heard once more as a recording:
 
 A word is a dict the conversation keeps: text, start and end (its place, in
 seconds of this conversation's sound), voice, live (connection and live
-speaker), sure, votes (the listens so far, by voice, None for somebody who has
+speaker), line (the number of the run it came in), told (whether Claude was
+given it), sure, votes (the listens so far, by voice, None for somebody who has
 no voice yet) and agreed (how many of the last in a row said the voice it has,
 0 before the first). `sure` is
 LIKELY for "This is Alex", which ties words to a name but may also be said
