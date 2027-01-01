@@ -1265,14 +1265,18 @@ def a_new_voice_gets_the_name_just_given_and_no_other():
     same(heard_as([(1, 6, 1, 0)], [(3, 0.3, 1, 0), (2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "one short word before it does not count")
     same(heard_as([(1, 6, 1, 0)], [(3, 3, 2, 0, 1), (2, 1.2, 2, v.LIKELY, 1)], merged), ({0: 1, 1: 2}, {}), "what Sam said before giving the name is Sam's")
 
-    # No sample yet: live labels of their own say who of the two is heard under the other speaker.
-    for alex, sam in ((1.5, 1.2), (1.2, 1.5)):
-        same(heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY, 1), (3, 3, 2, 0, 1)], merged), ({0: 1, 1: 2}, {}), "Sam talks on")
-        same(heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY, 1), (3, 3, 1, 0)], merged), ({0: 2, 1: 1}, {}), "Alex talks on")
-        # Under one live label the words after both names prove nothing, whoever of the two it is.
-        same(heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY), (3, 3, 2, 0)], merged)[1], {0: [1, 2], 1: [1, 2]}, "it cannot be told")
-        assert 1 not in heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY), (3, 3, 2, 0)], merged)[0], "so those words stay where they are"
-    same(heard_as([], [(1, 1.2, 1, v.LIKELY), (1, 3, 1, 0), (3, 6, 2, 0, 1), (2, 1.2, 2, v.LIKELY, 1)], merged), ({0: 1, 1: 2}, {}), "both talked, and no name is swapped")
+    same(heard_as([(1, 6, 1, 0)], [(2, 1.2, 2, v.LIKELY, 1), (3, 3, 1, 0)], merged), ({0: 1, 1: 2}, {}), "nor does it matter that Sam talks on under Alex's label")
+
+    # As little is known of Alex as of Sam, so nobody can tell who talks on, whatever the live labels say.
+    for alex, sam in ((1.5, 1.2), (1.2, 1.2), (1.2, 1.5)):
+        names = [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY, 1)]
+        for when, talk in (("under Sam's label", [(3, 3, 2, 0, 1)]), ("under Alex's label", [(3, 3, 1, 0)]), ("under a label of its own", [(3, 3, 3, 0, 2)]),
+                           ("after Alex, both under Alex's label", [(1, 5, 1, 0), (3, 3, 1, 0)]),
+                           ("after Alex, each under their own label", [(1, 3, 1, 0), (3, 6, 2, 0, 1)])):
+            owner, alike = heard_as([], names + talk, merged)
+            same((1 in owner, alike), (False, {0: [1, 2], 1: [1, 2]}), "no line moves: somebody talks " + when)
+        owner, alike = heard_as([], [(1, alex, 1, v.LIKELY), (2, sam, 2, v.LIKELY), (3, 3, 2, 0)], merged)
+        same((1 in owner, alike), (False, {0: [1, 2], 1: [1, 2]}), "nor when one label had them all")
     same(heard_as([], [(1, 3, 1, v.LIKELY), (2, 1.2, 2, v.LIKELY), (3, 3, 2, 0)], merged), ({0: 1, 1: 2}, {}), "far more is known of Alex")
     same(heard_as([(1, 6, 1, 0)], [(2, 5, 2, v.LIKELY), (3, 3, 3, 0, 1)], merged), ({0: 1, 1: 3}, {0: [1, 2]}), "nor once Sam is known well")
 
