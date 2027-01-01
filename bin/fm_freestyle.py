@@ -695,8 +695,11 @@ class Companion:
                and not re.search(r"(?:^|_)(?:API_KEY|SECRET|PASSWORD)$", name)}
         env["DISABLE_AUTOUPDATER"] = "1"
         # The prompt holds the home's records, and a command line is readable by
-        # every user of the computer, so it goes over an open file with no name.
-        with tempfile.TemporaryFile() as records:
+        # every user of the computer, so it goes over an open file whose
+        # name is removed before anything is written.
+        descriptor, name = tempfile.mkstemp()
+        with os.fdopen(descriptor, "w+b") as records:
+            os.unlink(name)
             records.write(prompt.encode("utf-8"))
             records.seek(0)
             self.process = self._open(settings, folder, env, records.fileno())
